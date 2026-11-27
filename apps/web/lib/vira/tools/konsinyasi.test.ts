@@ -110,6 +110,8 @@ describe("list_consignment_cycles", () => {
     expect(out.items).toEqual([
       {
         id: "a",
+        noKonsi: "KNS-a",
+        periode: "Oktober 2026",
         store: { id: "s1", name: "Toko Melati" },
         stage: "nota",
         notaNo: "NOTA-9",

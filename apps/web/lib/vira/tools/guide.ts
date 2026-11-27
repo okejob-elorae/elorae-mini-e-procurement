@@ -25,6 +25,8 @@ import { defineTool, type ParityCase, type ViraTool, type ViraToolContext } from
 const TEXT_MAX = 1500;
 const NO_HELP_HINT =
   "Tidak ada penjelasan untuk itu di Bantuan. Jangan menebak nama menu; tawarkan get_app_menu.";
+const HIDDEN_HELP_HINT =
+  "Ada halaman terkait yang tidak bisa Anda buka. Minta akses ke admin.";
 
 /** Query word expansions kept in one place (search_app_help). */
 const SYNONYMS: Readonly<Record<string, readonly string[]>> = {
@@ -189,6 +191,8 @@ type SetupStepDef = {
   href: string;
   view: string;
   needs: string[];
+  /** When true, next skips this step even if count is 0. */
+  optional?: boolean;
   count: () => Promise<number>;
   pendingApproval?: () => Promise<number>;
 };
@@ -226,13 +230,14 @@ const SETUP_STEPS: SetupStepDef[] = [
     needs: [],
     count: () => prisma.uOM.count(),
   },
-  // Optional on Item; used for SPG commission category + assortment.
+  // Nothing in this list requires categories (Item.categoryId is optional).
   {
     key: "itemCategories",
     labelKey: "navigation.navItemsCategory",
     href: "/backoffice/items/categories",
     view: PERMISSIONS.ITEMS_VIEW,
     needs: [],
+    optional: true,
     count: () => prisma.itemCategory.count(),
   },
   // PO lines and field-sales lines both require catalog items.
@@ -257,31 +262,45 @@ const SETUP_STEPS: SetupStepDef[] = [
 
 async function buildSetupProgress(ctx: ViraToolContext) {
   const perms = ctx.actor.permissions;
-  const visible = SETUP_STEPS.filter((s) => hasPermission(perms, s.view));
+  // Counts for every step (including hidden) so needs can be checked honestly.
+  const allCounts = new Map<string, number>();
+  for (const s of SETUP_STEPS) allCounts.set(s.key, await s.count());
+
   const steps = [];
-  for (const s of visible) {
-    const count = await s.count();
+  for (const s of SETUP_STEPS) {
+    if (!hasPermission(perms, s.view)) continue;
+    const count = allCounts.get(s.key) ?? 0;
     const step: {
       key: string;
       label: string;
       count: number;
       url: string;
       needs: string[];
+      optional?: boolean;
       pendingApproval?: number;
     } = {
       key: s.key,
       label: resolveIdKey(s.labelKey),
       count,
       url: recordUrl(ctx.baseUrl, s.href),
-      needs: s.needs.filter((n) => visible.some((v) => v.key === n)),
+      needs: s.needs,
     };
+    if (s.optional) step.optional = true;
     if (s.pendingApproval) step.pendingApproval = await s.pendingApproval();
     steps.push(step);
   }
-  const byKey = new Map(steps.map((s) => [s.key, s]));
+
+  const needFilled = (needKey: string): boolean => {
+    const dep = SETUP_STEPS.find((d) => d.key === needKey);
+    if (!dep) return false;
+    // A need the actor cannot view counts as unfilled.
+    if (!hasPermission(perms, dep.view)) return false;
+    return (allCounts.get(needKey) ?? 0) > 0;
+  };
+
   const next =
     steps.find(
-      (s) => s.count === 0 && s.needs.every((n) => (byKey.get(n)?.count ?? 0) > 0),
+      (s) => !s.optional && s.count === 0 && s.needs.every((n) => needFilled(n)),
     ) ?? null;
   return { steps, next };
 }
@@ -332,11 +351,11 @@ const searchAppHelp = defineTool({
 
     if (input.path) {
       const found = cariEntri(input.path, DAFTAR_BANTUAN);
-      if (!found || !mayOpenHelp(ctx.actor.permissions, found.rute)) {
-        return { entries: [], total: 0, hint: NO_HELP_HINT };
+      if (!found) return { entries: [], total: 0, hint: NO_HELP_HINT };
+      if (!mayOpenHelp(ctx.actor.permissions, found.rute)) {
+        return { entries: [], total: 0, hiddenMatches: 1, hint: HIDDEN_HELP_HINT };
       }
-      const entry = mapEntry(found);
-      return { entries: [entry], total: 1 };
+      return { entries: [mapEntry(found)], total: 1 };
     }
 
     const words = queryWords(input.query!);
@@ -344,20 +363,33 @@ const searchAppHelp = defineTool({
       return { entries: [], total: 0, hint: NO_HELP_HINT };
     }
 
-    const scored = DAFTAR_BANTUAN.filter((e) => mayOpenHelp(ctx.actor.permissions, e.rute))
-      .map((e) => {
-        const title = resolveTeks(e.judul);
-        const body = entryText(e);
-        return { e, score: scoreEntry(title, body, words, e.rute) };
-      })
+    const scored = DAFTAR_BANTUAN.map((e) => {
+      const title = resolveTeks(e.judul);
+      const body = entryText(e);
+      return { e, score: scoreEntry(title, body, words, e.rute) };
+    })
       .filter((x) => x.score > 0)
       // Tie-break: prefer shallower list routes over /new or detail paths.
-      .sort((a, b) => b.score - a.score || a.e.rute.split("/").length - b.e.rute.split("/").length || a.e.rute.length - b.e.rute.length);
+      .sort(
+        (a, b) =>
+          b.score - a.score ||
+          a.e.rute.split("/").length - b.e.rute.split("/").length ||
+          a.e.rute.length - b.e.rute.length,
+      );
 
-    const total = scored.length;
-    const entries = scored.slice(0, input.limit).map((x) => mapEntry(x.e));
-    if (entries.length === 0) return { entries: [], total: 0, hint: NO_HELP_HINT };
-    return { entries, total };
+    const open = scored.filter((x) => mayOpenHelp(ctx.actor.permissions, x.e.rute));
+    const hiddenMatches = scored.length - open.length;
+    const entries = open.slice(0, input.limit).map((x) => mapEntry(x.e));
+    if (entries.length === 0) {
+      if (hiddenMatches > 0) {
+        return { entries: [], total: 0, hiddenMatches, hint: HIDDEN_HELP_HINT };
+      }
+      return { entries: [], total: 0, hint: NO_HELP_HINT };
+    }
+    if (hiddenMatches > 0) {
+      return { entries, total: open.length, hiddenMatches, hint: HIDDEN_HELP_HINT };
+    }
+    return { entries, total: open.length };
   },
 });
 
@@ -365,7 +397,7 @@ const getSetupProgress = defineTool({
   name: "get_setup_progress",
   title: "Setup progress",
   description:
-    "Counts master-data rows a new company should fill (supplier types → suppliers → UOM → categories → items → stores), in dependency order, only for entities this user may view. next is the first empty step whose needs are already filled.",
+    "Counts master-data rows a new company should fill (supplier types → suppliers → UOM → categories → items → stores), in dependency order, only for entities this user may view. next is the first non-optional empty step whose needs are filled (a need the user cannot view counts as unfilled).",
   gate: { kind: "anyValidToken" },
   inputShape: {},
   handler: async (_input, ctx) => buildSetupProgress(ctx),
@@ -384,5 +416,6 @@ export const __test = {
   scoreEntry,
   SETUP_STEPS,
   NO_HELP_HINT,
+  HIDDEN_HELP_HINT,
   TEXT_MAX,
 };

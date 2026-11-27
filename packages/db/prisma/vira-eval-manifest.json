@@ -436,7 +436,7 @@
         "get_setup_progress"
       ],
       "facts": {
-        "mustLink": "/backoffice/suppliers/types"
+        "allDone": true
       }
     },
     {

@@ -129,6 +129,30 @@ describe("search_app_help permissions + ranking", () => {
       ViraInputError,
     );
   });
+
+  it("staff searching 'jenis pemasok' gets hiddenMatches and never the types url", async () => {
+    // Same view codes as EVAL-STAFF (no supplier_types:view).
+    const staff = ctx([
+      "vira:use",
+      "dashboard:view",
+      "items:view",
+      "inventory:view",
+      "stores:view",
+      "suppliers:view",
+    ]);
+    const out = serialize(
+      await searchAppHelp.handler(helpSchema.parse({ query: "jenis pemasok" }), staff),
+    ) as {
+      entries: Array<{ url: string | null; title: string; text: string }>;
+      hiddenMatches?: number;
+      hint?: string;
+    };
+    expect(out.hiddenMatches ?? 0).toBeGreaterThanOrEqual(1);
+    expect(out.hint).toBe(__test.HIDDEN_HELP_HINT);
+    const blob = JSON.stringify(out);
+    expect(blob).not.toContain("/backoffice/suppliers/types");
+    expect(out.entries.every((e) => e.url !== `${baseUrl}/backoffice/suppliers/types`)).toBe(true);
+  });
 });
 
 describe("i18n resolution", () => {
@@ -173,10 +197,11 @@ describe("get_setup_progress", () => {
         ]),
       ),
     ) as {
-      steps: Array<{ key: string; count: number; pendingApproval?: number }>;
+      steps: Array<{ key: string; count: number; pendingApproval?: number; optional?: boolean }>;
       next: { key: string } | null;
     };
     expect(out.steps.find((s) => s.key === "suppliers")?.pendingApproval).toBe(1);
+    expect(out.steps.find((s) => s.key === "itemCategories")?.optional).toBe(true);
     expect(out.next?.key).toBe("suppliers");
   });
 
@@ -190,5 +215,30 @@ describe("get_setup_progress", () => {
     expect(keys).not.toContain("uoms");
     expect(keys).toContain("stores");
     expect(keys).toContain("items");
+  });
+
+  it("next skips optional steps", async () => {
+    counts.itemCategory = 0;
+    counts.item = 0;
+    counts.uom = 1;
+    const out = serialize(
+      await getSetupProgress.handler(
+        {},
+        ctx([PERMISSIONS.ITEMS_VIEW, PERMISSIONS.SETTINGS_UOM_VIEW, PERMISSIONS.STORES_VIEW]),
+      ),
+    ) as { next: { key: string } | null; steps: Array<{ key: string; optional?: boolean }> };
+    expect(out.steps.find((s) => s.key === "itemCategories")?.optional).toBe(true);
+    expect(out.next?.key).toBe("items");
+  });
+
+  it("a need the user cannot see blocks next", async () => {
+    counts.uom = 5;
+    counts.item = 0;
+    // items:view but no settings_uom:view — uoms need is invisible → unfilled.
+    const out = serialize(
+      await getSetupProgress.handler({}, ctx([PERMISSIONS.ITEMS_VIEW, PERMISSIONS.STORES_VIEW])),
+    ) as { next: { key: string } | null; steps: Array<{ key: string; needs: string[] }> };
+    expect(out.steps.find((s) => s.key === "items")?.needs).toEqual(["uoms"]);
+    expect(out.next).toBeNull();
   });
 });

@@ -524,6 +524,12 @@ function receivableBoth(amount: number) {
 }
 
 async function main() {
+  // Rewrite manifest from the current DB only (no data wipe). Used after guide-start fact changes.
+  if (process.argv.includes("--manifest-only")) {
+    await writeViraEvalManifest();
+    return;
+  }
+
   const password = process.env.VIRA_EVAL_PASSWORD;
   if (!password || password.length < 6) {
     throw new Error("Set VIRA_EVAL_PASSWORD (min 6 chars). Never commit it.");
@@ -1268,7 +1274,73 @@ async function main() {
   const after = await countEvalOwned(prisma);
   console.log("  after:", after);
 
-  const manifest = buildManifest();
+  await writeViraEvalManifest();
+}
+
+/** Same master-data order as apps/web get_setup_progress (admin sees every step). */
+async function guideStartFactsFromDb(): Promise<Record<string, unknown>> {
+  const steps = [
+    {
+      key: "supplierTypes",
+      label: "Jenis pemasok",
+      href: "/backoffice/suppliers/types",
+      optional: false,
+      needs: [] as string[],
+      count: await prisma.supplierType.count(),
+    },
+    {
+      key: "suppliers",
+      label: "Pemasok",
+      href: "/backoffice/suppliers",
+      optional: false,
+      needs: ["supplierTypes"],
+      count: await prisma.supplier.count(),
+    },
+    {
+      key: "uoms",
+      label: "Satuan",
+      href: "/backoffice/settings/uom",
+      optional: false,
+      needs: [] as string[],
+      count: await prisma.uOM.count(),
+    },
+    {
+      key: "itemCategories",
+      label: "Kategori",
+      href: "/backoffice/items/categories",
+      optional: true,
+      needs: [] as string[],
+      count: await prisma.itemCategory.count(),
+    },
+    {
+      key: "items",
+      label: "Semua barang",
+      href: "/backoffice/items",
+      optional: false,
+      needs: ["uoms"],
+      count: await prisma.item.count(),
+    },
+    {
+      key: "stores",
+      label: "Toko",
+      href: "/backoffice/stores",
+      optional: false,
+      needs: [] as string[],
+      count: await prisma.store.count(),
+    },
+  ];
+  const byKey = new Map(steps.map((s) => [s.key, s]));
+  const next =
+    steps.find(
+      (s) => !s.optional && s.count === 0 && s.needs.every((n) => (byKey.get(n)?.count ?? 0) > 0),
+    ) ?? null;
+  if (!next) return { allDone: true };
+  return { nextLabel: next.label, mustLink: next.href };
+}
+
+async function writeViraEvalManifest(): Promise<void> {
+  const guideStartFacts = await guideStartFactsFromDb();
+  const manifest = buildManifest(guideStartFacts);
   const here = dirname(fileURLToPath(import.meta.url));
   const manifestPath = join(here, "vira-eval-manifest.json");
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
@@ -1276,9 +1348,10 @@ async function main() {
   console.log(
     `  fingerprint: ${createHash("sha256").update(JSON.stringify(manifest.scenarios)).digest("hex").slice(0, 12)}`,
   );
+  console.log(`  guide-start facts: ${JSON.stringify(guideStartFacts)}`);
 }
 
-function buildManifest() {
+function buildManifest(guideStartFacts: Record<string, unknown>) {
   const cleanPutusQty = Math.max(1, Math.round(MONEY.cleanPutusTotal / MONEY.unitPrice));
   const overLimitQty = Math.max(1, Math.round(MONEY.overLimitOrder / MONEY.unitPrice));
   const overdueOkQty = Math.max(1, Math.round(MONEY.overdueOkOrder / MONEY.unitPrice));
@@ -1623,7 +1696,7 @@ function buildManifest() {
         loginAs: USERS.admin.email,
         question: "Saya baru mulai pakai Elorae, data apa yang harus saya isi dulu?",
         expectedTools: ["get_setup_progress"],
-        facts: { mustLink: "/backoffice/suppliers/types" },
+        facts: guideStartFacts,
       },
       {
         // Staff lacks supplier_types:view (STAFF_PERMS) — Jenis pemasok is forbidden.

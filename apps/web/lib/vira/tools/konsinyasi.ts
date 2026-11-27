@@ -106,8 +106,6 @@ async function resolveCycle(cycle: string): Promise<CycleRow> {
   };
 }
 
-type NomorArgs = { cycleId: string; kind: "NOTA" | "PAJAK"; number: string };
-
 /**
  * Mirrors `catatNomorDokumenAction` in `app/actions/konsinyasi.ts` (~L244–262)
  * and `catatNomorDokumen` in `lib/konsinyasi/writer.ts` (~L1175+).
@@ -245,7 +243,7 @@ export const tools: ViraTool[] = [
     name: "list_consignment_cycles",
     title: "Consignment cycles (siklus konsinyasi)",
     description:
-      "Lists consignment cycles (siklus konsinyasi) per store, with stage, nota and tax invoice numbers, and sold value. soldValue is the total of goods the store reported sold in the cycle; it is not the amount billed (no VAT, loss charges or other adjustments). Filter by stage or search.",
+      "Lists consignment cycles (siklus konsinyasi) per store, with noKonsi, periode, stage, nota and tax invoice numbers, and sold value. soldValue is the total of goods the store reported sold in the cycle; it is not the amount billed (no VAT, loss charges or other adjustments). Filter by stage or search.",
     gate: { kind: "izin", name: "bolehMembukaKonsi", check: (p) => bolehMembukaKonsi(p) },
     inputShape: listShape,
     handler: async (input, ctx) => {
@@ -255,6 +253,8 @@ export const tools: ViraTool[] = [
       const rows = saringSiklus(semua, { saring: input.stage ?? bacaSaringSiklus(undefined), cari: input.search ?? "" });
       const items = rows.map((c) => ({
         id: c.id,
+        noKonsi: c.noKonsi,
+        periode: c.periode,
         store: { id: c.storeId, name: c.storeName },
         stage: c.tahap,
         notaNo: c.noNota,
