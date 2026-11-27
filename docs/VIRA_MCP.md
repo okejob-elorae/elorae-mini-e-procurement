@@ -66,11 +66,14 @@ openssl rand -base64 48
 
 ## 4. Read tool list (phase 1 + phase-2 reads + generic layer)
 
-21 read tools (15 from phase 1, plus `list_leave_requests` and `list_spg_buyer_returns`, plus `get_field_sales_order_credit`, plus `list_entities` / `query_entity` / `aggregate_entity`). "Gate" is what the tool checks; it is the same check the page or action applies (proved by `parity.spec.ts`). Every list tool takes `limit` (default 20, **max 50**) and `offset`, and returns `{ items, total, offset, limit, hasMore }`. Two tools add one key to that shape: `list_receivables` adds `summary`, and `get_store_stock` (paged over its stock rows) adds `store`. Every record carries a `url` into the back office. Write tools are in section 8.
+24 read tools (15 from phase 1, plus `list_leave_requests` and `list_spg_buyer_returns`, plus `get_field_sales_order_credit`, plus `list_entities` / `query_entity` / `aggregate_entity`, plus the three guide tools). "Gate" is what the tool checks; it is the same check the page or action applies (proved by `parity.spec.ts`). Every list tool takes `limit` (default 20, **max 50**) and `offset`, and returns `{ items, total, offset, limit, hasMore }`. Two tools add one key to that shape: `list_receivables` adds `summary`, and `get_store_stock` (paged over its stock rows) adds `store`. Every record carries a `url` into the back office. Write tools are in section 8.
 
 | Tool | Gate | Source (`lib/`) | Notes on what is returned |
 |---|---|---|---|
 | `whoami` | any valid token | (the actor) | id, name, permission codes. |
+| `get_app_menu` | any valid token (filters by actor permissions) | `nav/menu` `navItems`/`bolehAnak`, `bantuan` `cariEntri` | Side-menu groups this user may see; labels from `navigation.*` in `id.json`; `hasHelp` when Bantuan has an entry. |
+| `search_app_help` | any valid token (filters by `getRequiredPermission`) | `bantuan/daftar` + `jenis` | Searches existing Bantuan text only (stopwords + small synonym map). Path lookup for one page; `url` null when the route has `[id]`. |
+| `get_setup_progress` | any valid token (hides steps without view permission) | Prisma counts + menu urls | Master-data fill order (supplier types → suppliers → UOM → categories → items → stores); `next` = first empty step whose `needs` are met. |
 | `search_items` | `items:view` | `items/queries` `listItems` | Item search with type filter. |
 | `get_item_stock` | `inventory:view` | `items/queries` `getItemById`/`listItems`, `inventory/stock-across-locations` `getStockAcrossLocations`, `inventory/stock-ledger-card` `getItemMovementCard`, `field-sales/queries` `getItemAvailabilityBySku` | Gudang rows from balances, store/van rows from ledger closing balances, each labelled with its `source`; van labels containing `@` are dropped; max 50 rows, with `truncated`. |
 | `get_store_stock` | `stores:view` | `inventory/store-stock-card` `getStoreStockCard`, `stores/queries` `getStore` | **KONSI stores only**, as the store page: a PUTUS store is refused with `INVALID_INPUT` ("… is not a consignment (konsi) store, so it has no store stock."). Stock rows and in-transit quantities; no movements. |
@@ -89,7 +92,7 @@ openssl rand -base64 48
 | `list_leave_requests` | `bolehMelihatIzin` | `salesman/izin` / `izin-queries` | Office leave (izin) list; no salary fields. |
 | `list_spg_buyer_returns` | `spg_sales:view` | `spg/retur-pembeli-queries` | SPG buyer-return list for approve/reject. |
 
-The registry is `lib/vira/tools/index.ts`; `app/api/vira/mcp/route.spec.ts` and `lib/vira/tools/index.test.ts` pin the 21 read names and the 9 write names in registry order for a `"*"` user.
+The registry is `lib/vira/tools/index.ts`; `app/api/vira/mcp/route.spec.ts` and `lib/vira/tools/index.test.ts` pin the 24 read names and the 9 write names in registry order for a `"*"` user.
 
 ## 4a. Generic read layer (policy-driven)
 

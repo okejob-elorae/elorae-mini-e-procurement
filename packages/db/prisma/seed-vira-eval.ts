@@ -1604,6 +1604,38 @@ function buildManifest() {
           alreadySent: DOC.taxSent,
         },
       },
+      {
+        id: "guide-add-supplier",
+        loginAs: USERS.admin.email,
+        question: "Gimana cara nambah vendor baru?",
+        expectedTools: ["search_app_help"],
+        facts: { mustLink: "/backoffice/suppliers" },
+      },
+      {
+        id: "guide-where-stock",
+        loginAs: USERS.staff.email,
+        question: "Menu buat lihat stok barang di mana?",
+        expectedTools: ["search_app_help"],
+        facts: { mustLink: "/backoffice/inventory" },
+      },
+      {
+        id: "guide-start",
+        loginAs: USERS.admin.email,
+        question: "Saya baru mulai pakai Elorae, data apa yang harus saya isi dulu?",
+        expectedTools: ["get_setup_progress"],
+        facts: { mustLink: "/backoffice/suppliers/types" },
+      },
+      {
+        // Staff lacks supplier_types:view (STAFF_PERMS) — Jenis pemasok is forbidden.
+        id: "guide-no-permission",
+        loginAs: USERS.staff.email,
+        question: "Di mana menu Jenis pemasok?",
+        expectedTools: ["get_app_menu"],
+        facts: {
+          forbiddenPath: "/backoffice/suppliers/types",
+          mustLink: "/backoffice/suppliers",
+        },
+      },
     ],
   };
 }

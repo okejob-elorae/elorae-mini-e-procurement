@@ -234,9 +234,12 @@ async function periksaParitas(
   return masalah;
 }
 
-/** Tools with no UI twin (whoami + generic layer — entity gates checked separately). */
+/** Tools with no UI twin (whoami + guide + generic — entity gates checked separately). */
 const TANPA_PARITAS_UI = new Set([
   "whoami",
+  "get_app_menu",
+  "search_app_help",
+  "get_setup_progress",
   "list_entities",
   "query_entity",
   "aggregate_entity",
