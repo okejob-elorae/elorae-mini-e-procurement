@@ -83,6 +83,33 @@ describe("get_app_menu permissions", () => {
     ) as { groups: Array<{ children: Array<{ url: string }> }> };
     expect(hrefsInMenu(withSup.groups)).toContain("/backoffice/suppliers");
   });
+
+  it("admin has no hiddenItems; staff gets hiddenItems and hint without names", async () => {
+    const admin = serialize(await getAppMenu.handler({}, ctx(["*"]))) as {
+      groups: unknown[];
+      hiddenItems?: boolean;
+      hint?: string;
+    };
+    expect(admin.hiddenItems).toBeUndefined();
+    expect(admin.hint).toBeUndefined();
+
+    const staff = serialize(
+      await getAppMenu.handler(
+        {},
+        ctx([
+          "vira:use",
+          "dashboard:view",
+          "items:view",
+          "inventory:view",
+          "stores:view",
+          "suppliers:view",
+        ]),
+      ),
+    ) as { hiddenItems?: boolean; hint?: string };
+    expect(staff.hiddenItems).toBe(true);
+    expect(staff.hint).toBe(__test.HIDDEN_MENU_HINT);
+    expect(JSON.stringify(staff)).not.toContain("hiddenCount");
+  });
 });
 
 describe("search_app_help permissions + ranking", () => {
@@ -130,7 +157,7 @@ describe("search_app_help permissions + ranking", () => {
     );
   });
 
-  it("staff searching 'jenis pemasok' gets hiddenMatches and never the types url", async () => {
+  it("staff searching 'jenis pemasok' gets hiddenMatch and never the types url", async () => {
     // Same view codes as EVAL-STAFF (no supplier_types:view).
     const staff = ctx([
       "vira:use",
@@ -144,14 +171,32 @@ describe("search_app_help permissions + ranking", () => {
       await searchAppHelp.handler(helpSchema.parse({ query: "jenis pemasok" }), staff),
     ) as {
       entries: Array<{ url: string | null; title: string; text: string }>;
+      hiddenMatch?: boolean;
       hiddenMatches?: number;
       hint?: string;
     };
-    expect(out.hiddenMatches ?? 0).toBeGreaterThanOrEqual(1);
+    expect(out.hiddenMatch).toBe(true);
+    expect(out.hiddenMatches).toBeUndefined();
     expect(out.hint).toBe(__test.HIDDEN_HELP_HINT);
     const blob = JSON.stringify(out);
     expect(blob).not.toContain("/backoffice/suppliers/types");
     expect(out.entries.every((e) => e.url !== `${baseUrl}/backoffice/suppliers/types`)).toBe(true);
+  });
+
+  it("staff searching 'stok barang' does not set hiddenMatch", async () => {
+    const staff = ctx([
+      "vira:use",
+      "dashboard:view",
+      "items:view",
+      "inventory:view",
+      "stores:view",
+      "suppliers:view",
+    ]);
+    const out = serialize(
+      await searchAppHelp.handler(helpSchema.parse({ query: "stok barang" }), staff),
+    ) as { hiddenMatch?: boolean; entries: unknown[] };
+    expect(out.entries.length).toBeGreaterThan(0);
+    expect(out.hiddenMatch).toBeUndefined();
   });
 });
 

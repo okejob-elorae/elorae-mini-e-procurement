@@ -77,6 +77,12 @@ beforeEach(() => {
 });
 
 describe("list_leave_requests", () => {
+  it("description treats casual 'izin' as all types", () => {
+    expect(list.description.toLowerCase()).toContain("casual");
+    expect(list.description).toMatch(/every leave request/i);
+    expect(list.description).toMatch(/explicitly/);
+  });
+
   it("accepts StatusIzin / JenisIzin / YYYY-MM month", () => {
     expect(listSchema.safeParse({ status: "DIAJUKAN", type: "CUTI", month: "2026-11" }).success).toBe(
       true,

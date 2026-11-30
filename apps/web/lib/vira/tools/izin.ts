@@ -53,7 +53,9 @@ const listShape = {
   type: z
     .enum(JENIS_IZIN)
     .optional()
-    .describe("IZIN = short leave, SAKIT = sick, CUTI = annual leave. Omit for all."),
+    .describe(
+      "Only when the user names one type explicitly: SAKIT = sick, CUTI = annual leave, IZIN = short leave. Omit when they say 'izin' casually (all types).",
+    ),
   month: z
     .string()
     .regex(/^\d{4}-\d{2}$/, "month must be YYYY-MM")
@@ -293,7 +295,7 @@ export const tools: ViraTool[] = [
     name: "list_leave_requests",
     title: "Leave requests (izin, sakit, cuti)",
     description:
-      "Lists leave requests (izin, sakit, cuti) from salesmen and SPG, newest first, pending ones on top. Filter by status, type or month.",
+      "Lists leave requests from salesmen and SPG (izin, sakit, cuti), newest first, pending ones on top. In casual speech 'izin' means every leave request — set type only when the user names one type explicitly (sakit, cuti, or short-leave IZIN). Filter by status or month as needed.",
     gate: { kind: "izin", name: "bolehMelihatIzin", check: (p) => bolehMelihatIzin(p) },
     inputShape: listShape,
     handler: async (input, ctx) => {

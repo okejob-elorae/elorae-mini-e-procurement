@@ -27,6 +27,8 @@ const NO_HELP_HINT =
   "Tidak ada penjelasan untuk itu di Bantuan. Jangan menebak nama menu; tawarkan get_app_menu.";
 const HIDDEN_HELP_HINT =
   "Ada halaman terkait yang tidak bisa Anda buka. Minta akses ke admin.";
+const HIDDEN_MENU_HINT =
+  "Sebagian menu tidak ditampilkan karena izin Anda. Jika menu yang dicari tidak ada, minta akses ke admin.";
 
 /** Query word expansions kept in one place (search_app_help). */
 const SYNONYMS: Readonly<Record<string, readonly string[]>> = {
@@ -126,6 +128,12 @@ function expandWord(word: string): string[] {
   return [word, ...(SYNONYMS[word] ?? [])];
 }
 
+/** True when every query word (or a synonym) appears in the title. */
+function titleHits(title: string, words: string[]): boolean {
+  const t = title.toLowerCase();
+  return words.every((w) => expandWord(w).some((form) => t.includes(form)));
+}
+
 function scoreEntry(title: string, body: string, words: string[], rute: string): number {
   const t = title.toLowerCase();
   const b = body.toLowerCase();
@@ -146,6 +154,7 @@ const MENU_HREFS = new Set(
 
 function buildMenuGroups(ctx: ViraToolContext) {
   const perms = ctx.actor.permissions;
+  let anyHidden = false;
   const groups: Array<{
     section: string;
     label: string;
@@ -160,12 +169,19 @@ function buildMenuGroups(ctx: ViraToolContext) {
         ? [{ labelKey: item.labelKey, href: item.href, permission: item.permission }]
         : [];
 
-    if (childSrc.length === 0) continue;
+    if (item.children?.length && childSrc.length < item.children.length) anyHidden = true;
+    if (!item.children?.length && !bolehAnak(perms, item.permission)) anyHidden = true;
+
+    if (childSrc.length === 0) {
+      if (item.children?.length || item.permission) anyHidden = true;
+      continue;
+    }
     if (item.children?.length) {
       // Same gate as BackofficeShell.terizinkan for groups with children.
       if (item.permission && hasPermission(perms, item.permission)) {
         // ok
       } else if (!childSrc.some((c) => c.permission !== undefined && bolehAnak(perms, c.permission))) {
+        anyHidden = true;
         continue;
       }
     }
@@ -180,6 +196,10 @@ function buildMenuGroups(ctx: ViraToolContext) {
         hasHelp: cariEntri(c.href, DAFTAR_BANTUAN) !== null,
       })),
     });
+  }
+
+  if (anyHidden) {
+    return { groups, hiddenItems: true as const, hint: HIDDEN_MENU_HINT };
   }
   return { groups };
 }
@@ -353,7 +373,7 @@ const searchAppHelp = defineTool({
       const found = cariEntri(input.path, DAFTAR_BANTUAN);
       if (!found) return { entries: [], total: 0, hint: NO_HELP_HINT };
       if (!mayOpenHelp(ctx.actor.permissions, found.rute)) {
-        return { entries: [], total: 0, hiddenMatches: 1, hint: HIDDEN_HELP_HINT };
+        return { entries: [], total: 0, hiddenMatch: true as const, hint: HIDDEN_HELP_HINT };
       }
       return { entries: [mapEntry(found)], total: 1 };
     }
@@ -366,7 +386,7 @@ const searchAppHelp = defineTool({
     const scored = DAFTAR_BANTUAN.map((e) => {
       const title = resolveTeks(e.judul);
       const body = entryText(e);
-      return { e, score: scoreEntry(title, body, words, e.rute) };
+      return { e, title, score: scoreEntry(title, body, words, e.rute) };
     })
       .filter((x) => x.score > 0)
       // Tie-break: prefer shallower list routes over /new or detail paths.
@@ -378,16 +398,23 @@ const searchAppHelp = defineTool({
       );
 
     const open = scored.filter((x) => mayOpenHelp(ctx.actor.permissions, x.e.rute));
-    const hiddenMatches = scored.length - open.length;
-    const entries = open.slice(0, input.limit).map((x) => mapEntry(x.e));
+    const hidden = scored.filter((x) => !mayOpenHelp(ctx.actor.permissions, x.e.rute));
+    const returned = open.slice(0, input.limit);
+    const entries = returned.map((x) => mapEntry(x.e));
+    // Flag only when a hidden TITLE hit is as strong as the best returned open hit.
+    const bestOpen = returned.length === 0 ? null : Math.max(...returned.map((x) => x.score));
+    const hiddenMatch = hidden.some(
+      (h) => titleHits(h.title, words) && (bestOpen === null || h.score >= bestOpen),
+    );
+
     if (entries.length === 0) {
-      if (hiddenMatches > 0) {
-        return { entries: [], total: 0, hiddenMatches, hint: HIDDEN_HELP_HINT };
+      if (hiddenMatch) {
+        return { entries: [], total: 0, hiddenMatch: true as const, hint: HIDDEN_HELP_HINT };
       }
       return { entries: [], total: 0, hint: NO_HELP_HINT };
     }
-    if (hiddenMatches > 0) {
-      return { entries, total: open.length, hiddenMatches, hint: HIDDEN_HELP_HINT };
+    if (hiddenMatch) {
+      return { entries, total: open.length, hiddenMatch: true as const, hint: HIDDEN_HELP_HINT };
     }
     return { entries, total: open.length };
   },
@@ -417,5 +444,6 @@ export const __test = {
   SETUP_STEPS,
   NO_HELP_HINT,
   HIDDEN_HELP_HINT,
+  HIDDEN_MENU_HINT,
   TEXT_MAX,
 };
