@@ -127,7 +127,10 @@ export const ENTRI: EntriBantuan[] = [
     rute: "/backoffice/settings/uom",
     bagian: "settings",
     judul: { kunci: "uom.pageTitle" },
-    isi: { kunci: "uom.pageDescription" },
+    isi: [
+      { kunci: "uom.pageDescription" },
+      "Tekan Satuan baru; isian wajib: Kode, Nama (Indonesia), dan Nama (Inggris).",
+    ],
     kartu: [
       { judul: { kunci: "uom.unitsTitleV2" }, isi: { kunci: "uom.unitsDescription" } },
       { judul: { kunci: "uom.conversionsTitle" }, isi: { kunci: "uom.conversionsDescription" } },

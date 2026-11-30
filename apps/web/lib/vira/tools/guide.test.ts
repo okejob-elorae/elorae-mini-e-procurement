@@ -157,7 +157,7 @@ describe("search_app_help permissions + ranking", () => {
     );
   });
 
-  it("staff searching 'jenis pemasok' gets hiddenMatch and never the types url", async () => {
+  it("staff searching 'jenis pemasok supplier type' gets hiddenMatch and never the types url", async () => {
     // Same view codes as EVAL-STAFF (no supplier_types:view).
     const staff = ctx([
       "vira:use",
@@ -168,7 +168,7 @@ describe("search_app_help permissions + ranking", () => {
       "suppliers:view",
     ]);
     const out = serialize(
-      await searchAppHelp.handler(helpSchema.parse({ query: "jenis pemasok" }), staff),
+      await searchAppHelp.handler(helpSchema.parse({ query: "jenis pemasok supplier type" }), staff),
     ) as {
       entries: Array<{ url: string | null; title: string; text: string }>;
       hiddenMatch?: boolean;

@@ -128,20 +128,28 @@ function expandWord(word: string): string[] {
   return [word, ...(SYNONYMS[word] ?? [])];
 }
 
-/** True when every query word (or a synonym) appears in the title. */
-function titleHits(title: string, words: string[]): boolean {
-  const t = title.toLowerCase();
-  return words.every((w) => expandWord(w).some((form) => t.includes(form)));
+/** Whole-word match so "nambah" does not hit inside "menambah". */
+function hasForm(haystack: string, form: string): boolean {
+  if (!form) return false;
+  const escaped = form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, "i").test(haystack);
+}
+
+/** How many query words (or a synonym) appear as whole words in the title. */
+function titleWordHits(title: string, words: string[]): number {
+  let n = 0;
+  for (const w of words) {
+    if (expandWord(w).some((form) => hasForm(title, form))) n += 1;
+  }
+  return n;
 }
 
 function scoreEntry(title: string, body: string, words: string[], rute: string): number {
-  const t = title.toLowerCase();
-  const b = body.toLowerCase();
   let score = 0;
   for (const w of words) {
     // One hit per query word (synonym forms are alternatives, not additive).
-    if (expandWord(w).some((form) => t.includes(form))) score += 3;
-    if (expandWord(w).some((form) => b.includes(form))) score += 1;
+    if (expandWord(w).some((form) => hasForm(title, form))) score += 3;
+    if (expandWord(w).some((form) => hasForm(body, form))) score += 1;
   }
   // Menu list pages beat nested /new help that only shares a word like "vendor"/"baru".
   if (MENU_HREFS.has(rute)) score += 5;
@@ -401,11 +409,12 @@ const searchAppHelp = defineTool({
     const hidden = scored.filter((x) => !mayOpenHelp(ctx.actor.permissions, x.e.rute));
     const returned = open.slice(0, input.limit);
     const entries = returned.map((x) => mapEntry(x.e));
-    // Flag only when a hidden TITLE hit is as strong as the best returned open hit.
-    const bestOpen = returned.length === 0 ? null : Math.max(...returned.map((x) => x.score));
-    const hiddenMatch = hidden.some(
-      (h) => titleHits(h.title, words) && (bestOpen === null || h.score >= bestOpen),
-    );
+    // Flag when the best hidden title has more query-word hits than the best returned open title.
+    const bestOpenTitleHits =
+      returned.length === 0 ? -1 : Math.max(...returned.map((x) => titleWordHits(x.title, words)));
+    const bestHiddenTitleHits =
+      hidden.length === 0 ? -1 : Math.max(...hidden.map((h) => titleWordHits(h.title, words)));
+    const hiddenMatch = bestHiddenTitleHits > bestOpenTitleHits;
 
     if (entries.length === 0) {
       if (hiddenMatch) {
