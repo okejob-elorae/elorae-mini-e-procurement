@@ -178,6 +178,7 @@ describe("search_app_help permissions + ranking", () => {
     expect(out.hiddenMatch).toBe(true);
     expect(out.hiddenMatches).toBeUndefined();
     expect(out.hint).toBe(__test.HIDDEN_HELP_HINT);
+    expect(out.hint).toContain("Jangan bilang halaman itu tidak ada");
     const blob = JSON.stringify(out);
     expect(blob).not.toContain("/backoffice/suppliers/types");
     expect(out.entries.every((e) => e.url !== `${baseUrl}/backoffice/suppliers/types`)).toBe(true);

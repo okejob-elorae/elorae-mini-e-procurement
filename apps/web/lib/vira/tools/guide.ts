@@ -26,7 +26,7 @@ const TEXT_MAX = 1500;
 const NO_HELP_HINT =
   "Tidak ada penjelasan untuk itu di Bantuan. Jangan menebak nama menu; tawarkan get_app_menu.";
 const HIDDEN_HELP_HINT =
-  "Ada halaman terkait yang tidak bisa Anda buka. Minta akses ke admin.";
+  "Halaman yang paling cocok dengan pertanyaan ini ada, tapi pengguna ini tidak punya akses. Katakan bahwa ia tidak punya akses ke halaman itu dan perlu minta ke admin. Jangan bilang halaman itu tidak ada.";
 const HIDDEN_MENU_HINT =
   "Sebagian menu tidak ditampilkan karena izin Anda. Jika menu yang dicari tidak ada, minta akses ke admin.";
 
