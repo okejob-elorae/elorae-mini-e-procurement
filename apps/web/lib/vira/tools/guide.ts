@@ -95,9 +95,28 @@ function concretePath(rute: string): string {
   return rute.replace(/\[(?:\.\.\.)?\w+\]/g, "x");
 }
 
+/** Longest nav href that is `path` or a parent of it; undefined when no nav entry covers it. */
+function navEntryFor(path: string): { permission?: string | readonly string[] } | undefined {
+  let best: { href: string; permission?: string | readonly string[] } | undefined;
+  for (const item of navItems) {
+    for (const e of [item, ...(item.children ?? [])]) {
+      const covers = path === e.href || path.startsWith(`${e.href}/`);
+      if (covers && (!best || e.href.length > best.href.length)) best = e;
+    }
+  }
+  return best;
+}
+
+/**
+ * ROUTE_PERMISSIONS first, then the side-menu entry that covers the route.
+ * A route neither one maps is self-gated by its page, so it fails closed.
+ */
 function mayOpenHelp(permissions: string[], rute: string): boolean {
-  const required = getRequiredPermission(concretePath(rute));
-  return required === null || hasPermission(permissions, required);
+  const path = concretePath(rute);
+  const required = getRequiredPermission(path);
+  if (required !== null) return hasPermission(permissions, required);
+  const nav = navEntryFor(path);
+  return nav !== undefined && bolehAnak(permissions, nav.permission);
 }
 
 function entryText(e: EntriBantuan): string {
@@ -246,7 +265,8 @@ const SETUP_STEPS: SetupStepDef[] = [
     href: "/backoffice/suppliers",
     view: PERMISSIONS.SUPPLIERS_VIEW,
     needs: ["supplierTypes"],
-    count: () => prisma.supplier.count(),
+    // Only ACTIVE suppliers can be used on a PO; pending ones are reported separately.
+    count: () => prisma.supplier.count({ where: { status: "ACTIVE" } }),
     pendingApproval: () => prisma.supplier.count({ where: { status: "PENDING_APPROVAL" } }),
   },
   // Item.uomId required on create (mutations refuse empty uomId).
@@ -450,6 +470,7 @@ export const __test = {
   resolveNav,
   queryWords,
   scoreEntry,
+  mayOpenHelp,
   SETUP_STEPS,
   NO_HELP_HINT,
   HIDDEN_HELP_HINT,

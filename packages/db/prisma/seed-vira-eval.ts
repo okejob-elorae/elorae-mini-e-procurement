@@ -1294,7 +1294,7 @@ async function guideStartFactsFromDb(): Promise<Record<string, unknown>> {
       href: "/backoffice/suppliers",
       optional: false,
       needs: ["supplierTypes"],
-      count: await prisma.supplier.count(),
+      count: await prisma.supplier.count({ where: { status: "ACTIVE" } }),
     },
     {
       key: "uoms",

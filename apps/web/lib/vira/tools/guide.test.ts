@@ -71,6 +71,20 @@ beforeEach(() => {
   });
 });
 
+describe("mayOpenHelp", () => {
+  const all = Object.values(PERMISSIONS);
+  it("falls back to the nav entry when ROUTE_PERMISSIONS has no route", () => {
+    expect(__test.mayOpenHelp([], "/backoffice/stores")).toBe(false);
+    expect(__test.mayOpenHelp([PERMISSIONS.STORES_VIEW], "/backoffice/stores")).toBe(true);
+  });
+  it("lets everyone open a nav entry without a permission (Bantuan)", () => {
+    expect(__test.mayOpenHelp([], "/backoffice/bantuan")).toBe(true);
+  });
+  it("fails closed for a route neither ROUTE_PERMISSIONS nor the menu maps", () => {
+    expect(__test.mayOpenHelp(all, "/tidak-dipetakan/sama-sekali")).toBe(false);
+  });
+});
+
 describe("get_app_menu permissions", () => {
   it("hides supplier entries without suppliers:view and shows them with it", async () => {
     const without = serialize(await getAppMenu.handler({}, ctx(["dashboard:view", "items:view"]))) as {
