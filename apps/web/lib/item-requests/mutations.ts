@@ -1,7 +1,7 @@
 import { prisma, type Prisma } from "@elorae/db";
 import { generateDocNumber } from "@/lib/docNumber";
 import { createPurchaseOrder } from "@/lib/purchase-orders/mutations";
-import { getWoShortages, type WoShortage } from "./shortage";
+import { getWoShortages, woMasihButuhBahan, type WoShortage } from "./shortage";
 import { deriveRequestStatus } from "./status";
 
 /** A refusal the user can act on; its message is shown as-is. */
@@ -102,6 +102,7 @@ const woSelect = {
   plannedQty: true,
   outputMode: true,
   skuBreakdown: true,
+  consumptionPlan: true,
   targetDate: true,
 } as const;
 
@@ -110,13 +111,14 @@ async function lockWo(tx: Prisma.TransactionClient, woId: string) {
 }
 
 /**
- * Keeps one OPEN request per DRAFT WO, sized to the uncovered gap: the oldest OPEN request is
- * synced, and OPEN lines on any later one are cancelled so purchasing never sees the gap twice.
+ * Keeps one OPEN request per WO that still needs materials, sized to the uncovered gap: the
+ * oldest OPEN request is synced, and OPEN lines on any later one are cancelled so purchasing
+ * never sees the gap twice.
  */
 async function normalizeWoRequests(tx: Prisma.TransactionClient, woId: string) {
   await lockWo(tx, woId);
   const wo = await tx.workOrder.findUnique({ where: { id: woId }, select: woSelect });
-  if (!wo || wo.status !== "DRAFT") return;
+  if (!wo || !woMasihButuhBahan(wo.status)) return;
   const open = await tx.itemRequest.findMany({
     where: { sourceWoId: woId, status: "OPEN" },
     select: { id: true },
@@ -133,9 +135,9 @@ async function normalizeWoRequests(tx: Prisma.TransactionClient, woId: string) {
 }
 
 /**
- * Puts CONVERTED lines whose PO no longer carries them back in the purchasing queue: OPEN for a
- * DRAFT WO or a request without one, CANCELLED when the WO moved on. Then re-establishes one
- * OPEN request per affected WO.
+ * Puts CONVERTED lines whose PO no longer carries them back in the purchasing queue: OPEN when
+ * the WO still needs materials (or the request has no WO), CANCELLED when the WO moved on. Then
+ * re-establishes one OPEN request per affected WO.
  */
 async function releaseLines(tx: Prisma.TransactionClient, where: Prisma.ItemRequestLineWhereInput) {
   const lines = await tx.itemRequestLine.findMany({
@@ -144,7 +146,9 @@ async function releaseLines(tx: Prisma.TransactionClient, where: Prisma.ItemRequ
   });
   if (lines.length === 0) return;
   for (const l of lines) {
-    const reopen = !l.request.sourceWoId || l.request.sourceWo?.status === "DRAFT";
+    const reopen =
+      !l.request.sourceWoId ||
+      (!!l.request.sourceWo?.status && woMasihButuhBahan(l.request.sourceWo.status));
     await tx.itemRequestLine.update({
       where: { id: l.id },
       data: { status: reopen ? "OPEN" : "CANCELLED", poId: null, poItemId: null },
@@ -185,7 +189,7 @@ function resolveRequestGap(gap: WoShortage[], overrides: RequestLineOverride[] |
 }
 
 /**
- * One request per DRAFT WO with a BOM shortage, a line per short material not already on order.
+ * One request per WO that still needs materials, a line per short material not already on order.
  * Idempotent: an OPEN request for the WO is brought up to date and returned instead of a second one.
  * Optional `lines` let the WO dialog trim qtys (capped at the uncovered gap) before save.
  */
@@ -199,7 +203,9 @@ export async function createRequestFromWo(
     await lockWo(tx, woId);
     const wo = await tx.workOrder.findUnique({ where: { id: woId }, select: woSelect });
     if (!wo) throw new ItemRequestError("Work Order tidak ditemukan");
-    if (wo.status !== "DRAFT") throw new ItemRequestError("Request Item hanya bisa dibuat dari WO berstatus DRAFT");
+    if (!woMasihButuhBahan(wo.status)) {
+      throw new ItemRequestError("Request Item hanya bisa dibuat dari WO yang masih membutuhkan bahan");
+    }
 
     const gap = await getUncoveredShortages(tx, woId, await getWoShortages(wo));
     const wanted = resolveRequestGap(gap, lines);
@@ -307,8 +313,24 @@ export type ConvertInput = {
   supplierId: string;
   /** Price per line id. */
   prices: Record<string, number>;
+  /** Optional PO qty per line id; capped at the request line qty, must be > 0. */
+  qtys?: Record<string, number>;
   etaDate?: Date | null;
 };
+
+function resolveConvertQty(lineId: string, requestQty: number, qtys?: Record<string, number>): number {
+  const raw = qtys?.[lineId];
+  if (raw === undefined) return requestQty;
+  if (!(raw > 0) || !Number.isFinite(raw)) {
+    throw new ItemRequestError("Qty PO harus lebih dari 0");
+  }
+  const qty = Math.min(Math.round(raw * 100) / 100, requestQty);
+  if (!(qty > 0)) throw new ItemRequestError("Qty PO harus lebih dari 0");
+  if (raw > requestQty + 1e-9) {
+    throw new ItemRequestError(`Qty PO tidak boleh melebihi qty request (${requestQty})`);
+  }
+  return qty;
+}
 
 /** Turns OPEN request lines into one DRAFT purchase order and links each line to its PO item. */
 export async function convertLinesToPo(input: ConvertInput, userId: string) {
@@ -346,18 +368,28 @@ export async function convertLinesToPo(input: ConvertInput, userId: string) {
         },
         orderBy: { createdAt: "asc" },
       });
-      // Same rule as createRequestFromWo: only a DRAFT WO is still waiting on material.
-      const movedOn = lines.find((l) => l.request.sourceWo && l.request.sourceWo.status !== "DRAFT")?.request.sourceWo;
-      if (movedOn) throw new ItemRequestError(`${movedOn.docNumber} sudah tidak berstatus DRAFT, batalkan baris request-nya`);
+      // Refuse only when the source WO no longer needs materials (completed / cancelled).
+      const movedOn = lines.find(
+        (l) => l.request.sourceWo && !woMasihButuhBahan(l.request.sourceWo.status),
+      )?.request.sourceWo;
+      if (movedOn) {
+        throw new ItemRequestError(
+          `${movedOn.docNumber} sudah tidak membutuhkan bahan, batalkan baris request-nya`,
+        );
+      }
+      const poQtys = lines.map((l) => ({
+        line: l,
+        qty: resolveConvertQty(l.id, Number(l.qty), input.qtys),
+      }));
       const po = await createPurchaseOrder(
         {
           supplierId: input.supplierId,
           etaDate: input.etaDate ?? undefined,
           notes: `Dari ${[...new Set(lines.map((l) => l.request.docNumber))].join(", ")}`,
-          items: lines.map((l) => ({
+          items: poQtys.map(({ line: l, qty }) => ({
             itemId: l.itemId,
             variantSku: l.variantSku || undefined,
-            qty: Number(l.qty),
+            qty,
             price: input.prices[l.id] ?? 0,
             ppnIncluded: true,
             uomId: l.uomId,
@@ -368,14 +400,20 @@ export async function convertLinesToPo(input: ConvertInput, userId: string) {
         { tx }
       );
 
-      // Identical lines are interchangeable, so each request line takes the first unused PO item that matches it.
+      // Match on the PO qty we just wrote (override or request qty) — not the request line qty alone.
       const unused = [...po.items];
-      for (const line of lines) {
+      for (const { line, qty } of poQtys) {
         const at = unused.findIndex(
-          (i) => i.itemId === line.itemId && (i.variantSku ?? "") === line.variantSku && Number(i.qty) === Number(line.qty)
+          (i) =>
+            i.itemId === line.itemId &&
+            (i.variantSku ?? "") === (line.variantSku ?? "") &&
+            Number(i.qty) === qty,
         );
         const poItem = at >= 0 ? unused.splice(at, 1)[0] : null;
-        await tx.itemRequestLine.update({ where: { id: line.id }, data: { poId: po.id, poItemId: poItem?.id ?? null } });
+        await tx.itemRequestLine.update({
+          where: { id: line.id },
+          data: { poId: po.id, poItemId: poItem?.id ?? null },
+        });
       }
       await refreshHeaders(tx, lines.map((l) => l.requestId));
       return { id: po.id, docNumber: po.docNumber };

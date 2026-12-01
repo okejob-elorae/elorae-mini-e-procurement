@@ -39,6 +39,7 @@ export const ENTRI: EntriBantuan[] = [
       { judul: { kunci: "settings.itemCodes.title" }, isi: { kunci: "settings.itemCodes.description" } },
       { judul: { kunci: "settings.hub.taxTitle" }, isi: { kunci: "settings.hub.taxDescription" } },
       { judul: { kunci: "settings.uom.title" }, isi: { kunci: "settings.uom.description" } },
+      { judul: { kunci: "settings.serviceTypes.title" }, isi: { kunci: "settings.serviceTypes.description" } },
       { judul: { kunci: "settings.paymentReminders.title" }, isi: { kunci: "settings.paymentReminders.description" } },
       { judul: { kunci: "settings.users.title" }, isi: { kunci: "settings.users.description" } },
       { judul: { kunci: "settings.rbac.title" }, isi: { kunci: "settings.rbac.description" } },
@@ -134,6 +135,15 @@ export const ENTRI: EntriBantuan[] = [
     kartu: [
       { judul: { kunci: "uom.unitsTitleV2" }, isi: { kunci: "uom.unitsDescription" } },
       { judul: { kunci: "uom.conversionsTitle" }, isi: { kunci: "uom.conversionsDescription" } },
+    ],
+  },
+  {
+    rute: "/backoffice/settings/service-types",
+    bagian: "settings",
+    judul: { kunci: "serviceTypes.pageTitle" },
+    isi: [
+      { kunci: "serviceTypes.pageDescription" },
+      "Dibuka dari Pengaturan → Jenis jasa. Jenis yang masih dipakai baris WO tidak bisa dihapus — nonaktifkan saja supaya tidak muncul di pilihan baru. Dari formulir WO masih bisa menambah jenis lewat dropdown; mengubah atau menghapus dilakukan di halaman ini.",
     ],
   },
   {

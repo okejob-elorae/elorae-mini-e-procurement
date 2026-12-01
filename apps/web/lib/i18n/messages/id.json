@@ -715,6 +715,10 @@
       "title": "Satuan",
       "description": "Satuan ukur dan konversinya"
     },
+    "serviceTypes": {
+      "title": "Jenis jasa",
+      "description": "Master jenis jasa perintah kerja (jahit, sablon, dan lainnya) — tambah, ubah, atau nonaktifkan"
+    },
     "rbac": {
       "title": "Peran & izin",
       "description": "Peran pengguna dan izin setiap peran",
@@ -3345,7 +3349,8 @@
     "codeHelp": "Huruf besar, tanpa spasi. Tidak bisa diubah sesudah disimpan.",
     "codeLocked": "Kode tidak bisa diubah.",
     "activeHelp": "Jenis nonaktif tidak muncul di pilihan jasa WO baru.",
-    "backToWo": "Kembali ke perintah kerja"
+    "backToWo": "Kembali ke perintah kerja",
+    "backToSettings": "Kembali ke pengaturan"
   },
   "supplierTypes": {
     "cardDescription": "Tambah, edit, atau hapus tipe pemasok. Tipe yang masih dipakai tidak dapat dihapus.",
@@ -13848,14 +13853,17 @@
     "colSource": "WO sumber",
     "colItem": "Item",
     "colQty": "Qty",
+    "colQtyPo": "Qty PO",
+    "requestQtyHint": "Request: {qty} {uom}",
     "colUnit": "Satuan",
     "woCancelled": "WO dibatalkan",
     "cancelLines": "Batalkan baris",
     "confirmCancel": "Batalkan {count} baris request?",
     "linesCancelled": "Baris dibatalkan",
     "createPo": "Buat PO ({count})",
+    "createPoDetail": "Buat PO",
     "convertTitle": "Buat purchase order",
-    "convertSubtitle": "Satu PO DRAFT untuk baris yang dipilih. Periksa sebelum submit.",
+    "convertSubtitle": "Satu PO DRAFT untuk baris yang dipilih. Qty PO boleh diubah, maksimal qty request.",
     "supplier": "Supplier",
     "pickSupplier": "Pilih supplier",
     "eta": "ETA",
@@ -13869,13 +13877,15 @@
     "createdBy": "Dibuat oleh",
     "linesTitle": "Baris",
     "woShortageTitle": "Bahan kurang",
-    "woShortageBody": "WO ini tetap DRAFT dan tidak bisa di-Issue sampai stok mencukupi BOM.",
+    "woShortageBody": "WO masih kekurangan bahan. Bisa tetap diterbitkan; pengeluaran bahan hanya memakai stok yang ada. Buat Request Item untuk yang kurang.",
+    "woShortageBodyRunning": "WO ini masih kekurangan bahan. Pengeluaran berikutnya hanya memakai stok yang ada; buat atau lanjutkan Request Item untuk yang kurang.",
     "woCreateRequest": "Buat Request Item",
     "woViewRequest": "Lihat {docNumber}",
     "woRequestCreated": "{docNumber} dibuat",
     "woUpdateRequest": "Perbarui Request Item",
     "woRequestUpdated": "{docNumber} diperbarui",
     "woIssueBlocked": "Stok belum cukup",
+    "woIssueDespiteShortage": "Stok masih kurang — WO tetap bisa diterbitkan",
     "woSavedShort": "Disimpan sebagai DRAFT: {count} bahan kurang",
     "woRequestDialogCreateTitle": "Buat Request Item",
     "woRequestDialogUpdateTitle": "Perbarui Request Item",

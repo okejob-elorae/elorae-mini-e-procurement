@@ -31,7 +31,7 @@ import {
 import { resolveWoLeadTimeFields } from '@/lib/leadtime/wo-snapshot';
 import { computeActualLeadDays } from '@/lib/leadtime/calculations';
 import { formatDateOnlyJakarta } from '@/lib/date-only';
-import { getWoShortages, formatShortages, type WoShortage } from '@/lib/item-requests/shortage';
+import { getWoShortages, woMasihButuhBahan, type WoShortage } from '@/lib/item-requests/shortage';
 import { cancelOpenLinesForWo, getUncoveredShortages, syncRequestForWo } from '@/lib/item-requests/mutations';
 import { applyChainSignal } from '@/lib/leadtime/auto-confirm';
 import { toReceiptRefusal, type ReceiptRefusal, type ReceiptRefusalCode } from "@/lib/inventory/receipt-refusal";
@@ -722,13 +722,8 @@ export async function issueWorkOrder(id: string, claimedUserId?: string) {
     if (!wo) throw tolakTerbitWo('WO_TIDAK_DITEMUKAN');
     if (wo.status === 'CANCELLED') throw tolakTerbitWo('WO_SUDAH_DIBATALKAN');
     if (wo.status !== 'DRAFT') throw tolakTerbitWo('WO_SUDAH_TERBIT');
-    // Live check, not a stored flag: the WO unlocks by itself once receipts cover the BOM.
-    const shortages = await getWoShortages(wo);
-    if (shortages.length > 0) {
-      throw Object.assign(new Error(`Stok belum cukup untuk issue: ${formatShortages(shortages)}`), {
-        code: 'STOK_BELUM_CUKUP' as const,
-      });
-    }
+    // Publish is allowed while BOM stock is short — open Request Item lines stay so purchasing
+    // can still raise POs; materials are issued only up to on-hand later.
 
     // From the locked row, so a vendor or qty edit made meanwhile is what gets snapshotted.
     const lt = await resolveWoLeadTimeFields(tx, wo.vendorId, Number(wo.plannedQty));
@@ -746,8 +741,6 @@ export async function issueWorkOrder(id: string, claimedUserId?: string) {
           : {}),
       }
     });
-    // Stock covers the BOM now, so nothing left on its Request Item needs buying.
-    await cancelOpenLinesForWo(tx, id);
     return wo.docNumber;
   });
 
@@ -762,9 +755,10 @@ export async function issueWorkOrder(id: string, claimedUserId?: string) {
 }
 
 /**
- * BOM shortages blocking a DRAFT WO from being issued, its Request Item (the OPEN one, else the
+ * BOM shortages for a WO that still needs materials, its Request Item (the OPEN one, else the
  * latest live one), and what purchasing can do: `create` a request for a gap nothing covers, or
  * `update` the OPEN request when its lines no longer match the gap (a stock move or PO change).
+ * Publish no longer requires stock; short WOs can run and still raise requests.
  */
 export async function getWorkOrderShortages(woId: string): Promise<{
   shortages: WoShortage[];
@@ -779,9 +773,16 @@ export async function getWorkOrderShortages(woId: string): Promise<{
 
   const wo = await prisma.workOrder.findUnique({
     where: { id: woId },
-    select: { status: true, finishedGoodId: true, plannedQty: true, outputMode: true, skuBreakdown: true },
+    select: {
+      status: true,
+      finishedGoodId: true,
+      plannedQty: true,
+      outputMode: true,
+      skuBreakdown: true,
+      consumptionPlan: true,
+    },
   });
-  if (!wo || wo.status !== 'DRAFT') {
+  if (!wo || !woMasihButuhBahan(wo.status)) {
     return { shortages: [], uncovered: [], request: null, requestAction: null };
   }
 
@@ -982,6 +983,7 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
 
     const docNumber = await generateDocNumber('ISSUE', tx);
     let totalCost = new Decimal(0);
+    let stockCappedPartial = false;
     const issueItemsForJson: Array<{
       itemId: string;
       qty: number;
@@ -1032,9 +1034,15 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
         avgCost: Number(r.avgCost),
       }));
       const totalStock = normalized.reduce((s, r) => s + r.qtyOnHand, 0);
+      // Cap to on-hand so a short WO can still run; remainder stays on consumptionPlan.
+      if (totalStock <= 0) {
+        stockCappedPartial = true;
+        item.qty = 0;
+        continue;
+      }
       if (totalStock < item.qty) {
-        const barang = itemRow?.nameId || item.itemId;
-        throw tolakKeluarBahan('STOK_BAHAN_KURANG', { barang }, `Stok tidak mencukupi untuk ${barang}`);
+        item.qty = totalStock;
+        stockCappedPartial = true;
       }
       // Prefer exact match (variantKey or null) then ''/null first, then by qty desc
       const preferOrder = (r: { variantSku: string | null }) => {
@@ -1185,6 +1193,14 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
       }
     }
 
+    if (issueItemsForJson.length === 0) {
+      const barang = validated.items[0]
+        ? (await tx.item.findUnique({ where: { id: validated.items[0].itemId }, select: { nameId: true } }))?.nameId
+          ?? validated.items[0].itemId
+        : data.woId;
+      throw tolakKeluarBahan('STOK_BAHAN_KURANG', { barang }, `Stok tidak mencukupi untuk ${barang}`);
+    }
+
     // Patches in the real snapshot now that the loop above has computed it — the row itself
     // (and every moveMainStock ledger entry's refId) was already created before that loop.
     const patchedIssue = await tx.materialIssue.update({
@@ -1192,12 +1208,14 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
       data: {
         items: JSON.stringify(issueItemsForJson),
         totalCost: totalCost.toNumber(),
+        isPartial: data.isPartial || stockCappedPartial,
       },
       select: { totalCost: true },
     });
 
     const plan = parseConsumptionPlan(wo.consumptionPlan) as Array<{ itemId: string; issuedQty?: number }>;
     for (const issued of validated.items) {
+      if (!(issued.qty > 0)) continue;
       const planItem = plan.find((p) => p.itemId === issued.itemId);
       if (planItem) {
         planItem.issuedQty = (planItem.issuedQty || 0) + issued.qty;

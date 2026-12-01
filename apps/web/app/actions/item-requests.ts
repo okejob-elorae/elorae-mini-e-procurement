@@ -91,6 +91,7 @@ const convertSchema = z.object({
   lineIds: z.array(z.string().min(1)).min(1).max(500),
   supplierId: z.string().min(1),
   prices: z.record(z.string(), z.number().nonnegative()),
+  qtys: z.record(z.string(), z.number().positive()).optional(),
   etaDate: z.string().optional(),
 });
 
@@ -100,7 +101,13 @@ export async function convertItemRequestLinesToPo(input: z.input<typeof convertS
   const data = convertSchema.parse(input);
   const res = await guard(() =>
     convertLinesToPo(
-      { lineIds: data.lineIds, supplierId: data.supplierId, prices: data.prices, etaDate: data.etaDate ? parseDateOnly(data.etaDate) : null },
+      {
+        lineIds: data.lineIds,
+        supplierId: data.supplierId,
+        prices: data.prices,
+        qtys: data.qtys,
+        etaDate: data.etaDate ? parseDateOnly(data.etaDate) : null,
+      },
       s.user.id
     )
   );

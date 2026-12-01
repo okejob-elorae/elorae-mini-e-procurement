@@ -715,6 +715,10 @@
       "title": "Units",
       "description": "Units of measure and their conversions"
     },
+    "serviceTypes": {
+      "title": "Service types",
+      "description": "Work-order service types (sewing, printing, and others) — add, edit, or deactivate"
+    },
     "rbac": {
       "title": "Roles & permissions",
       "description": "User roles and the permissions of each role",
@@ -3345,7 +3349,8 @@
     "codeHelp": "Uppercase, no spaces. Locked after save.",
     "codeLocked": "Code cannot be changed.",
     "activeHelp": "Inactive types stay off new WO service pickers.",
-    "backToWo": "Back to work orders"
+    "backToWo": "Back to work orders",
+    "backToSettings": "Back to settings"
   },
   "supplierTypes": {
     "cardDescription": "Add, edit, or remove supplier types. Types in use cannot be deleted.",
@@ -13848,14 +13853,17 @@
     "colSource": "Source WO",
     "colItem": "Item",
     "colQty": "Qty",
+    "colQtyPo": "PO qty",
+    "requestQtyHint": "Request: {qty} {uom}",
     "colUnit": "Unit",
     "woCancelled": "WO cancelled",
     "cancelLines": "Cancel lines",
     "confirmCancel": "Cancel {count} request line(s)?",
     "linesCancelled": "Lines cancelled",
     "createPo": "Create PO ({count})",
+    "createPoDetail": "Create PO",
     "convertTitle": "Create purchase order",
-    "convertSubtitle": "One DRAFT PO for the selected lines. Review it before submitting.",
+    "convertSubtitle": "One DRAFT PO for the selected lines. PO qty may be changed, up to the request qty.",
     "supplier": "Supplier",
     "pickSupplier": "Pick a supplier",
     "eta": "ETA",
@@ -13869,13 +13877,15 @@
     "createdBy": "Created by",
     "linesTitle": "Lines",
     "woShortageTitle": "Short on materials",
-    "woShortageBody": "This WO stays DRAFT and cannot be issued until stock covers the BOM.",
+    "woShortageBody": "This WO is short on materials. You can still publish it; material issue uses only available stock. Create an Item Request for the rest.",
+    "woShortageBodyRunning": "This WO is still short on materials. Further issues use only available stock; create or continue an Item Request for the rest.",
     "woCreateRequest": "Create Item Request",
     "woViewRequest": "View {docNumber}",
     "woRequestCreated": "{docNumber} created",
     "woUpdateRequest": "Update Item Request",
     "woRequestUpdated": "{docNumber} updated",
     "woIssueBlocked": "Stock is not enough yet",
+    "woIssueDespiteShortage": "Still short on stock — WO can still be published",
     "woSavedShort": "Saved as DRAFT: {count} material(s) short",
     "woRequestDialogCreateTitle": "Create Item Request",
     "woRequestDialogUpdateTitle": "Update Item Request",

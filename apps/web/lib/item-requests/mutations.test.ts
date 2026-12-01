@@ -106,9 +106,62 @@ d("Request Item writers (test bed only)", () => {
     expect(second).toEqual({ id: first.id, docNumber: first.docNumber, created: false });
   });
 
-  it("refuses a work order that is no longer DRAFT", async () => {
+  it("allows a request from an ISSUED work order that still needs materials", async () => {
     await prisma.workOrder.update({ where: { id: ids.wo }, data: { status: "ISSUED" } });
-    await expect(createRequestFromWo(ids.wo, ids.user)).rejects.toThrow("berstatus DRAFT");
+    const req = await createRequestFromWo(ids.wo, ids.user);
+    expect(req.created).toBe(true);
+  });
+
+  it("refuses a work order that no longer needs materials", async () => {
+    await prisma.workOrder.update({ where: { id: ids.wo }, data: { status: "COMPLETED" } });
+    await expect(createRequestFromWo(ids.wo, ids.user)).rejects.toThrow("masih membutuhkan bahan");
+  });
+
+  it("converts with a qty override capped at the request line qty", async () => {
+    const req = await createRequestFromWo(ids.wo, ids.user);
+    const lines = await linesOf(req.id);
+    const fabric = lines.find((l) => l.itemId === ids.fabric)!;
+    const button = lines.find((l) => l.itemId === ids.button)!;
+    const po = await convertLinesToPo(
+      {
+        lineIds: [fabric.id, button.id],
+        supplierId: ids.supplier,
+        prices: { [fabric.id]: 45_000, [button.id]: 500 },
+        qtys: { [fabric.id]: 10, [button.id]: Number(button.qty) },
+      },
+      ids.user,
+    );
+    const created = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po.id }, include: { items: true } });
+    const byItem = new Map(created.items.map((i) => [i.itemId, Number(i.qty)]));
+    expect(byItem.get(ids.fabric)).toBe(10);
+    expect(byItem.get(ids.button)).toBe(Number(button.qty));
+    await expect(
+      convertLinesToPo(
+        {
+          lineIds: [fabric.id],
+          supplierId: ids.supplier,
+          prices: { [fabric.id]: 1 },
+          qtys: { [fabric.id]: Number(fabric.qty) + 1 },
+        },
+        ids.user,
+      ),
+    ).rejects.toThrow("sudah diproses");
+  });
+
+  it("refuses a qty override above the request line", async () => {
+    const req = await createRequestFromWo(ids.wo, ids.user);
+    const fabric = (await linesOf(req.id)).find((l) => l.itemId === ids.fabric)!;
+    await expect(
+      convertLinesToPo(
+        {
+          lineIds: [fabric.id],
+          supplierId: ids.supplier,
+          prices: { [fabric.id]: 1 },
+          qtys: { [fabric.id]: Number(fabric.qty) + 5 },
+        },
+        ids.user,
+      ),
+    ).rejects.toThrow("tidak boleh melebihi");
   });
 
   it("converts open lines into one DRAFT PO, links each line, and refuses a second conversion", async () => {
@@ -273,7 +326,7 @@ d("Request Item writers (test bed only)", () => {
     await prisma.workOrder.update({ where: { id: ids.wo }, data: { status: "CANCELLED" } });
     await expect(
       convertLinesToPo({ lineIds: [lines[0].id], supplierId: ids.supplier, prices: {} }, ids.user)
-    ).rejects.toThrow("tidak berstatus DRAFT");
+    ).rejects.toThrow("tidak membutuhkan bahan");
 
     await prisma.$transaction((tx) => cancelOpenLinesForWo(tx, ids.wo));
     expect((await linesOf(req.id)).every((l) => l.status === "CANCELLED")).toBe(true);

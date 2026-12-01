@@ -409,8 +409,8 @@ export default function WorkOrderDetailPage() {
   const handleIssueAdditionalMaterials = async () => {
     const qty = parseInt(additionalQtyInput, 10);
     if (!session?.user?.id || !id || !Number.isInteger(qty) || qty <= 0) return;
-    const allSufficient = additionalPreview?.lines.every((l) => l.sufficient) ?? false;
-    if (!allSufficient) {
+    const anyStock = additionalPreview?.lines.some((l) => l.qtyOnHand > 0) ?? false;
+    if (!anyStock) {
       toast.error(tD('insufficientStock'));
       return;
     }
@@ -509,8 +509,12 @@ export default function WorkOrderDetailPage() {
               </Button>
               <Button
                 onClick={() => setDialogTerbit(true)}
-                disabled={shortageInfo === undefined || (shortageInfo?.shortages.length ?? 0) > 0}
-                title={shortageInfo && shortageInfo.shortages.length > 0 ? tIR('woIssueBlocked') : undefined}
+                disabled={shortageInfo === undefined}
+                title={
+                  shortageInfo && shortageInfo.shortages.length > 0
+                    ? tIR('woIssueDespiteShortage')
+                    : undefined
+                }
               >
                 {tWO('issue')}
               </Button>
@@ -565,11 +569,11 @@ export default function WorkOrderDetailPage() {
         <p className="text-sm text-muted-foreground">{tD('selesaiTanpaAksi')}</p>
       ) : null}
 
-      {wo.status === 'DRAFT' && shortageInfo && shortageInfo.shortages.length > 0 && (
+      {shortageInfo && shortageInfo.shortages.length > 0 && (
         <Alert variant="destructive">
           <AlertTitle>{tIR('woShortageTitle')}</AlertTitle>
           <AlertDescription>
-            <p>{tIR('woShortageBody')}</p>
+            <p>{tIR(wo.status === 'DRAFT' ? 'woShortageBody' : 'woShortageBodyRunning')}</p>
             <ul className="mt-2 list-disc pl-5">
               {shortageInfo.shortages.map((s) => (
                 <li key={s.itemId}>
@@ -1263,7 +1267,9 @@ export default function WorkOrderDetailPage() {
                   </Button>
                   <Button
                     onClick={handleIssueAdditionalMaterials}
-                    disabled={additionalSubmitLoading || !additionalPreview.lines.every((l) => l.sufficient)}
+                    disabled={
+                      additionalSubmitLoading || !additionalPreview.lines.some((l) => l.qtyOnHand > 0)
+                    }
                   >
                     {additionalSubmitLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                     {tD('issueAccessories')}

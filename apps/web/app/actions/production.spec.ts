@@ -185,20 +185,20 @@ describe("additional materials on an accessory whose stock is split across varia
     );
   });
 
-  it("issue refuses inside the transaction when the total on-hand is short", async () => {
+  it("issue caps to on-hand inside the transaction when the total on-hand is short", async () => {
     const { moveMainStock } = await import("@elorae/db");
+    vi.mocked(moveMainStock).mockRejectedValueOnce(new Error(STOP));
     mockTransaction.mockImplementation(async (cb: (tx: unknown) => unknown) =>
       cb(issueTx([
         { id: "iv-null", variantSku: null, qtyOnHand: "0" },
         { id: "iv-blank", variantSku: "", qtyOnHand: "5" },
       ]))
     );
-    expect(await issueAdditionalMaterials("wo1", 10, "u1")).toEqual({
-      ok: false,
-      code: "STOK_BAHAN_KURANG",
-      barang: "Button",
-    });
-    expect(moveMainStock).not.toHaveBeenCalled();
+    expect(await issueAdditionalMaterials("wo1", 10, "u1")).toEqual({ ok: false, code: "GAGAL" });
+    expect(moveMainStock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ itemId: "m1", qtyDelta: -5, inventoryValueId: "iv-blank" }),
+    );
   });
 });
 
@@ -382,7 +382,7 @@ describe("receiveFG on a work order closed short", () => {
   });
 });
 
-describe("issueWorkOrder stock guard", () => {
+describe("issueWorkOrder publish (stock shortage allowed)", () => {
   const draftWo = { id: "wo1", docNumber: "WO-1", status: "DRAFT", vendorId: "v1", finishedGoodId: "fg1", plannedQty: "10", outputMode: "GENERIC", skuBreakdown: null };
   const planLine = (shortage: number) => ({ itemId: "m1", itemName: "Kain", uomId: "u1", uomCode: "MTR", shortage: new Decimal(shortage) });
 
@@ -397,42 +397,28 @@ describe("issueWorkOrder stock guard", () => {
     mockWoFindUnique.mockResolvedValue(draftWo);
   });
 
-  it("refuses to issue while the BOM is short and never reaches the lead-time step", async () => {
+  it("publishes even while the BOM is short and still takes the lead-time snapshot", async () => {
     const { generateMaterialPlan } = await import("@/lib/production/planning");
     vi.mocked(generateMaterialPlan).mockResolvedValue([planLine(12.001)] as never);
+    const { resolveWoLeadTimeFields } = await import("@/lib/leadtime/wo-snapshot");
+    vi.mocked(resolveWoLeadTimeFields).mockResolvedValue({} as never);
+    const { getActorName } = await import("@/lib/notifications/actor-name");
+    vi.mocked(getActorName).mockResolvedValue("Admin");
     const tx = issueTx(draftWo);
     mockTransaction.mockImplementation((cb: (tx: unknown) => unknown) => cb(tx));
-    await expect(issueWorkOrder("wo1", "u1")).rejects.toThrow("Stok belum cukup untuk issue: Kain (kurang 12.01 MTR)");
-    await expect(issueWorkOrder("wo1", "u1")).rejects.toMatchObject({ code: "STOK_BELUM_CUKUP" });
-    const { resolveWoLeadTimeFields } = await import("@/lib/leadtime/wo-snapshot");
-    expect(resolveWoLeadTimeFields).not.toHaveBeenCalled();
-    expect(tx.workOrder.update).not.toHaveBeenCalled();
+    await issueWorkOrder("wo1", "u1");
+    expect(resolveWoLeadTimeFields).toHaveBeenCalledWith(tx, "v1", 10);
+    expect(tx.workOrder.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "wo1" }, data: expect.objectContaining({ status: "ISSUED" }) }),
+    );
   });
 
-  it("gets past the guard once stock covers every line", async () => {
-    const { generateMaterialPlan } = await import("@/lib/production/planning");
-    vi.mocked(generateMaterialPlan).mockResolvedValue([planLine(0)] as never);
-    const { resolveWoLeadTimeFields } = await import("@/lib/leadtime/wo-snapshot");
-    vi.mocked(resolveWoLeadTimeFields).mockRejectedValue(new Error("STOP_AFTER_GUARD"));
-    const tx = issueTx({ ...draftWo, vendorId: "v2" });
-    mockTransaction.mockImplementation((cb: (tx: unknown) => unknown) => cb(tx));
-    await expect(issueWorkOrder("wo1", "u1")).rejects.toThrow("STOP_AFTER_GUARD");
-    // Lead time comes from the row re-read under the lock.
-    expect(resolveWoLeadTimeFields).toHaveBeenCalledWith(tx, "v2", 10);
-  });
-
-  it("checks stock under the row lock and flips status only from DRAFT", async () => {
-    const { generateMaterialPlan } = await import("@/lib/production/planning");
-    vi.mocked(generateMaterialPlan).mockResolvedValue([planLine(3)] as never);
+  it("flips status only from DRAFT", async () => {
     const { resolveWoLeadTimeFields } = await import("@/lib/leadtime/wo-snapshot");
     vi.mocked(resolveWoLeadTimeFields).mockResolvedValue({} as never);
     const tx = issueTx(draftWo);
     mockTransaction.mockImplementation((cb: (tx: unknown) => unknown) => cb(tx));
-    await expect(issueWorkOrder("wo1", "u1")).rejects.toThrow("Stok belum cukup untuk issue: Kain (kurang 3.00 MTR)");
-    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.workOrder.findUnique.mock.invocationCallOrder[0]);
-    expect(tx.workOrder.update).not.toHaveBeenCalled();
 
-    vi.mocked(generateMaterialPlan).mockResolvedValue([planLine(0)] as never);
     tx.workOrder.findUnique.mockResolvedValue({ ...draftWo, status: "ISSUED" });
     await expect(issueWorkOrder("wo1", "u1")).rejects.toMatchObject({ code: "WO_SUDAH_TERBIT" });
     tx.workOrder.findUnique.mockResolvedValue({ ...draftWo, status: "CANCELLED" });
@@ -443,6 +429,7 @@ describe("issueWorkOrder stock guard", () => {
     const { getActorName } = await import("@/lib/notifications/actor-name");
     vi.mocked(getActorName).mockResolvedValue("Admin");
     await issueWorkOrder("wo1", "u1");
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.workOrder.findUnique.mock.invocationCallOrder[0]);
     expect(tx.workOrder.update).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "wo1" }, data: expect.objectContaining({ status: "ISSUED" }) })
     );

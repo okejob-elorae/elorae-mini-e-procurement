@@ -54,6 +54,7 @@ export async function createServiceTypeAction(
   requirePermission(session.user.permissions, PERMISSIONS.WORK_ORDERS_MANAGE);
   try {
     const row = await createServiceType(input);
+    revalidatePath("/backoffice/settings/service-types");
     revalidatePath("/backoffice/service-types");
     return { ok: true, id: row.id };
   } catch (e) {
@@ -72,6 +73,7 @@ export async function updateServiceTypeAction(
   } catch (e) {
     return keHasil(e);
   }
+  revalidatePath("/backoffice/settings/service-types");
   revalidatePath("/backoffice/service-types");
   return { ok: true };
 }
@@ -84,6 +86,7 @@ export async function deleteServiceTypeAction(id: string): Promise<HasilJenisJas
   } catch (e) {
     return keHasil(e);
   }
+  revalidatePath("/backoffice/settings/service-types");
   revalidatePath("/backoffice/service-types");
   return { ok: true };
 }

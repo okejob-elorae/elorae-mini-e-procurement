@@ -934,7 +934,7 @@ export default function EditWorkOrderPage() {
                       )}
                       {hasShortage && (
                         <p className="text-sm text-destructive">
-                          Stok kurang. WO tetap bisa disimpan sebagai DRAFT; buat Request Item dari halaman WO, lalu Issue setelah stok cukup.
+                          Stok kurang. WO tetap bisa disimpan sebagai DRAFT dan tetap bisa diterbitkan; pengeluaran bahan memakai stok yang ada, buat Request Item untuk sisanya.
                         </p>
                       )}
 

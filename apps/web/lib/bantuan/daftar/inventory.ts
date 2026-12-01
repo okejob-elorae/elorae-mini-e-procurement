@@ -7,6 +7,7 @@ export const ENTRI: EntriBantuan[] = [
     judul: { kunci: "inventory.pageTitle" },
     isi: [
       "Stok gudang utama: level stok, penerimaan barang, kain per roll, dan penyesuaian. Tombol di atas membuka Terima Barang, Kartu Stok, Penyesuaian, dan Barang cacat produksi; Cetak Laporan mencetak nilai persediaan saat ini. Tab yang sedang dibuka ikut tersimpan di alamat halaman, jadi tautannya bisa dibagikan.",
+      "Nilai persediaan memakai harga rata-rata bergerak (bukan FIFO per lapisan): setiap penerimaan menghitung ulang Harga rata-rata; pengeluaran memakai rata-rata yang berlaku saat itu.",
       "Di tab Level Stok, tersedia = stok fisik dikurangi yang sudah dicadangkan pesanan. Statusnya: Negatif (tersedia di bawah nol), Habis (tepat nol), Menipis (di bawah atau sama dengan titik pesan ulang barangnya), dan Aman.",
       "Di tab Penerimaan Barang, nomor GRN membuka rinciannya (barang, qty, harga, foto, jurnal) dan nomor PO membuka PO-nya. Penerimaan yang melebihi jumlah PO lebih dari batas lebih-terima barangnya menunggu persetujuan pemilik; pemilik menyetujui atau menolaknya dari baris itu atau dari rincian GRN.",
       "Di tab Penyesuaian, penyesuaian otomatis (penjualan, muat van, dan sejenisnya) disembunyikan kecuali dipilih lewat saringan Sumber. Di layar selebar 1280 px kolom Sumber pindah ke baris yang dibuka.",

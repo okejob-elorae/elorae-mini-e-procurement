@@ -221,7 +221,7 @@ export default function NewVendorReturnPage() {
               for (const [itemId, rolls] of rollPerBarang) {
                 baru[itemId] = rolls.map((r) => ({
                   value: r.id,
-                  label: `${r.rollRef} (${r.remainingLength.toLocaleString('id-ID')} MTR)`,
+                  label: `${r.remainingLength.toLocaleString('id-ID')} YRD — ${r.rollRef}`,
                   qty: r.remainingLength,
                 }));
               }
@@ -273,7 +273,7 @@ export default function NewVendorReturnPage() {
         ...prev,
         [itemId]: rolls.map((r) => ({
           value: r.id,
-          label: `${r.rollRef} (${r.remainingLength.toLocaleString('id-ID')} MTR)`,
+          label: `${r.remainingLength.toLocaleString('id-ID')} YRD — ${r.rollRef}`,
           qty: r.remainingLength,
         })),
       }));
@@ -571,7 +571,9 @@ export default function NewVendorReturnPage() {
                               }}
                               placeholder={t('form.selectRoll')}
                               searchPlaceholder={t('form.cariRoll')}
-                              triggerClassName="min-w-[160px]"
+                              triggerClassName="min-w-[280px] w-full"
+                              contentClassName="w-auto min-w-[var(--radix-popover-trigger-width)] max-w-[min(90vw,36rem)]"
+                              truncateOptions={false}
                             />
                           ) : (
                             <Input

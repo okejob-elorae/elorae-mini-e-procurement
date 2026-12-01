@@ -454,7 +454,7 @@ const ISIAN: Record<KodeIzin, Isian> = {
   [P.PRODUCTION_PLANNING_MANAGE]: { grup: "produksi", butuh: P.PRODUCTION_PLANNING_VIEW },
   [P.WORK_ORDERS_VIEW]: {
     grup: "produksi",
-    halaman: ["/backoffice/work-orders", "/backoffice/service-types"],
+    halaman: ["/backoffice/work-orders", "/backoffice/settings/service-types"],
   },
   [P.WORK_ORDERS_CREATE]: { grup: "produksi", halaman: ["/backoffice/work-orders/new"], butuh: P.WORK_ORDERS_VIEW },
   [P.WORK_ORDERS_MANAGE]: { grup: "produksi", butuh: P.WORK_ORDERS_VIEW },

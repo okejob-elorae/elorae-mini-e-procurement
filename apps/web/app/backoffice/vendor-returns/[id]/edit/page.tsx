@@ -253,7 +253,7 @@ export default function EditVendorReturnPage() {
             const rolls = await getReturnableFabricRolls(itemId);
             options[itemId] = rolls.map((r) => ({
               value: r.id,
-              label: `${r.rollRef} (${r.remainingLength})`,
+              label: `${Number(r.remainingLength).toLocaleString('id-ID')} YRD — ${r.rollRef}`,
               qty: r.remainingLength
             }));
           }
@@ -266,7 +266,7 @@ export default function EditVendorReturnPage() {
               const q = sl != null ? Number(sl.qty) : 0;
               list.push({
                 value: rid,
-                label: sl?.rollRef ? `${sl.rollRef} (${q})` : rid,
+                label: sl?.rollRef ? `${Number(q).toLocaleString('id-ID')} YRD — ${sl.rollRef}` : rid,
                 qty: q > 0 ? q : 0.0001,
               });
             }
@@ -364,7 +364,7 @@ export default function EditVendorReturnPage() {
       ...prev,
       [itemId]: rolls.map((r) => ({
         value: r.id,
-        label: `${r.rollRef} (${r.remainingLength})`,
+        label: `${Number(r.remainingLength).toLocaleString('id-ID')} YRD — ${r.rollRef}`,
         qty: r.remainingLength
       }))
     }));
@@ -688,7 +688,9 @@ export default function EditVendorReturnPage() {
                               }}
                               placeholder={t('form.selectRoll')}
                               searchPlaceholder={t('form.cariRoll')}
-                              triggerClassName="min-w-[160px]"
+                              triggerClassName="min-w-[280px] w-full"
+                              contentClassName="w-auto min-w-[var(--radix-popover-trigger-width)] max-w-[min(90vw,36rem)]"
+                              truncateOptions={false}
                             />
                           ) : (
                             <Input
