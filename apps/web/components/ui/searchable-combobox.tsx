@@ -41,6 +41,10 @@ export interface SearchableComboboxProps {
   "aria-label"?: string;
   /** Trigger width class (e.g. w-full, min-w-[200px]) */
   triggerClassName?: string;
+  /** Popover width class; defaults to matching the trigger. */
+  contentClassName?: string;
+  /** When false, option labels wrap instead of truncating. Default true. */
+  truncateOptions?: boolean;
   /** When set, typing a name with no exact match shows an add row. */
   onCreate?: (query: string) => void | Promise<void>;
   createLabel?: (query: string) => string;
@@ -61,6 +65,8 @@ export function SearchableCombobox({
   "aria-invalid": ariaInvalid,
   "aria-label": ariaLabel,
   triggerClassName,
+  contentClassName,
+  truncateOptions = true,
   onCreate,
   createLabel,
 }: SearchableComboboxProps) {
@@ -114,7 +120,10 @@ export function SearchableCombobox({
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        className="w-[var(--radix-popover-trigger-width)] min-w-[8rem] p-0"
+        className={cn(
+          "min-w-[8rem] p-0",
+          contentClassName ?? "w-[var(--radix-popover-trigger-width)]",
+        )}
         align="start"
       >
         <Command shouldFilter={false}>
@@ -146,7 +155,10 @@ export function SearchableCombobox({
                     )}
                   />
                   <span
-                    className={cn("truncate", opt.disabled && "text-muted-foreground")}
+                    className={cn(
+                      truncateOptions ? "truncate" : "whitespace-normal break-words",
+                      opt.disabled && "text-muted-foreground",
+                    )}
                   >
                     {opt.label}
                   </span>

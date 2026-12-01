@@ -292,6 +292,7 @@ export default function WorkOrderIssuePage() {
       // One typed MaterialIssue per non-empty bucket; HPP/register stay on issueType.
       const parts = partitionIssueLinesByType(valid, isFabricItem);
       const createdDocs: string[] = [];
+      let anyPartial = false;
       const order: IssueLineType[] = ["FABRIC", "ACCESSORIES"];
       for (const issueType of order) {
         const group = parts[issueType];
@@ -327,12 +328,17 @@ export default function WorkOrderIssuePage() {
           return;
         }
         createdDocs.push(hasil.docNumber);
+        if (hasil.isPartial) anyPartial = true;
       }
       setKunciIsian(newLocalId());
       toast.success(
-        createdDocs.length > 1
-          ? tI("materialsIssuedDocs", { docs: createdDocs.join(", ") })
-          : t("materialsIssued")
+        anyPartial
+          ? tI("materialsIssuedPartial", {
+              docs: createdDocs.join(", "),
+            })
+          : createdDocs.length > 1
+            ? tI("materialsIssuedDocs", { docs: createdDocs.join(", ") })
+            : t("materialsIssued")
       );
       router.push(`/backoffice/work-orders/${id}`);
       router.refresh();

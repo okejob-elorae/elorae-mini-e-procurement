@@ -154,7 +154,7 @@ export const VIRA_ENTITIES_EXTRA: readonly ViraEntityDef[] = [
     route("/backoffice/suppliers/types", "supplier_types:view"), "suppliers/types",
     { string: "code name", boolean: "isActive" }, { sort: "code", asc: true }),
   ent("service_type", "serviceType", "Jenis jasa produksi", "Production service types",
-    route("/backoffice/service-types", "work_orders:view"), "service-types",
+    route("/backoffice/settings/service-types", "work_orders:view"), "settings/service-types",
     { string: "code name", boolean: "isActive" }, { sort: "code", asc: true }),
   ent("work_order_step", "workOrderStep", "Tahap jasa SPK", "Work-order service steps",
     WO, (r) => `work-orders/${r.woId}`,

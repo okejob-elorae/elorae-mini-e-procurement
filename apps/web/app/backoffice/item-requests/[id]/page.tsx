@@ -13,5 +13,15 @@ export default async function ItemRequestDetailPage({ params }: { params: Promis
   const request = await getRequestDetail(id);
   if (!request) notFound();
 
-  return <ItemRequestDetailClient request={request} />;
+  const canCreatePo =
+    hasPermission(session.user.permissions ?? [], PERMISSIONS.ITEM_REQUESTS_MANAGE) &&
+    hasPermission(session.user.permissions ?? [], PERMISSIONS.PURCHASE_ORDERS_CREATE);
+
+  return (
+    <ItemRequestDetailClient
+      request={request}
+      userId={session.user.id}
+      canCreatePo={canCreatePo}
+    />
+  );
 }

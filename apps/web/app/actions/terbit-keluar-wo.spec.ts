@@ -322,7 +322,13 @@ d("terbitkan WO & keluarkan bahan (test bed only)", () => {
     it("WO terbit, 10 pcs kancing @ 1.000 → { ok:true, totalCost 10.000 }, stok 90, WO IN_PRODUCTION", async () => {
       woId = await buatWo("ISSUED");
       const hasil = await keluarkanBahan(kancing(woId));
-      expect(hasil).toEqual({ ok: true, id: expect.any(String), docNumber: expect.any(String), totalCost: 10_000 });
+      expect(hasil).toEqual({
+        ok: true,
+        id: expect.any(String),
+        docNumber: expect.any(String),
+        totalCost: 10_000,
+        isPartial: false,
+      });
       expect(await stok(kancingId)).toEqual([90]);
       expect(await keadaanWo(woId)).toMatchObject({ status: "IN_PRODUCTION", pengeluaran: 1 });
     });
@@ -336,15 +342,17 @@ d("terbitkan WO & keluarkan bahan (test bed only)", () => {
       expect(await stok(kancingId)).toEqual([100]);
     });
 
-    it("150 pcs dari stok 100 → STOK_BAHAN_KURANG dengan nama barang, stok tetap 100, tanpa pengeluaran", async () => {
+    it("150 pcs dari stok 100 → keluar 100 (partial), stok 0, WO masuk produksi", async () => {
       woId = await buatWo("ISSUED");
       expect(await keluarkanBahan(kancing(woId, 150))).toEqual({
-        ok: false,
-        code: "STOK_BAHAN_KURANG",
-        barang: "Kancing uji",
+        ok: true,
+        id: expect.any(String),
+        docNumber: expect.any(String),
+        totalCost: expect.any(Number),
+        isPartial: true,
       });
-      expect(await stok(kancingId)).toEqual([100]);
-      expect(await keadaanWo(woId)).toMatchObject({ status: "ISSUED", pengeluaran: 0 });
+      expect(await stok(kancingId)).toEqual([0]);
+      expect(await keadaanWo(woId)).toMatchObject({ status: "IN_PRODUCTION", pengeluaran: 1 });
     });
 
     it("kain 10 m dengan roll 4 m → ROLL_KURANG_DARI_KAIN (roll 4, kain 10)", async () => {
@@ -387,13 +395,11 @@ d("terbitkan WO & keluarkan bahan (test bed only)", () => {
   });
 
   describe("issueMaterials (pemanggil lain) tetap melempar galat ber-kode", () => {
-    it("stok kurang → dilempar dengan code STOK_BAHAN_KURANG dan pesan menyebut barangnya", async () => {
+    it("stok kurang dari permintaan → mengeluarkan sebanyak stok (bukan melempar STOK_BAHAN_KURANG)", async () => {
       woId = await buatWo("ISSUED");
-      await expect(issueMaterials(kancing(woId, 150), userId)).rejects.toMatchObject({
-        code: "STOK_BAHAN_KURANG",
-        message: expect.stringContaining("Kancing uji"),
-      });
-      expect(await stok(kancingId)).toEqual([100]);
+      const hasil = await issueMaterials(kancing(woId, 150), userId);
+      expect(hasil).toMatchObject({ id: expect.any(String), docNumber: expect.any(String) });
+      expect(await stok(kancingId)).toEqual([0]);
     });
   });
 });

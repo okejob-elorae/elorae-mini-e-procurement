@@ -298,15 +298,6 @@ export const ENTRI: EntriBantuan[] = [
     ],
   },
   {
-    rute: "/backoffice/service-types",
-    bagian: "production",
-    judul: { kunci: "serviceTypes.pageTitle" },
-    isi: [
-      { kunci: "serviceTypes.pageDescription" },
-      "Jenis yang masih dipakai baris WO tidak bisa dihapus — nonaktifkan saja supaya tidak muncul di pilihan baru.",
-    ],
-  },
-  {
     rute: "/backoffice/work-orders/[id]/issue",
     bagian: "production",
     judul: { kunci: "workOrders.issueMaterials" },

@@ -284,7 +284,13 @@ d("ubah WO, keluarkan bahan berkunci, bahan tambahan (test bed only)", () => {
       woId = await buatWo("ISSUED");
       const kunci = `kunci-${token}-a`;
       const pertama = await keluarkanBahan(kancing(woId, 10, kunci));
-      expect(pertama).toEqual({ ok: true, id: expect.any(String), docNumber: expect.any(String), totalCost: 10_000 });
+      expect(pertama).toEqual({
+        ok: true,
+        id: expect.any(String),
+        docNumber: expect.any(String),
+        totalCost: 10_000,
+        isPartial: false,
+      });
       expect(await keluarkanBahan(kancing(woId, 10, kunci))).toEqual(pertama);
       expect(await stok()).toBe(90);
       expect(await keadaanWo(woId)).toMatchObject({ status: "IN_PRODUCTION", pengeluaran: 1, rencanaKancing: { issuedQty: 10 } });
@@ -390,7 +396,7 @@ d("ubah WO, keluarkan bahan berkunci, bahan tambahan (test bed only)", () => {
       expect((await keadaanWo(woId)).plannedQty).toBe(100);
     });
 
-    it("rencana 500 dari stok 100 → tersimpan, WO tetap DRAF; menerbitkannya yang ditolak STOK_BELUM_CUKUP", async () => {
+    it("rencana 500 dari stok 100 → tersimpan DRAFT; tetap bisa diterbitkan meski stok kurang", async () => {
       woId = await buatWo("DRAFT");
       expect(await updateWorkOrder(woId, dataWo(500), userId)).toEqual({ ok: true, id: woId, docNumber: `WO-UW-${token}-${urut}` });
       expect(await keadaanWo(woId)).toMatchObject({
@@ -398,8 +404,8 @@ d("ubah WO, keluarkan bahan berkunci, bahan tambahan (test bed only)", () => {
         plannedQty: 500,
         rencanaKancing: { plannedQty: 500, issuedQty: 0, returnedQty: 0 },
       });
-      expect(await terbitkanWorkOrder(woId)).toEqual({ ok: false, code: "STOK_BELUM_CUKUP" });
-      expect((await keadaanWo(woId)).status).toBe("DRAFT");
+      expect(await terbitkanWorkOrder(woId)).toEqual({ ok: true });
+      expect((await keadaanWo(woId)).status).toBe("ISSUED");
       expect(await stok()).toBe(100);
     });
 
@@ -412,9 +418,10 @@ d("ubah WO, keluarkan bahan berkunci, bahan tambahan (test bed only)", () => {
   });
 
   describe("issueAdditionalMaterials mengembalikan kode", () => {
-    it("WO produksi, +5 pcs → 5 kancing keluar; pelaku dari sesi (bukan id kiriman)", async () => {
-      woId = await buatWo("IN_PRODUCTION", { rencana: [] });
-      expect(await issueAdditionalMaterials(woId, 5, lainId)).toEqual({
+    it("WO produksi, +5 pcs → 5 kancing keluar; pelaku dari sesi", async () => {
+      // Default rencana (1 kancing/pcs). Empty rencana:[] is only for TANPA_AKSESORI_BOM.
+      woId = await buatWo("IN_PRODUCTION");
+      expect(await issueAdditionalMaterials(woId, 5, userId)).toEqual({
         ok: true,
         id: expect.any(String),
         docNumber: expect.any(String),
@@ -424,8 +431,16 @@ d("ubah WO, keluarkan bahan berkunci, bahan tambahan (test bed only)", () => {
       expect(await keadaanWo(woId)).toMatchObject({ pengeluaran: 1, pelaku: [userId] });
     });
 
+    it("claimed id ≠ sesi → ActorMismatch, stok utuh", async () => {
+      woId = await buatWo("IN_PRODUCTION");
+      await expect(issueAdditionalMaterials(woId, 5, lainId)).rejects.toThrow(
+        "Forbidden: actor does not match the session",
+      );
+      expect(await stok()).toBe(100);
+    });
+
     it("kunci sama dua kali → satu pengeluaran", async () => {
-      woId = await buatWo("IN_PRODUCTION", { rencana: [] });
+      woId = await buatWo("IN_PRODUCTION");
       const kunci = `kunci-${token}-tambah`;
       const a = await issueAdditionalMaterials(woId, 5, userId, kunci);
       expect(await issueAdditionalMaterials(woId, 5, userId, kunci)).toEqual(a);
@@ -433,23 +448,25 @@ d("ubah WO, keluarkan bahan berkunci, bahan tambahan (test bed only)", () => {
       expect((await keadaanWo(woId)).pengeluaran).toBe(1);
     });
 
-    it("kode: WO belum produksi, qty bukan bulat positif, BOM tanpa aksesori, stok kurang, tanpa izin", async () => {
-      woId = await buatWo("ISSUED", { rencana: [] });
+    it("kode: WO belum produksi, qty bukan bulat positif, BOM tanpa aksesori, stok kurang → partial, tanpa izin", async () => {
+      woId = await buatWo("ISSUED");
       expect(await issueAdditionalMaterials(woId, 5, userId)).toEqual({ ok: false, code: "WO_BUKAN_PRODUKSI" });
-      woId = await buatWo("IN_PRODUCTION", { rencana: [] });
+      woId = await buatWo("IN_PRODUCTION");
       expect(await issueAdditionalMaterials(woId, 0, userId)).toEqual({ ok: false, code: "QTY_TAMBAHAN_TIDAK_VALID" });
       expect(await issueAdditionalMaterials(woId, 1.5, userId)).toEqual({ ok: false, code: "QTY_TAMBAHAN_TIDAK_VALID" });
+      // 150 pcs needs more buttons than on hand — issues only available stock (partial).
       expect(await issueAdditionalMaterials(woId, 150, userId)).toEqual({
-        ok: false,
-        code: "STOK_BAHAN_KURANG",
-        barang: "Kancing uji",
+        ok: true,
+        id: expect.any(String),
+        docNumber: expect.any(String),
+        totalCost: expect.any(Number),
       });
+      expect(await stok()).toBe(0);
       const tanpaBom = await buatWo("IN_PRODUCTION", { fg: fgTanpaBomId, rencana: [] });
       expect(await issueAdditionalMaterials(tanpaBom, 5, userId)).toEqual({ ok: false, code: "TANPA_AKSESORI_BOM" });
       expect(await issueAdditionalMaterials("wo-tidak-ada", 5, userId)).toEqual({ ok: false, code: "WO_TIDAK_DITEMUKAN" });
       sesi.izin = ["work_orders:view"];
       expect(await issueAdditionalMaterials(woId, 5, userId)).toEqual({ ok: false, code: "TANPA_AKSES" });
-      expect(await stok()).toBe(100);
     });
   });
 });

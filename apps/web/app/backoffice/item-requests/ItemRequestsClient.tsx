@@ -42,6 +42,7 @@ export function ItemRequestsClient({ userId, canManage, canCreatePo }: { userId:
   const [supplierId, setSupplierId] = useState("");
   const [etaDate, setEtaDate] = useState("");
   const [prices, setPrices] = useState<Record<string, string>>({});
+  const [qtys, setQtys] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -75,6 +76,7 @@ export function ItemRequestsClient({ userId, canManage, canCreatePo }: { userId:
     setSupplierId("");
     setEtaDate("");
     setPrices(Object.fromEntries(selectedRows.map((r) => [r.id, ""])));
+    setQtys(Object.fromEntries(selectedRows.map((r) => [r.id, String(r.qty)])));
     setConvertOpen(true);
     if (suppliers.length === 0) {
       import("@/app/actions/suppliers")
@@ -95,6 +97,10 @@ export function ItemRequestsClient({ userId, canManage, canCreatePo }: { userId:
   };
 
   const pricesValid = selectedRows.every((r) => prices[r.id] !== "" && Number(prices[r.id]) >= 0);
+  const qtysValid = selectedRows.every((r) => {
+    const q = Number(qtys[r.id]);
+    return Number.isFinite(q) && q > 0 && q <= r.qty;
+  });
 
   const submitConvert = async () => {
     setBusy(true);
@@ -104,6 +110,7 @@ export function ItemRequestsClient({ userId, canManage, canCreatePo }: { userId:
           lineIds: selectedRows.map((r) => r.id),
           supplierId,
           prices: Object.fromEntries(selectedRows.map((r) => [r.id, Number(prices[r.id])])),
+          qtys: Object.fromEntries(selectedRows.map((r) => [r.id, Number(qtys[r.id])])),
           etaDate: etaDate || undefined,
         },
         userId
@@ -310,7 +317,7 @@ export function ItemRequestsClient({ userId, canManage, canCreatePo }: { userId:
               <TableHeader>
                 <TableRow>
                   <TableHead>{t("colItem")}</TableHead>
-                  <TableHead className="text-right">{t("colQty")}</TableHead>
+                  <TableHead className="w-[140px] text-right">{t("colQtyPo")}</TableHead>
                   <TableHead className="w-[180px]">{t("price")}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -319,10 +326,21 @@ export function ItemRequestsClient({ userId, canManage, canCreatePo }: { userId:
                   <TableRow key={r.id}>
                     <TableCell>
                       {r.itemName}
-                      <div className="text-xs text-muted-foreground">{r.docNumber}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {r.docNumber} · {t("requestQtyHint", { qty: r.qty.toLocaleString(), uom: r.uomCode })}
+                      </div>
                     </TableCell>
-                    <TableCell className="text-right">
-                      {r.qty.toLocaleString()} {r.uomCode}
+                    <TableCell>
+                      <Input
+                        type="number"
+                        min={0.01}
+                        max={r.qty}
+                        step="any"
+                        className="text-right"
+                        aria-label={`${t("colQtyPo")} ${r.itemName}`}
+                        value={qtys[r.id] ?? ""}
+                        onChange={(e) => setQtys((q) => ({ ...q, [r.id]: e.target.value }))}
+                      />
                     </TableCell>
                     <TableCell>
                       <Input
@@ -341,7 +359,7 @@ export function ItemRequestsClient({ userId, canManage, canCreatePo }: { userId:
               <Button variant="outline" onClick={() => setConvertOpen(false)} disabled={busy}>
                 {t("back")}
               </Button>
-              <Button onClick={submitConvert} disabled={busy || !supplierId || !pricesValid}>
+              <Button onClick={submitConvert} disabled={busy || !supplierId || !pricesValid || !qtysValid}>
                 {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                 {t("createPoConfirm")}
               </Button>

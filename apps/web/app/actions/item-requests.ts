@@ -64,8 +64,9 @@ export async function createItemRequestFromWo(
 ) {
   const s = await session(PERMISSIONS.ITEM_REQUESTS_MANAGE, userId);
   const parsedWo = z.string().min(1).parse(woId);
+  // Empty array is intentional: Update Request with no uncovered gap clears OPEN lines.
   const parsedLines =
-    lines === undefined ? undefined : z.array(requestLineOverrideSchema).min(1).max(500).parse(lines);
+    lines === undefined ? undefined : z.array(requestLineOverrideSchema).max(500).parse(lines);
   const res = await guard(() => createRequestFromWo(parsedWo, s.user.id, parsedLines));
   if (res.ok && res.created) {
     await logAudit({ userId: s.user.id, action: "CREATE", entityType: "ItemRequest", entityId: res.id, changes: { after: { docNumber: res.docNumber, sourceWoId: woId } } });
@@ -91,6 +92,7 @@ const convertSchema = z.object({
   lineIds: z.array(z.string().min(1)).min(1).max(500),
   supplierId: z.string().min(1),
   prices: z.record(z.string(), z.number().nonnegative()),
+  qtys: z.record(z.string(), z.number().positive()).optional(),
   etaDate: z.string().optional(),
 });
 
@@ -100,7 +102,13 @@ export async function convertItemRequestLinesToPo(input: z.input<typeof convertS
   const data = convertSchema.parse(input);
   const res = await guard(() =>
     convertLinesToPo(
-      { lineIds: data.lineIds, supplierId: data.supplierId, prices: data.prices, etaDate: data.etaDate ? parseDateOnly(data.etaDate) : null },
+      {
+        lineIds: data.lineIds,
+        supplierId: data.supplierId,
+        prices: data.prices,
+        qtys: data.qtys,
+        etaDate: data.etaDate ? parseDateOnly(data.etaDate) : null,
+      },
       s.user.id
     )
   );

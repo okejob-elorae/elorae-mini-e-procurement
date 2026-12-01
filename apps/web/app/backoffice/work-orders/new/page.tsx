@@ -637,9 +637,7 @@ export default function NewWorkOrderPage() {
           <Card>
             <CardHeader>
               <CardTitle>{tF('materialPlanTitle')}</CardTitle>
-              <CardDescription>
-                Required materials from BOM. If stock is short, the WO is saved as DRAFT and cannot be issued until stock covers it.
-              </CardDescription>
+              <CardDescription>{tF('materialPlanDesc')}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
               {consumptionRules.length === 0 ? (
@@ -768,7 +766,7 @@ export default function NewWorkOrderPage() {
                       )}
                       {hasShortage && (
                         <p className="text-sm text-destructive">
-                          Stok kurang. WO tetap bisa disimpan sebagai DRAFT; buat Request Item dari halaman WO, lalu Issue setelah stok cukup.
+                          Stok kurang. WO tetap bisa disimpan sebagai DRAFT dan tetap bisa diterbitkan; pengeluaran bahan memakai stok yang ada, buat Request Item untuk sisanya.
                         </p>
                       )}
 
