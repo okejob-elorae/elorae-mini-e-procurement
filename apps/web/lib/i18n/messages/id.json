@@ -3086,7 +3086,7 @@
       "ppnInclude": "Sudah termasuk PPN",
       "remove": "Hapus",
       "materialPlanTitle": "Rencana bahan",
-      "materialPlanDesc": "Kebutuhan material dari BOM. WO tidak bisa dibuat kalau ada yang kurang.",
+      "materialPlanDesc": "Kebutuhan material dari BOM. Rencana yang kurang stok tetap bisa disimpan dan diterbitkan; pengeluaran memakai stok yang ada, Request Item menutup sisanya.",
       "calculating": "Menghitung…",
       "loadingPlan": "Memuat rencana...",
       "wasteSuffix": "(susut %)",

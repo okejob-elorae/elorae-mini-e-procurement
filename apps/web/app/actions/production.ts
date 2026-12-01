@@ -514,7 +514,7 @@ export async function updateWorkOrder(woId: string, data: WOFormData, _userId?: 
   let docNumber: string;
   try {
     // Rencana bahan di luar transaksi: hanya membaca BOM & stok. WO yang kurang stok tetap
-    // tersimpan sebagai DRAF; `issueWorkOrder` yang menolaknya sampai stok menutup BOM.
+    // bisa disimpan dan diterbitkan; pengeluaran bahan memakai stok yang ada.
     const plannedOutput = new Decimal(data.plannedQty);
     const materialPlan = await generateMaterialPlan(data.finishedGoodId, plannedOutput, {
       skuBreakdown: data.outputMode === 'SKU' ? data.skuBreakdown : null,

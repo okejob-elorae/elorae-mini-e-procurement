@@ -806,9 +806,7 @@ export default function EditWorkOrderPage() {
           <Card>
             <CardHeader>
               <CardTitle>{tF('materialPlanTitle')}</CardTitle>
-              <CardDescription>
-                Required materials from BOM. If stock is short, the WO is saved as DRAFT and cannot be issued until stock covers it.
-              </CardDescription>
+              <CardDescription>{tF('materialPlanDesc')}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
               {consumptionRules.length === 0 ? (

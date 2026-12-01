@@ -3086,7 +3086,7 @@
       "ppnInclude": "Include PPN",
       "remove": "Remove",
       "materialPlanTitle": "Material plan",
-      "materialPlanDesc": "Required materials from BOM. Creation is blocked if any shortage.",
+      "materialPlanDesc": "Required materials from BOM. A short plan can still be saved and issued; material issue uses on-hand stock and Request Item covers the rest.",
       "calculating": "Calculating…",
       "loadingPlan": "Loading plan...",
       "wasteSuffix": "(waste %)",
