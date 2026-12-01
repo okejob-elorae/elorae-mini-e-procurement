@@ -1,5 +1,6 @@
 import type { AnyViraTool, ParityCase, ViraTool, ViraWriteTool } from "./types";
 import * as whoami from "./whoami";
+import * as guide from "./guide";
 import * as items from "./items";
 import * as inventory from "./inventory";
 import * as stores from "./stores";
@@ -22,9 +23,10 @@ type ViraToolModule = {
   writeTools?: ViraWriteTool[];
 };
 
-/** Callers: server.ts VIRA_TOOLS. Adds generic read layer (list/query/aggregate_entity). */
+/** Callers: server.ts VIRA_TOOLS. Adds guide + generic read layer. */
 const MODULES: ViraToolModule[] = [
   whoami,
+  guide,
   items,
   inventory,
   stores,

@@ -234,12 +234,15 @@ d("POST /api/vira/mcp (test bed only)", () => {
     ]);
   });
 
-  it("final tool count: a system-role user (\"*\") lists 21 reads then 9 writes in registry order", async () => {
+  it("final tool count: a system-role user (\"*\") lists 24 reads then 9 writes in registry order", async () => {
     const list = await kirim(tokenC, rpc("tools/list"));
     const nama = (list.result?.tools as Array<{ name: string }>).map((t) => t.name);
     expect(nama).toEqual([
       // VIRA_TOOLS (MODULES order)
       "whoami",
+      "get_app_menu",
+      "search_app_help",
+      "get_setup_progress",
       "search_items",
       "get_item_stock",
       "get_store_stock",

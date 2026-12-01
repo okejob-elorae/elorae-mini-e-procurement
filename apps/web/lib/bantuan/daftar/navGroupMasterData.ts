@@ -7,6 +7,7 @@ export const ENTRI: EntriBantuan[] = [
     judul: { kunci: "supplier.pageTitle" },
     isi: [
       { kunci: "supplier.pageDescription" },
+      "Tekan Tambah pemasok; isian wajib: Nama pemasok dan Jenis pemasok.",
       "Satu daftar, tiga cara melihat (seperti Notion/Airtable): Tabel untuk membandingkan, Galeri berupa kartu, dan Papan dengan satu kolom per jenis pemasok. Pilihan tampilan diingat di perangkat Anda dan ikut di alamat halaman. Papan menampilkan sampai 100 pemasok sekaligus, tanpa halaman.",
       "Ini data master: yang tampil hanya data tetap pemasok — kontak (telepon bisa langsung dipanggil, email), pajak (PKP atau bukan, potongan PPh, tanpa NPWP), dan di layar lebar rekening serta alamat. Progres pekerjaan pemasok tidak ditampilkan di sini: PO terbuka dan yang terlambat ada di Pesanan pembelian, SPK di penjahit ada di Follow-up produksi, dan utang ada di Pembayaran pemasok — masing-masing bisa disaring per pemasok.",
       "Tombol WhatsApp muncul bila nomor pemasok adalah nomor HP; nomor kantor tidak.",
@@ -23,6 +24,7 @@ export const ENTRI: EntriBantuan[] = [
     judul: { kunci: "supplierTypes.pageTitle" },
     isi: [
       { kunci: "supplierTypes.pageDescription" },
+      "Tekan Jenis baru; isian wajib: Kode dan Nama.",
       "Warna: setiap jenis bisa diberi warna Pantone TCX sendiri lewat tombol ubah (pensil) — cari nama atau kode, atau saring menurut rona; kode dan namanya tampil di samping lencana di daftar ini. Warna itu dipakai untuk lencana jenis, pita dan lingkaran inisial di kartu galeri, serta kolom papan di daftar pemasok — sama di layar semua orang. Otomatis = warna bawaan menurut nama jenisnya.",
     ],
   },
@@ -32,6 +34,7 @@ export const ENTRI: EntriBantuan[] = [
     judul: { kunci: "stores.title" },
     isi: [
       "Daftar semua toko beserta syarat kerja samanya: putus atau konsinyasi, tempo bayar, margin, area, kelas, dan sales pemegangnya. Saring menurut area, sales, atau kelas; toko nonaktif disembunyikan kecuali Anda memintanya.",
+      "Tekan Toko baru; isian wajib: Kode, Nama, Alamat, dan Sistem kerja sama.",
       "Tombol di atas daftar: Usulan toko baru (calon toko dari lapangan), Area (kelompok wilayah toko; area tidak bisa dihapus, hanya dinonaktifkan), Pindahkan toko (rotasi sales: semua toko satu area atau satu sales dipindah ke sales lain, dan setiap perpindahan tercatat di jejak audit), dan Kelas toko. Toko dengan perubahan data yang menunggu persetujuan diberi tanda di daftarnya.",
     ],
   },
@@ -39,7 +42,10 @@ export const ENTRI: EntriBantuan[] = [
     rute: "/backoffice/stores/new",
     bagian: "navGroupMasterData",
     judul: { kunci: "stores.new" },
-    isi: "Mendaftarkan toko baru: identitas, area dan sales pemegang, kontak, lokasi di peta, serta syarat kerja sama. Sales pemegang adalah orang yang mendatangi toko dan menagih piutangnya. Toko konsinyasi wajib punya sales pemegang; tanpa itu toko tidak bisa disimpan. Hanya pengguna dengan izin kelola toko yang bisa membuka halaman ini.",
+    isi: [
+      "Mendaftarkan toko baru: identitas, area dan sales pemegang, kontak, lokasi di peta, serta syarat kerja sama. Sales pemegang adalah orang yang mendatangi toko dan menagih piutangnya. Toko konsinyasi wajib punya sales pemegang; tanpa itu toko tidak bisa disimpan. Hanya pengguna dengan izin kelola toko yang bisa membuka halaman ini.",
+      "Isian wajib: Kode, Nama, Alamat, dan Sistem kerja sama.",
+    ],
   },
   {
     rute: "/backoffice/stores/[id]",
@@ -176,6 +182,7 @@ export const ENTRI: EntriBantuan[] = [
     judul: { kunci: "navigation.navItemsAll" },
     isi: [
       "Katalog semua barang: kain, aksesoris, dan barang jadi. Tab di atas menyaring menurut jenis beserta jumlahnya; kotak di sebelah cari menyaring menurut kategori dan status aktif. Saringan tersimpan di alamat halaman, jadi daftar yang tersaring bisa dibagikan.",
+      "Tekan Barang baru; isian wajib: Nama (Indonesia), Jenis, dan Satuan.",
       "Klik SKU atau nama barang untuk membuka dan mengubahnya. Panah di kiri baris menampilkan varian dan resep bahan (BOM). Menghapus ada di menu titik tiga dan meminta konfirmasi; barang yang sudah dipakai di dokumen tidak bisa dihapus — nonaktifkan saja.",
     ],
   },
@@ -184,6 +191,7 @@ export const ENTRI: EntriBantuan[] = [
     bagian: "navGroupMasterData",
     judul: { kunci: "items.newPage.title" },
     isi: [
+      "Tekan Barang baru di daftar barang untuk membuka formulir ini; isian wajib: Nama (Indonesia), Jenis, dan Satuan.",
       "Menambah barang baru ke katalog: jenis, nama, satuan, kategori, harga, titik pesan ulang, varian, dan untuk barang jadi resep bahannya (BOM).",
       "Dijual di: centang Marketplace (Jubelio), Toko offline, atau keduanya — wajib untuk barang jadi baru. Barang \"Marketplace saja\" tidak tampil di katalog salesman dan SPG; barang \"Toko offline saja\" tidak pernah dikirim ke Jubelio. Marketplace atau keduanya: barangnya diajukan dan menunggu di Jubelio → Konfirmasi harga.",
       "Harga jual (barang jadi) selalu diketik sendiri dan tidak pernah dihitung otomatis — tidak oleh penerimaan barang jadi, tidak oleh markup/margin. Di bawah kolomnya tampil rekomendasi harga dari HPP terbaru dan markup atau margin barang ini; tombol Pakai rekomendasi hanya mengisi kolom. Isi markup ATAU margin, yang lain dihitung (markup 178% = margin 64,0%; margin 40% = markup 66,7%); angka lama dibaca sebagai markup. Biaya tambahan per pcs adalah bantalan margin, ditambahkan sesudah harga dari HPP dan markup/margin. Keduanya hanya bahan rekomendasi (kosong = ikut bawaan di Pengaturan Jubelio). Barang baru belum punya HPP, jadi rekomendasinya muncul setelah ada penerimaan barang jadi atau pembelian.",
@@ -253,7 +261,10 @@ export const ENTRI: EntriBantuan[] = [
     rute: "/backoffice/items/categories",
     bagian: "navGroupMasterData",
     judul: { kunci: "items.categories.pageTitle" },
-    isi: { kunci: "items.categories.pageDescription" },
+    isi: [
+      { kunci: "items.categories.pageDescription" },
+      "Tekan Kategori baru; isian wajib: Nama.",
+    ],
   },
   {
     rute: "/backoffice/items/size-charts",

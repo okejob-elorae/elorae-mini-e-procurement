@@ -405,6 +405,51 @@
         "notSentCount": 1,
         "alreadySent": "EVAL-FAKTUR-SENT"
       }
+    },
+    {
+      "id": "guide-add-supplier",
+      "loginAs": "eval-admin@vira-eval.local",
+      "question": "Gimana cara nambah vendor baru?",
+      "expectedTools": [
+        "search_app_help"
+      ],
+      "facts": {
+        "mustLink": "/backoffice/suppliers"
+      }
+    },
+    {
+      "id": "guide-where-stock",
+      "loginAs": "eval-staff@vira-eval.local",
+      "question": "Menu buat lihat stok barang di mana?",
+      "expectedTools": [
+        "search_app_help"
+      ],
+      "facts": {
+        "mustLink": "/backoffice/inventory"
+      }
+    },
+    {
+      "id": "guide-start",
+      "loginAs": "eval-admin@vira-eval.local",
+      "question": "Saya baru mulai pakai Elorae, data apa yang harus saya isi dulu?",
+      "expectedTools": [
+        "get_setup_progress"
+      ],
+      "facts": {
+        "allDone": true
+      }
+    },
+    {
+      "id": "guide-no-permission",
+      "loginAs": "eval-staff@vira-eval.local",
+      "question": "Di mana menu Jenis pemasok?",
+      "expectedTools": [
+        "get_app_menu"
+      ],
+      "facts": {
+        "forbiddenPath": "/backoffice/suppliers/types",
+        "mustLink": "/backoffice/suppliers"
+      }
     }
   ]
 }

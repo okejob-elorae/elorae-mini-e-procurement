@@ -33,9 +33,12 @@ describe("VIRA write-tool registry", () => {
     ]);
   });
 
-  it("pins VIRA_TOOLS in registry (MODULES) order — 21 reads", () => {
+  it("pins VIRA_TOOLS in registry (MODULES) order — 24 reads", () => {
     expect(VIRA_TOOLS.map((t) => t.name)).toEqual([
       "whoami",
+      "get_app_menu",
+      "search_app_help",
+      "get_setup_progress",
       "search_items",
       "get_item_stock",
       "get_store_stock",
