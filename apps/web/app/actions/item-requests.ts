@@ -64,8 +64,9 @@ export async function createItemRequestFromWo(
 ) {
   const s = await session(PERMISSIONS.ITEM_REQUESTS_MANAGE, userId);
   const parsedWo = z.string().min(1).parse(woId);
+  // Empty array is intentional: Update Request with no uncovered gap clears OPEN lines.
   const parsedLines =
-    lines === undefined ? undefined : z.array(requestLineOverrideSchema).min(1).max(500).parse(lines);
+    lines === undefined ? undefined : z.array(requestLineOverrideSchema).max(500).parse(lines);
   const res = await guard(() => createRequestFromWo(parsedWo, s.user.id, parsedLines));
   if (res.ok && res.created) {
     await logAudit({ userId: s.user.id, action: "CREATE", entityType: "ItemRequest", entityId: res.id, changes: { after: { docNumber: res.docNumber, sourceWoId: woId } } });
