@@ -723,7 +723,8 @@ export async function issueWorkOrder(id: string, claimedUserId?: string) {
     if (wo.status === 'CANCELLED') throw tolakTerbitWo('WO_SUDAH_DIBATALKAN');
     if (wo.status !== 'DRAFT') throw tolakTerbitWo('WO_SUDAH_TERBIT');
     // Publish is allowed while BOM stock is short — open Request Item lines stay so purchasing
-    // can still raise POs; materials are issued only up to on-hand later.
+    // can still raise POs; materials are issued only up to on-hand later. Sync first so a WO
+    // that filled its gap after the request was raised drops / resizes OPEN lines.
 
     // From the locked row, so a vendor or qty edit made meanwhile is what gets snapshotted.
     const lt = await resolveWoLeadTimeFields(tx, wo.vendorId, Number(wo.plannedQty));
@@ -741,6 +742,7 @@ export async function issueWorkOrder(id: string, claimedUserId?: string) {
           : {}),
       }
     });
+    await syncRequestForWo(tx, id);
     return wo.docNumber;
   });
 
@@ -873,7 +875,7 @@ export type IssueFormData = z.infer<typeof issueSchema>;
  * pengeluaran lama yang dikirim ulang dikenali.
  */
 const AKSI_KELUAR_BAHAN = 'MATERIAL_ISSUED';
-type HasilKeluarBahan = { id: string; docNumber: string; totalCost: number };
+type HasilKeluarBahan = { id: string; docNumber: string; totalCost: number; isPartial: boolean };
 
 /** Nilai kolom `MaterialIssue.idempotencyKey` untuk kunci formulir di satu WO. */
 function kunciKolomPengeluaran(woId: string, kunci: string): string {
@@ -887,9 +889,16 @@ async function pengeluaranDenganKunci(
 ): Promise<HasilKeluarBahan | null> {
   const baris = await client.materialIssue.findUnique({
     where: { idempotencyKey: kunciKolomPengeluaran(woId, kunci) },
-    select: { id: true, docNumber: true, totalCost: true },
+    select: { id: true, docNumber: true, totalCost: true, isPartial: true },
   });
-  if (baris) return { id: baris.id, docNumber: baris.docNumber, totalCost: Number(baris.totalCost) };
+  if (baris) {
+    return {
+      id: baris.id,
+      docNumber: baris.docNumber,
+      totalCost: Number(baris.totalCost),
+      isPartial: baris.isPartial,
+    };
+  }
 
   // Cadangan untuk pengeluaran lama (sebelum kolom kunci): dicocokkan di JS —
   // penyaringan jalur JSON tidak andal di semua adaptor; barisnya sedikit per WO.
@@ -906,9 +915,20 @@ async function pengeluaranDenganKunci(
         continue;
       }
     }
-    const m = meta as { kunciIdempotensi?: unknown; issueId?: unknown; docNumber?: unknown; totalCost?: unknown } | null;
+    const m = meta as {
+      kunciIdempotensi?: unknown;
+      issueId?: unknown;
+      docNumber?: unknown;
+      totalCost?: unknown;
+      isPartial?: unknown;
+    } | null;
     if (m?.kunciIdempotensi === kunci && typeof m.issueId === 'string') {
-      return { id: m.issueId, docNumber: String(m.docNumber ?? ''), totalCost: Number(m.totalCost ?? 0) };
+      return {
+        id: m.issueId,
+        docNumber: String(m.docNumber ?? ''),
+        totalCost: Number(m.totalCost ?? 0),
+        isPartial: m.isPartial === true,
+      };
     }
   }
   return null;
@@ -942,7 +962,7 @@ function tolakKeluarBahan(
 
 export type KodeTolakKeluarBahan = 'TANPA_AKSES' | keyof typeof PESAN_TOLAK_KELUAR_BAHAN | 'GAGAL';
 export type KeluarkanBahanResult =
-  | { ok: true; id: string; docNumber: string; totalCost: number }
+  | { ok: true; id: string; docNumber: string; totalCost: number; isPartial: boolean }
   | ({ ok: false; code: KodeTolakKeluarBahan } & RincianTolakKeluarBahan);
 
 /**
@@ -1229,6 +1249,8 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
         status: 'IN_PRODUCTION'
       }
     });
+    // Stock left the warehouse — resize / drop OPEN Request Item lines to the new uncovered gap.
+    await syncRequestForWo(tx, data.woId);
 
     const hasil: HasilKeluarBahan = {
       id: issue.id,
@@ -1236,6 +1258,7 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
       // Reads the value as persisted (Decimal(15,2), rounded by the DB) from the patch update's
       // own return, not the unrounded totalCost accumulator — the two can differ past 2dp.
       totalCost: Number(patchedIssue.totalCost),
+      isPartial: data.isPartial || stockCappedPartial,
     };
     if (kunci) {
       await tx.auditLog.create({
@@ -1244,7 +1267,13 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
           action: AKSI_KELUAR_BAHAN,
           entityType: 'WorkOrder',
           entityId: data.woId,
-          metadata: { kunciIdempotensi: kunci, issueId: hasil.id, docNumber: hasil.docNumber, totalCost: hasil.totalCost },
+          metadata: {
+            kunciIdempotensi: kunci,
+            issueId: hasil.id,
+            docNumber: hasil.docNumber,
+            totalCost: hasil.totalCost,
+            isPartial: hasil.isPartial,
+          },
         },
       });
     }

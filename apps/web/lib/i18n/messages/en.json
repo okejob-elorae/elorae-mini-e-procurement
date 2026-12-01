@@ -3189,6 +3189,7 @@
       "alasanBelumAdaBahan": "Add the materials to issue first.",
       "alasanRollKurang": "The roll total is still below the fabric quantity being issued.",
       "materialsIssuedDocs": "Materials issued: {docs}",
+      "materialsIssuedPartial": "Materials partly issued ({docs}). Qty capped to on-hand stock; the Item Request was synced.",
       "materialsIssuedPartialFail": "Some materials already issued ({docs}), then failed: {detail}. Check those documents before retrying."
     },
     "kebutuhanTotalRencana": "Total requirement (planned)",
@@ -13879,6 +13880,8 @@
     "woShortageTitle": "Short on materials",
     "woShortageBody": "This WO is short on materials. You can still publish it; material issue uses only available stock. Create an Item Request for the rest.",
     "woShortageBodyRunning": "This WO is still short on materials. Further issues use only available stock; create or continue an Item Request for the rest.",
+    "woStaleRequestTitle": "Item Request needs an update",
+    "woStaleRequestBody": "Stock now covers the shortage, but an Item Request is still open. Update it so OPEN lines are cleared.",
     "woCreateRequest": "Create Item Request",
     "woViewRequest": "View {docNumber}",
     "woRequestCreated": "{docNumber} created",

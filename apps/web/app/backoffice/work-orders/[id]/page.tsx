@@ -569,18 +569,27 @@ export default function WorkOrderDetailPage() {
         <p className="text-sm text-muted-foreground">{tD('selesaiTanpaAksi')}</p>
       ) : null}
 
-      {shortageInfo && shortageInfo.shortages.length > 0 && (
-        <Alert variant="destructive">
-          <AlertTitle>{tIR('woShortageTitle')}</AlertTitle>
+      {shortageInfo &&
+        (shortageInfo.shortages.length > 0 || shortageInfo.requestAction === 'update') && (
+        <Alert variant={shortageInfo.shortages.length > 0 ? 'destructive' : 'default'}>
+          <AlertTitle>
+            {tIR(shortageInfo.shortages.length > 0 ? 'woShortageTitle' : 'woStaleRequestTitle')}
+          </AlertTitle>
           <AlertDescription>
-            <p>{tIR(wo.status === 'DRAFT' ? 'woShortageBody' : 'woShortageBodyRunning')}</p>
-            <ul className="mt-2 list-disc pl-5">
-              {shortageInfo.shortages.map((s) => (
-                <li key={s.itemId}>
-                  {s.itemName}: -{s.shortage.toLocaleString()} {s.uomCode}
-                </li>
-              ))}
-            </ul>
+            {shortageInfo.shortages.length > 0 ? (
+              <>
+                <p>{tIR(wo.status === 'DRAFT' ? 'woShortageBody' : 'woShortageBodyRunning')}</p>
+                <ul className="mt-2 list-disc pl-5">
+                  {shortageInfo.shortages.map((s) => (
+                    <li key={s.itemId}>
+                      {s.itemName}: -{s.shortage.toLocaleString()} {s.uomCode}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p>{tIR('woStaleRequestBody')}</p>
+            )}
             <div className="mt-3 flex flex-wrap gap-2">
               {shortageInfo.request && (
                 <Link href={`/backoffice/item-requests/${shortageInfo.request.id}`}>
@@ -593,7 +602,11 @@ export default function WorkOrderDetailPage() {
                 <Button
                   size="sm"
                   onClick={() => setRequestDialogOpen(true)}
-                  disabled={requestBusy || (shortageInfo.uncovered?.length ?? 0) === 0}
+                  disabled={
+                    requestBusy ||
+                    (shortageInfo.requestAction === 'create' &&
+                      (shortageInfo.uncovered?.length ?? 0) === 0)
+                  }
                 >
                   {tIR(shortageInfo.requestAction === 'update' ? 'woUpdateRequest' : 'woCreateRequest')}
                 </Button>

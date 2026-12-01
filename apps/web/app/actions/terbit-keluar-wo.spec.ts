@@ -322,7 +322,13 @@ d("terbitkan WO & keluarkan bahan (test bed only)", () => {
     it("WO terbit, 10 pcs kancing @ 1.000 → { ok:true, totalCost 10.000 }, stok 90, WO IN_PRODUCTION", async () => {
       woId = await buatWo("ISSUED");
       const hasil = await keluarkanBahan(kancing(woId));
-      expect(hasil).toEqual({ ok: true, id: expect.any(String), docNumber: expect.any(String), totalCost: 10_000 });
+      expect(hasil).toEqual({
+        ok: true,
+        id: expect.any(String),
+        docNumber: expect.any(String),
+        totalCost: 10_000,
+        isPartial: false,
+      });
       expect(await stok(kancingId)).toEqual([90]);
       expect(await keadaanWo(woId)).toMatchObject({ status: "IN_PRODUCTION", pengeluaran: 1 });
     });
@@ -343,6 +349,7 @@ d("terbitkan WO & keluarkan bahan (test bed only)", () => {
         id: expect.any(String),
         docNumber: expect.any(String),
         totalCost: expect.any(Number),
+        isPartial: true,
       });
       expect(await stok(kancingId)).toEqual([0]);
       expect(await keadaanWo(woId)).toMatchObject({ status: "IN_PRODUCTION", pengeluaran: 1 });

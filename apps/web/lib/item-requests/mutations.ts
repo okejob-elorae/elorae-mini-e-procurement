@@ -168,7 +168,8 @@ export type RequestLineOverride = { itemId: string; qty: number };
  */
 function resolveRequestGap(gap: WoShortage[], overrides: RequestLineOverride[] | undefined): WoShortage[] {
   if (overrides == null) return gap;
-  if (overrides.length === 0) throw new ItemRequestError("Pilih minimal satu bahan untuk diminta");
+  // Empty selection syncs OPEN lines down to none (clear stale request after stock covers the gap).
+  if (overrides.length === 0) return [];
   const byItem = new Map(gap.map((g) => [g.itemId, g]));
   const out: WoShortage[] = [];
   const seen = new Set<string>();
@@ -401,8 +402,12 @@ export async function convertLinesToPo(input: ConvertInput, userId: string) {
       );
 
       // Match on the PO qty we just wrote (override or request qty) — not the request line qty alone.
+      // A partial buy shrinks the CONVERTED line to the PO qty and leaves an OPEN remainder so the
+      // leftover stays purchasable without a hidden Update Request step.
       const unused = [...po.items];
       for (const { line, qty } of poQtys) {
+        const requestQty = Number(line.qty);
+        const remainder = Math.round((requestQty - qty) * 100) / 100;
         const at = unused.findIndex(
           (i) =>
             i.itemId === line.itemId &&
@@ -412,8 +417,24 @@ export async function convertLinesToPo(input: ConvertInput, userId: string) {
         const poItem = at >= 0 ? unused.splice(at, 1)[0] : null;
         await tx.itemRequestLine.update({
           where: { id: line.id },
-          data: { poId: po.id, poItemId: poItem?.id ?? null },
+          data: {
+            poId: po.id,
+            poItemId: poItem?.id ?? null,
+            ...(remainder > 0 ? { qty } : {}),
+          },
         });
+        if (remainder > 0) {
+          await tx.itemRequestLine.create({
+            data: {
+              requestId: line.requestId,
+              itemId: line.itemId,
+              variantSku: line.variantSku ?? "",
+              qty: remainder,
+              uomId: line.uomId,
+              status: "OPEN",
+            },
+          });
+        }
       }
       await refreshHeaders(tx, lines.map((l) => l.requestId));
       return { id: po.id, docNumber: po.docNumber };

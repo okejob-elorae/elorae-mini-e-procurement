@@ -122,6 +122,7 @@ d("Request Item writers (test bed only)", () => {
     const lines = await linesOf(req.id);
     const fabric = lines.find((l) => l.itemId === ids.fabric)!;
     const button = lines.find((l) => l.itemId === ids.button)!;
+    const fabricQty = Number(fabric.qty);
     const po = await convertLinesToPo(
       {
         lineIds: [fabric.id, button.id],
@@ -135,6 +136,13 @@ d("Request Item writers (test bed only)", () => {
     const byItem = new Map(created.items.map((i) => [i.itemId, Number(i.qty)]));
     expect(byItem.get(ids.fabric)).toBe(10);
     expect(byItem.get(ids.button)).toBe(Number(button.qty));
+    const after = await linesOf(req.id);
+    const convertedFabric = after.find((l) => l.id === fabric.id)!;
+    expect(convertedFabric.status).toBe("CONVERTED");
+    expect(Number(convertedFabric.qty)).toBe(10);
+    const openFabric = after.find((l) => l.itemId === ids.fabric && l.status === "OPEN");
+    expect(openFabric).toBeTruthy();
+    expect(Number(openFabric!.qty)).toBe(Math.round((fabricQty - 10) * 100) / 100);
     await expect(
       convertLinesToPo(
         {

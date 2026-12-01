@@ -64,7 +64,9 @@ export function DialogRequestItemWo({
   }, [open, lines]);
 
   const selected = draft.filter((d) => d.included && d.qty > 0);
-  const canSubmit = selected.length > 0 && !busy;
+  // Update with an empty gap clears stale OPEN lines; create still needs at least one line.
+  const canSubmit =
+    !busy && (selected.length > 0 || (mode === "update" && draft.length === 0));
 
   return (
     <Dialog open={open} onOpenChange={(v) => !busy && onOpenChange(v)}>

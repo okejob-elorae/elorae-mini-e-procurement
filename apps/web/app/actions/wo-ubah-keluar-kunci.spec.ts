@@ -284,7 +284,13 @@ d("ubah WO, keluarkan bahan berkunci, bahan tambahan (test bed only)", () => {
       woId = await buatWo("ISSUED");
       const kunci = `kunci-${token}-a`;
       const pertama = await keluarkanBahan(kancing(woId, 10, kunci));
-      expect(pertama).toEqual({ ok: true, id: expect.any(String), docNumber: expect.any(String), totalCost: 10_000 });
+      expect(pertama).toEqual({
+        ok: true,
+        id: expect.any(String),
+        docNumber: expect.any(String),
+        totalCost: 10_000,
+        isPartial: false,
+      });
       expect(await keluarkanBahan(kancing(woId, 10, kunci))).toEqual(pertama);
       expect(await stok()).toBe(90);
       expect(await keadaanWo(woId)).toMatchObject({ status: "IN_PRODUCTION", pengeluaran: 1, rencanaKancing: { issuedQty: 10 } });
