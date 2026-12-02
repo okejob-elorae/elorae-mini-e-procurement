@@ -97,12 +97,11 @@ export function ItemRequestsClient({ userId, canManage, canCreatePo }: { userId:
     );
   };
 
-  const focusConvertField = (lineId: string, kind: "qty" | "price") => {
+  const focusConvertField = (elementId: string) => {
     requestAnimationFrame(() => {
-      document
-        .getElementById(`ir-convert-${kind}-${lineId}`)
-        ?.scrollIntoView({ behavior: "smooth", block: "center" });
-      document.getElementById(`ir-convert-${kind}-${lineId}`)?.focus();
+      const el = document.getElementById(elementId);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      el?.focus();
     });
   };
 
@@ -121,14 +120,15 @@ export function ItemRequestsClient({ userId, canManage, canCreatePo }: { userId:
       switch (gate.code) {
         case "SUPPLIER":
           toast.error(t("errNeedSupplier"));
+          focusConvertField("ir-convert-supplier");
           break;
         case "PRICE":
           toast.error(t("errNeedPrice", { item: gate.itemName }));
-          focusConvertField(gate.lineId, "price");
+          focusConvertField(`ir-convert-price-${gate.lineId}`);
           break;
         case "QTY":
           toast.error(t("errNeedQty", { item: gate.itemName }));
-          focusConvertField(gate.lineId, "qty");
+          focusConvertField(`ir-convert-qty-${gate.lineId}`);
           break;
         case "QTY_OVER":
           toast.error(
@@ -138,7 +138,7 @@ export function ItemRequestsClient({ userId, canManage, canCreatePo }: { userId:
               requestQty: gate.requestQty.toLocaleString(),
             }),
           );
-          focusConvertField(gate.lineId, "qty");
+          focusConvertField(`ir-convert-qty-${gate.lineId}`);
           break;
         default: {
           const _exhaustive: never = gate;
@@ -347,6 +347,7 @@ export function ItemRequestsClient({ userId, canManage, canCreatePo }: { userId:
               <div className="space-y-2">
                 <Label>{t("supplier")}</Label>
                 <SearchableCombobox
+                  id="ir-convert-supplier"
                   options={suppliers.map((s) => ({ value: s.id, label: `${s.name} (${s.code})` }))}
                   value={supplierId}
                   onValueChange={(v) => void pickSupplier(v)}

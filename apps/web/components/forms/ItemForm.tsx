@@ -428,13 +428,16 @@ export function ItemForm({
   });
 
   // Zod path used to fail silently (no toast, field errors high on a long form) — #585.
+  // Controller + SearchableCombobox fields (uomId/type/…) have no RHF ref; DOM focus is load-bearing.
   const onInvalid = (fieldErrors: FieldErrors<ItemFormData>) => {
     toast.error(tForm('errValidasi'));
     const first = (Object.keys(fieldErrors)[0] ?? null) as keyof ItemFormData | null;
     if (!first) return;
     setFocus(first);
     requestAnimationFrame(() => {
-      document.getElementById(String(first))?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const el = document.getElementById(String(first));
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.focus();
     });
   };
 
