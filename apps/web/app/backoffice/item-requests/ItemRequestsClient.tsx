@@ -23,6 +23,7 @@ import {
   cancelItemRequestLines,
   convertItemRequestLinesToPo,
 } from "@/app/actions/item-requests";
+import { gateConvertPoDialog } from "@/lib/item-requests/convert-gate";
 import type { RequestLineRow } from "@/lib/item-requests/queries";
 
 const STATUS_VARIANT = { OPEN: "default", CONVERTED: "secondary", CANCELLED: "outline" } as const;
@@ -96,13 +97,58 @@ export function ItemRequestsClient({ userId, canManage, canCreatePo }: { userId:
     );
   };
 
-  const pricesValid = selectedRows.every((r) => prices[r.id] !== "" && Number(prices[r.id]) >= 0);
-  const qtysValid = selectedRows.every((r) => {
-    const q = Number(qtys[r.id]);
-    return Number.isFinite(q) && q > 0 && q <= r.qty;
-  });
+  const focusConvertField = (lineId: string, kind: "qty" | "price") => {
+    requestAnimationFrame(() => {
+      document
+        .getElementById(`ir-convert-${kind}-${lineId}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      document.getElementById(`ir-convert-${kind}-${lineId}`)?.focus();
+    });
+  };
 
   const submitConvert = async () => {
+    const gate = gateConvertPoDialog({
+      supplierId,
+      lines: selectedRows.map((r) => ({
+        id: r.id,
+        itemName: r.itemName,
+        requestQty: r.qty,
+        poQtyRaw: qtys[r.id] ?? "",
+        priceRaw: prices[r.id] ?? "",
+      })),
+    });
+    if (!gate.ok) {
+      switch (gate.code) {
+        case "SUPPLIER":
+          toast.error(t("errNeedSupplier"));
+          break;
+        case "PRICE":
+          toast.error(t("errNeedPrice", { item: gate.itemName }));
+          focusConvertField(gate.lineId, "price");
+          break;
+        case "QTY":
+          toast.error(t("errNeedQty", { item: gate.itemName }));
+          focusConvertField(gate.lineId, "qty");
+          break;
+        case "QTY_OVER":
+          toast.error(
+            t("errQtyOverRequest", {
+              item: gate.itemName,
+              poQty: gate.poQty.toLocaleString(),
+              requestQty: gate.requestQty.toLocaleString(),
+            }),
+          );
+          focusConvertField(gate.lineId, "qty");
+          break;
+        default: {
+          const _exhaustive: never = gate;
+          void _exhaustive;
+          toast.error(t("actionFailed"));
+        }
+      }
+      return;
+    }
+
     setBusy(true);
     try {
       const res = await convertItemRequestLinesToPo(
@@ -332,6 +378,7 @@ export function ItemRequestsClient({ userId, canManage, canCreatePo }: { userId:
                     </TableCell>
                     <TableCell>
                       <Input
+                        id={`ir-convert-qty-${r.id}`}
                         type="number"
                         min={0.01}
                         max={r.qty}
@@ -344,6 +391,7 @@ export function ItemRequestsClient({ userId, canManage, canCreatePo }: { userId:
                     </TableCell>
                     <TableCell>
                       <Input
+                        id={`ir-convert-price-${r.id}`}
                         type="number"
                         min={0}
                         aria-label={`${t("price")} ${r.itemName}`}
@@ -359,7 +407,7 @@ export function ItemRequestsClient({ userId, canManage, canCreatePo }: { userId:
               <Button variant="outline" onClick={() => setConvertOpen(false)} disabled={busy}>
                 {t("back")}
               </Button>
-              <Button onClick={submitConvert} disabled={busy || !supplierId || !pricesValid || !qtysValid}>
+              <Button onClick={() => void submitConvert()} disabled={busy}>
                 {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                 {t("createPoConfirm")}
               </Button>

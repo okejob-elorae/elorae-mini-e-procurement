@@ -43,7 +43,7 @@ import {
   computePlannedQtyFromConsumption,
 } from '@/app/actions/production';
 import { MaterialRollAllocation, type MaterialRollEntry } from '@/components/work-orders/MaterialRollAllocation';
-import { entryMatchesNeed, rollNeedsFromPlan, rollShortfalls, withRollItemIds, type RollEntry, withRollColors } from '@/lib/production/roll-allocation';
+import { entryMatchesNeed, rollNeedsFromPlan, withRollItemIds, type RollEntry, withRollColors } from '@/lib/production/roll-allocation';
 import { previewChainDays } from '@/app/actions/lead-time';
 import { EtaSuggestionHint } from '@/components/lead-time/eta-suggestion-hint';
 import { getItemsByType, getConsumptionRules, getItemById } from '@/app/actions/items';
@@ -543,7 +543,6 @@ export default function EditWorkOrderPage() {
   // without rolls is not checked. Rolls saved before #410 join their material's first colour.
   const rollNeeds = rollNeedsFromPlan(materialPlan);
   const planRolls = withRollColors(rollBreakdown, rollNeeds).filter((r) => rollNeeds.some((n) => entryMatchesNeed(r, n)));
-  const rollValid = rollShortfalls(rollNeeds, planRolls).length === 0;
   const variantRatioSum = variantRatios.reduce((s, x) => s + x.ratioPercent, 0);
   const skuVariantValid =
     outputMode !== 'SKU' ||
@@ -553,7 +552,7 @@ export default function EditWorkOrderPage() {
         : selectedVariantSku.length > 0));
   const noVariantsForSku = outputMode === 'SKU' && !!finishedGoodId && !isLoadingVariants && finishedGoodVariants.length === 0;
   // Satu aturan untuk tombol simpan dan kalimat di bawahnya (lib/production/rencana-wo.ts), sama dengan formulir baru.
-  // Stok kurang tidak menghalangi: WO tetap DRAFT sampai stok menutup BOM.
+  // Stok / roll kurang tidak menghalangi simpan DRAFT (#576 / #586); hard-block belongs at Issue.
   const alasan = alasanSimpanWo({
     vendor: !!vendorId,
     barangJadi: !!finishedGoodId,
@@ -571,7 +570,7 @@ export default function EditWorkOrderPage() {
     adaHasil: consumptionResult != null,
     jumlahRencana: plannedNum,
     stokKurang: false,
-    rollCukup: rollValid,
+    rollCukup: true,
     jasa: jasaLinesValid(steps),
   });
   const canSubmit =
