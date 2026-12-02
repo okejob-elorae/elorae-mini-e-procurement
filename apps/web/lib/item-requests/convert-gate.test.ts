@@ -22,7 +22,19 @@ describe("gateConvertPoDialog", () => {
     });
   });
 
-  it("refuses a missing or negative price", () => {
+  it("refuses empty or non-positive PO qty before price (visual order)", () => {
+    expect(gateConvertPoDialog({ supplierId: "s1", lines: [line({ poQtyRaw: "", priceRaw: "" })] })).toMatchObject({
+      ok: false,
+      code: "QTY",
+      lineId: "l1",
+    });
+    expect(gateConvertPoDialog({ supplierId: "s1", lines: [line({ poQtyRaw: "0" })] })).toMatchObject({
+      ok: false,
+      code: "QTY",
+    });
+  });
+
+  it("refuses a missing or negative price once qty is valid", () => {
     expect(gateConvertPoDialog({ supplierId: "s1", lines: [line({ priceRaw: "" })] })).toMatchObject({
       ok: false,
       code: "PRICE",
@@ -31,17 +43,6 @@ describe("gateConvertPoDialog", () => {
     expect(gateConvertPoDialog({ supplierId: "s1", lines: [line({ priceRaw: "-1" })] })).toMatchObject({
       ok: false,
       code: "PRICE",
-    });
-  });
-
-  it("refuses empty or non-positive PO qty", () => {
-    expect(gateConvertPoDialog({ supplierId: "s1", lines: [line({ poQtyRaw: "" })] })).toMatchObject({
-      ok: false,
-      code: "QTY",
-    });
-    expect(gateConvertPoDialog({ supplierId: "s1", lines: [line({ poQtyRaw: "0" })] })).toMatchObject({
-      ok: false,
-      code: "QTY",
     });
   });
 
