@@ -38,7 +38,7 @@ import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { createWorkOrder, getMaterialPlan, computePlannedQtyFromConsumption } from '@/app/actions/production';
 import { MaterialRollAllocation, type MaterialRollEntry } from '@/components/work-orders/MaterialRollAllocation';
-import { entryMatchesNeed, rollNeedsFromPlan, rollShortfalls, withRollColors } from '@/lib/production/roll-allocation';
+import { entryMatchesNeed, rollNeedsFromPlan, withRollColors } from '@/lib/production/roll-allocation';
 import { previewChainDays } from '@/app/actions/lead-time';
 import { EtaSuggestionHint } from '@/components/lead-time/eta-suggestion-hint';
 import { getItemsByType, getConsumptionRules, getItemById } from '@/app/actions/items';
@@ -397,7 +397,6 @@ export default function NewWorkOrderPage() {
   // without rolls is not checked. Rolls saved before #410 join their material's first colour.
   const rollNeeds = rollNeedsFromPlan(materialPlan);
   const planRolls = withRollColors(rollBreakdown, rollNeeds).filter((r) => rollNeeds.some((n) => entryMatchesNeed(r, n)));
-  const rollValid = rollShortfalls(rollNeeds, planRolls).length === 0;
   const variantRatioSum = variantRatios.reduce((s, x) => s + x.ratioPercent, 0);
   const skuVariantValid =
     outputMode !== 'SKU' ||
@@ -407,7 +406,8 @@ export default function NewWorkOrderPage() {
         : selectedVariantSku.length > 0));
   const noVariantsForSku = outputMode === 'SKU' && !!finishedGoodId && !isLoadingVariants && finishedGoodVariants.length === 0;
   // Satu aturan untuk tombol simpan dan kalimat di bawahnya (lib/production/rencana-wo.ts).
-  // Stok kurang tidak menghalangi: WO tersimpan sebagai DRAFT sampai stok menutup BOM.
+  // Stok / roll kurang tidak menghalangi Create: WO tersimpan sebagai DRAFT (#576 / #586).
+  // Alokasi roll tetap menampilkan short text + Suggest Fit toast; hard-block belongs at Issue.
   const alasan = alasanSimpanWo({
     vendor: !!vendorId,
     barangJadi: !!finishedGoodId,
@@ -425,7 +425,7 @@ export default function NewWorkOrderPage() {
     adaHasil: consumptionResult != null,
     jumlahRencana: plannedNum,
     stokKurang: false,
-    rollCukup: rollValid,
+    rollCukup: true,
     jasa: jasaLinesValid(steps),
   });
   const canSubmit =

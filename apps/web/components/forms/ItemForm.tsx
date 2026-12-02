@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { useForm, Controller, type Resolver } from 'react-hook-form';
+import { useForm, Controller, type FieldErrors, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createItemSchema, itemSchema, consumptionRuleSchema } from '@/lib/validations';
 import { ItemType } from '@/lib/constants/enums';
@@ -409,6 +409,7 @@ export function ItemForm({
     watch,
     control,
     setValue,
+    setFocus,
     formState: { errors },
   } = useForm<ItemFormData>({
     resolver: zodResolver(itemSchemaT) as Resolver<ItemFormData>,
@@ -425,6 +426,20 @@ export function ItemForm({
       sellingPrice: initialData?.sellingPrice,
     },
   });
+
+  // Zod path used to fail silently (no toast, field errors high on a long form) — #585.
+  // Controller + SearchableCombobox fields (uomId/type/…) have no RHF ref; DOM focus is load-bearing.
+  const onInvalid = (fieldErrors: FieldErrors<ItemFormData>) => {
+    toast.error(tForm('errValidasi'));
+    const first = (Object.keys(fieldErrors)[0] ?? null) as keyof ItemFormData | null;
+    if (!first) return;
+    setFocus(first);
+    requestAnimationFrame(() => {
+      const el = document.getElementById(String(first));
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.focus();
+    });
+  };
 
   const itemType = watch('type');
   const watchedUomId = watch('uomId');
@@ -855,7 +870,7 @@ export function ItemForm({
   };
 
   return (
-    <form onSubmit={handleSubmit(onFormSubmit)} className="space-y-6">
+    <form onSubmit={handleSubmit(onFormSubmit, onInvalid)} className="space-y-6">
       {/* Informasi dasar */}
       <Card>
         <CardHeader>
