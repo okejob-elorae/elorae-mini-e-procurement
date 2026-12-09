@@ -14053,6 +14053,21 @@
       "invoiceNo": "Invoice {no}"
     },
     "totalDicatat": "Recorded total",
+    "ppn": {
+      "colBasis": "VAT basis",
+      "colDpp": "DPP",
+      "colPpn": "VAT",
+      "colGrandTotal": "Total",
+      "subtotalDpp": "Subtotal / DPP",
+      "totalPpn": "VAT",
+      "grandTotal": "Grand Total",
+      "totalDicatatCatatan": "Recorded total (before exclusive VAT)",
+      "basis": {
+        "INCLUDE": "Incl. VAT",
+        "EXCLUDE": "Excl. VAT",
+        "TANPA_PPN": "No VAT"
+      }
+    },
     "grn": {
       "judul": "Goods receipts (GRN)",
       "subjudul": "Pick the receipts this invoice bills. Enter prices as written on the invoice.",

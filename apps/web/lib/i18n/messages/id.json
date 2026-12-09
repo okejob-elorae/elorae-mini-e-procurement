@@ -14053,6 +14053,21 @@
       "invoiceNo": "Invoice {no}"
     },
     "totalDicatat": "Total dicatat",
+    "ppn": {
+      "colBasis": "Basis PPN",
+      "colDpp": "DPP",
+      "colPpn": "PPN",
+      "colGrandTotal": "Total",
+      "subtotalDpp": "Subtotal / DPP",
+      "totalPpn": "PPN",
+      "grandTotal": "Grand Total",
+      "totalDicatatCatatan": "Total dicatat (sebelum PPN eksklusif)",
+      "basis": {
+        "INCLUDE": "Include PPN",
+        "EXCLUDE": "Exclude PPN",
+        "TANPA_PPN": "Tanpa PPN"
+      }
+    },
     "grn": {
       "judul": "Penerimaan barang (GRN)",
       "subjudul": "Pilih penerimaan yang ditagih invoice ini. Harga diisi seperti tertulis di invoice.",

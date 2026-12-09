@@ -1,10 +1,13 @@
 import { prisma, type Prisma } from "@elorae/db";
 import { formatDateOnlyJakarta } from "@/lib/date-only";
+import { bacaPengaturanPpn } from "@/lib/finance/pajak/ppn-pengaturan";
 import type { VendorBillStatus } from "./status";
 import { withSupplierPaid } from "./supplier-paid";
 import { penerimaanLebihBayarJikaDibatalkan } from "./void-guard";
 import { koreksiTagihan } from "./koreksi-utang-queries";
 import { labelLangkahWoDoc, namaLangkahWo } from "./label-langkah-wo";
+import { grnLineKey, readGrnLinesDetail } from "./bill-paid-rule";
+import { hitungPpnBaris, ringkasPpnTagihan } from "./ppn-baris";
 
 /*
  * Every bill read here carries what BOTH payment paths paid on it (`withSupplierPaid`): the old
@@ -153,7 +156,7 @@ export async function getVendorBillDetail(id: string) {
       voidReason: true,
       createdAt: true,
       createdBy: { select: { name: true } },
-      supplier: { select: { id: true, name: true } },
+      supplier: { select: { id: true, name: true, isPkp: true } },
       lines: {
         select: {
           id: true,
@@ -165,13 +168,39 @@ export async function getVendorBillDetail(id: string) {
           grnId: true,
           itemId: true,
           variantSku: true,
-          grn: { select: { id: true, docNumber: true, grnDate: true, poId: true, po: { select: { id: true, docNumber: true } } } },
-          poItem: { select: { id: true, itemId: true, variantSku: true, item: { select: { nameId: true, sku: true } }, po: { select: { id: true, docNumber: true } } } },
+          grn: {
+            select: {
+              id: true,
+              docNumber: true,
+              grnDate: true,
+              poId: true,
+              items: true,
+              po: {
+                select: {
+                  id: true,
+                  docNumber: true,
+                  ppnRatePercent: true,
+                  items: { select: { itemId: true, variantSku: true, ppnIncluded: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+                },
+              },
+            },
+          },
+          poItem: {
+            select: {
+              id: true,
+              itemId: true,
+              variantSku: true,
+              ppnIncluded: true,
+              item: { select: { nameId: true, sku: true } },
+              po: { select: { id: true, docNumber: true, ppnRatePercent: true } },
+            },
+          },
           woStep: {
             select: {
               id: true,
               sequence: true,
               stepName: true,
+              servicePpnIncluded: true,
               serviceType: { select: { name: true } },
               wo: { select: { id: true, docNumber: true } },
             },
@@ -214,7 +243,62 @@ export async function getVendorBillDetail(id: string) {
   const supplierPayments = await supplierPaymentsOnSources(grns, steps);
   // The receipts whose payable voiding this bill would pull below what Supplier payments already paid.
   const voidBlockedReceipts = bill.status === "VOID" ? [] : (await penerimaanLebihBayarJikaDibatalkan(prisma, bill.id)).map((s) => s.label);
-  const koreksi = await koreksiTagihan(bill.id);
+  const [koreksi, pengaturanPpn] = await Promise.all([koreksiTagihan(bill.id), bacaPengaturanPpn(prisma)]);
+
+  const grnModeByLine = new Map<string, "PPN_MASUKAN" | "PPN_MODAL" | "TANPA">();
+  for (const l of bill.lines) {
+    if (!l.grn) continue;
+    const itemId = l.itemId ?? l.poItem?.itemId;
+    if (!itemId) continue;
+    const key = grnLineKey(itemId, l.variantSku ?? l.poItem?.variantSku);
+    let masukan = false;
+    let modal = false;
+    for (const gl of readGrnLinesDetail(l.grn.items)) {
+      if (gl.key !== key) continue;
+      masukan = masukan || gl.ppnMasukan;
+      modal = modal || gl.ppnModal;
+    }
+    grnModeByLine.set(l.id, masukan ? "PPN_MASUKAN" : modal ? "PPN_MODAL" : "TANPA");
+  }
+
+  const linesWithPpn = bill.lines.map((l) => {
+    const barang = l.poItem?.item ?? (l.itemId ? items.get(l.itemId) : undefined) ?? null;
+    const qty = Number(l.qty);
+    const price = Number(l.price);
+    const key = l.itemId || l.poItem?.itemId ? grnLineKey((l.itemId ?? l.poItem?.itemId)!, l.variantSku ?? l.poItem?.variantSku) : null;
+    const matchedPoItem = key && l.grn?.po ? l.grn.po.items.find((pi) => grnLineKey(pi.itemId, pi.variantSku) === key) ?? null : null;
+    const ppnIncluded =
+      l.type === "WO_STEP"
+        ? l.woStep?.servicePpnIncluded ?? null
+        : l.poItem?.ppnIncluded ?? matchedPoItem?.ppnIncluded ?? null;
+    const tarifPoRaw = l.grn?.po?.ppnRatePercent ?? l.poItem?.po?.ppnRatePercent ?? null;
+    const ppn = hitungPpnBaris({
+      type: l.type,
+      qty,
+      price,
+      ppnMode: l.type === "GRN_ITEM" ? grnModeByLine.get(l.id) ?? "TANPA" : undefined,
+      ppnIncluded,
+      tarifPo: tarifPoRaw != null ? Number(tarifPoRaw) : null,
+      pemasokPkp: bill.supplier.isPkp ?? null,
+      tanggal: l.grn?.grnDate ?? bill.billDate,
+      pengaturan: pengaturanPpn,
+    });
+    return {
+      ...l,
+      qty,
+      price,
+      amount: Number(l.amount),
+      refPrice: Number(l.refPrice),
+      ppn,
+      grn: l.grn ? { id: l.grn.id, docNumber: l.grn.docNumber, grnDate: l.grn.grnDate, poId: l.grn.poId, poDocNumber: l.grn.po?.docNumber ?? null } : null,
+      itemName: barang?.nameId ?? null,
+      itemSku: barang?.sku ?? null,
+      /** A legacy PO_ITEM line names no receipt and covers nothing (R3): void the bill and record it again. */
+      tanpaPenerimaan: l.type === "PO_ITEM" && !l.grnId,
+    };
+  });
+  const ringkasanPpn = ringkasPpnTagihan(linesWithPpn.map((l) => l.ppn));
+
   return {
     ...bill,
     total: Number(bill.total),
@@ -225,21 +309,8 @@ export async function getVendorBillDetail(id: string) {
     supplierPayments,
     voidBlockedReceipts,
     koreksi,
-    lines: bill.lines.map((l) => {
-      const barang = l.poItem?.item ?? (l.itemId ? items.get(l.itemId) : undefined) ?? null;
-      return {
-        ...l,
-        qty: Number(l.qty),
-        price: Number(l.price),
-        amount: Number(l.amount),
-        refPrice: Number(l.refPrice),
-        grn: l.grn ? { id: l.grn.id, docNumber: l.grn.docNumber, grnDate: l.grn.grnDate, poId: l.grn.poId, poDocNumber: l.grn.po?.docNumber ?? null } : null,
-        itemName: barang?.nameId ?? null,
-        itemSku: barang?.sku ?? null,
-        /** A legacy PO_ITEM line names no receipt and covers nothing (R3): void the bill and record it again. */
-        tanpaPenerimaan: l.type === "PO_ITEM" && !l.grnId,
-      };
-    }),
+    ringkasanPpn,
+    lines: linesWithPpn,
     allocations: bill.allocations.map((a) => ({ ...a, amount: Number(a.amount) })),
     journals,
   };
