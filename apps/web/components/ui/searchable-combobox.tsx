@@ -23,6 +23,8 @@ import {
 export type SearchableComboboxOption = {
   value: string;
   label: string;
+  /** Optional extra searchable text matched alongside `label` (e.g. secondary locale name). */
+  keywords?: string;
   disabled?: boolean;
 };
 
@@ -85,7 +87,13 @@ export function SearchableCombobox({
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return options;
-    return options.filter((opt) => opt.label.toLowerCase().includes(q));
+    const tokens = q.split(/\s+/);
+    return options.filter((opt) => {
+      const haystack = opt.keywords
+        ? `${opt.label} ${opt.keywords}`.toLowerCase()
+        : opt.label.toLowerCase();
+      return tokens.every((token) => haystack.includes(token));
+    });
   }, [options, query]);
 
   const visible = filtered.slice(0, MAX_VISIBLE);
@@ -107,6 +115,7 @@ export function SearchableCombobox({
           aria-expanded={open}
           aria-invalid={ariaInvalid}
           aria-label={ariaLabel}
+          title={selectedOption ? selectedOption.label : undefined}
           disabled={disabled}
           className={cn(
             "border-input data-[placeholder]:text-muted-foreground flex h-9 w-full items-center justify-between gap-2 rounded-md border bg-transparent px-3 py-2 text-sm font-normal shadow-xs transition-[color,box-shadow] outline-none hover:bg-transparent focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20",
