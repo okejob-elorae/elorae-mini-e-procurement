@@ -14,6 +14,11 @@ import { normalizePrefix } from "@/lib/doc-numbers/validate";
 import { generateMaterialPlan, type MaterialPlanItem, type MaterialPlanOptions } from '@/lib/production/planning';
 import { MaterialPlanBlockedError } from '@/lib/production/scoped-bom';
 import { rollShortfalls, rollsForItem, withRollItemIds, type RollEntry } from '@/lib/production/roll-allocation';
+import {
+  bestFitRollAllocation,
+  type RollAllocationResult,
+  type RollCandidate,
+} from "@/lib/production/best-fit-rolls";
 import { reconcileWorkOrder } from '@/lib/production/reconciliation';
 import { calculateMovingAverage } from '@/lib/inventory/costing';
 import { notifyWOCreated, notifyWOStatusUpdated, notifyWOMaterialsIssued, notifyWOCompleted } from '@/lib/notifications/events';
@@ -2324,20 +2329,7 @@ export async function getAvailableFabricRolls(itemId: string) {
 }
 
 // --- Roll allocation best-fit (two-phase) ---
-
-type RollCandidate = {
-  id: string;
-  rollCode: string;
-  rollRef: string;
-  remainingLength: number;
-};
-
-type RollAllocationResult = {
-  selected: Array<{ rollId: string; rollCode: string; rollRef: string; qty: number }>;
-  totalAllocated: number;
-  waste: number;
-  unallocated: number;
-};
+// Phase 2 solver: lib/production/best-fit-rolls.ts (#577 — node budget + greedy seed).
 
 /**
  * Phase 1: Filter roll candidates in the database. Returns a small pool (typically ≤ 50 rolls) for branch-and-bound.
@@ -2422,111 +2414,8 @@ async function filterRollCandidates(
 }
 
 /**
- * Phase 2: Branch-and-bound solver. Finds subset of whole rolls with minimum total ≥ requiredQty (minimum waste).
- * Not exported so it can stay sync (Server Actions must be async); used only by suggestFabricRollAllocation.
- */
-function bestFitRollAllocation(
-  rolls: RollCandidate[],
-  requiredQty: number
-): RollAllocationResult {
-  const available = rolls
-    .filter((r) => r.remainingLength > 0)
-    .sort((a, b) => b.remainingLength - a.remainingLength);
-
-  const totalAvailable = available.reduce((s, r) => s + r.remainingLength, 0);
-  const n = available.length;
-
-  if (totalAvailable < requiredQty) {
-    return {
-      selected: available.map((r) => ({
-        rollId: r.id,
-        rollCode: r.rollCode,
-        rollRef: r.rollRef,
-        qty: r.remainingLength,
-      })),
-      totalAllocated: totalAvailable,
-      waste: 0,
-      unallocated: requiredQty - totalAvailable,
-    };
-  }
-
-  if (totalAvailable === requiredQty) {
-    return {
-      selected: available.map((r) => ({
-        rollId: r.id,
-        rollCode: r.rollCode,
-        rollRef: r.rollRef,
-        qty: r.remainingLength,
-      })),
-      totalAllocated: totalAvailable,
-      waste: 0,
-      unallocated: 0,
-    };
-  }
-
-  const suffixSum = new Array<number>(n + 1);
-  suffixSum[n] = 0;
-  for (let i = n - 1; i >= 0; i--) {
-    suffixSum[i] = suffixSum[i + 1] + available[i].remainingLength;
-  }
-
-  let bestSum = Infinity;
-  const bestMask = new Array<boolean>(n).fill(false);
-  const currentMask = new Array<boolean>(n).fill(false);
-
-  function search(index: number, currentSum: number): void {
-    if (currentSum >= requiredQty) {
-      if (currentSum < bestSum) {
-        bestSum = currentSum;
-        for (let i = 0; i < n; i++) bestMask[i] = currentMask[i];
-      }
-      return;
-    }
-    if (index >= n) return;
-    if (currentSum + suffixSum[index] < requiredQty) return;
-    if (currentSum >= bestSum) return;
-
-    currentMask[index] = true;
-    search(index + 1, currentSum + available[index].remainingLength);
-    currentMask[index] = false;
-    search(index + 1, currentSum);
-  }
-
-  search(0, 0);
-
-  if (bestSum === Infinity) {
-    return {
-      selected: available.map((r) => ({
-        rollId: r.id,
-        rollCode: r.rollCode,
-        rollRef: r.rollRef,
-        qty: r.remainingLength,
-      })),
-      totalAllocated: totalAvailable,
-      waste: 0,
-      unallocated: requiredQty - totalAvailable,
-    };
-  }
-
-  const selected = available
-    .filter((_, i) => bestMask[i])
-    .map((r) => ({
-      rollId: r.id,
-      rollCode: r.rollCode,
-      rollRef: r.rollRef,
-      qty: r.remainingLength,
-    }));
-
-  return {
-    selected,
-    totalAllocated: bestSum,
-    waste: bestSum - requiredQty,
-    unallocated: 0,
-  };
-}
-
-/**
- * Suggest allocation using whole rolls only. Two-phase: DB filter to ~50 candidates, then branch-and-bound for minimum waste.
+ * Suggest allocation using whole rolls only. Two-phase: DB filter to ~50 candidates, then
+ * budgeted branch-and-bound for minimum waste (#577).
  * `excludeRollCodes`: rolls another colour section of the same WO already took (#410).
  */
 export async function suggestFabricRollAllocation(
