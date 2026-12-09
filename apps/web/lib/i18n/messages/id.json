@@ -2986,6 +2986,8 @@
       "additionalCostLabel": "Biaya tambahan",
       "saveHpp": "Simpan HPP",
       "productionSteps": "Jasa",
+      "totalBiayaJasa": "Total biaya jasa",
+      "tabTagihan": "Tagihan vendor",
       "colStep": "Jenis",
       "colServicePrice": "Harga/pcs",
       "colTotal": "Total",
@@ -4618,6 +4620,10 @@
     "colPrice": "Harga",
     "colReceived": "Diterima",
     "statusHistoryTitle": "Riwayat Status",
+    "tabs": {
+      "related": "Penerimaan & Tagihan",
+      "history": "Riwayat Status ({count})"
+    },
     "byUser": "oleh {name}",
     "editPO": "Ubah PO",
     "submitPO": "Ajukan PO",

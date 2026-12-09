@@ -87,7 +87,7 @@ import { CatatanTanpaDokumen, RingkasSetoran } from '../RingkasSetoran';
 import { WoTidakDitemukan } from '../WoTidakDitemukan';
 
 /** Tab yang boleh ada di `?tab=`. */
-const TAB_WO = ['details', 'issues', 'receipts', 'hpp'] as const;
+const TAB_WO = ['issues', 'receipts', 'rolls', 'bills', 'hpp'] as const;
 
 
 const statusColors: Record<WOStatus, string> = {
@@ -201,11 +201,11 @@ export default function WorkOrderDetailPage() {
   const [dialogBatal, setDialogBatal] = useState(false);
   const [dialogTerbit, setDialogTerbit] = useState(false);
   const [versiBahan, setVersiBahan] = useState(0);
-  const tabMentah = searchParams.get('tab') ?? 'details';
-  const tab = (TAB_WO as readonly string[]).includes(tabMentah) ? tabMentah : 'details';
+  const tabMentah = searchParams.get('tab') ?? 'issues';
+  const tab = (TAB_WO as readonly string[]).includes(tabMentah) ? tabMentah : 'issues';
   const gantiTab = (v: string) => {
     const q = new URLSearchParams(searchParams.toString());
-    if (v === 'details') q.delete('tab');
+    if (v === 'issues') q.delete('tab');
     else q.set('tab', v);
     const qs = q.toString();
     router.replace(qs ? `?${qs}` : '?', { scroll: false });
@@ -704,210 +704,236 @@ export default function WorkOrderDetailPage() {
         </CardContent>
       </Card>
 
-      {rollBreakdown && rollBreakdown.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{tWO('allocationPerRoll')}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{tWO('material')}</TableHead>
-                  <TableHead>{tD('colRollRef')}</TableHead>
-                  <TableHead className="text-right">{tD('colAllocated')}</TableHead>
-                  {rollAllocationStatus != null && (
-                    <>
-                      <TableHead className="text-right">{tTable('initial')}</TableHead>
-                      <TableHead className="text-right">{tTable('remaining')}</TableHead>
-                      <TableHead className="text-right">{tD('colUsed')}</TableHead>
-                    </>
-                  )}
-                  <TableHead>{tWO('notes')}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rollBreakdown.map((r, i) => {
-                  const status = rollAllocationStatus?.[i];
-                  return (
-                    <TableRow key={i}>
-                      <TableCell>
-                        {status?.colorName ? `${status.colorName} · ` : ''}
-                        {status?.itemName ?? '-'}
-                      </TableCell>
-                      <TableCell>{r.rollRef ?? '-'}</TableCell>
-                      <TableCell className="text-right">{Number(r.qty ?? 0).toLocaleString('id-ID')}</TableCell>
-                      {rollAllocationStatus != null && (
-                        <>
-                          <TableCell className="text-right">
-                            {status?.initialLength != null ? status.initialLength.toLocaleString('id-ID') : '–'}
-                          </TableCell>
-                          <TableCell className="text-right">
-                            {status?.remainingLength != null ? status.remainingLength.toLocaleString('id-ID') : '–'}
-                          </TableCell>
-                          <TableCell className="text-right">
-                            {status?.used != null ? status.used.toLocaleString('id-ID') : '–'}
-                          </TableCell>
-                        </>
-                      )}
-                      <TableCell>{r.notes ?? '-'}</TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-4"
-              onClick={() => {
-                const win = window.open('', '_blank', 'width=800,height=600');
-                if (!win) return;
-                logPrintQuietly('WorkOrderRollNota', String(wo.id));
-                // Semua nilai di-escape di pembangunnya — catatan rol diketik bebas.
-                win.document.write(
-                  buildNotaKainHtml({
-                    docNumber: String(wo.docNumber ?? ""),
-                    vendorName: (wo.vendor as { name?: string | null } | null)?.name,
-                    fgName: (wo.finishedGood as { nameId?: string | null } | null)?.nameId,
-                    labelKonsumsi: tWO("kebutuhanTotalRencana"),
-                    // Rol per bahan (#437): nama bahan ikut di depan ref rolnya.
-                    rolls: rollBreakdown.map((r, i) => {
-                      const s = rollAllocationStatus?.[i];
-                      const bahan = s ? `${s.colorName ? `${s.colorName} · ` : ''}${s.itemName ?? ''}` : '';
-                      return bahan ? { ...r, rollRef: `${bahan} — ${r.rollRef ?? ''}` } : r;
-                    }),
-                    materials: consumptionPlan,
-                  }),
-                );
-                win.document.close();
-                win.focus();
-                setTimeout(() => { win.print(); win.close(); }, 250);
-              }}
-            >
-              <Printer className="mr-2 h-4 w-4" />
-              {tD('printNotaKain')}
-            </Button>
-          </CardContent>
-        </Card>
-      )}
+      {/* Line Items → Summary (always visible above tabs) */}
+      <KartuBahanWo
+        woId={id}
+        bolehKelola={bolehKelola}
+        bolehKembali={status !== 'CANCELLED' && status !== 'DRAFT'}
+        alasanTidakBoleh={status === 'CANCELLED' ? tD('bahanWoBatal') : tD('bahanWoDraf')}
+        versi={versiBahan}
+        onBerubah={() => {
+          void getWorkOrderById(id).then(setWO);
+        }}
+      />
 
-      <Tabs value={tab === 'hpp' && !isAdmin ? 'details' : tab} onValueChange={gantiTab}>
-        <TabsList className={isAdmin ? 'grid w-full grid-cols-4' : 'grid w-full grid-cols-3'}>
-          <TabsTrigger value="details">{tWO('details')}</TabsTrigger>
-          <TabsTrigger value="issues">{tWO('materialIssues')}</TabsTrigger>
-          <TabsTrigger value="receipts">{tWO('penerimaanBarangJadi')}</TabsTrigger>
-          {isAdmin && <TabsTrigger value="hpp">{tD('hppTitle')}</TabsTrigger>}
-        </TabsList>
-        <TabsContent value="details" className="space-y-4">
-          <KartuBahanWo
-            woId={id}
-            bolehKelola={bolehKelola}
-            bolehKembali={status !== 'CANCELLED' && status !== 'DRAFT'}
-            alasanTidakBoleh={status === 'CANCELLED' ? tD('bahanWoBatal') : tD('bahanWoDraf')}
-            versi={versiBahan}
-            onBerubah={() => {
-              void getWorkOrderById(id).then(setWO);
-            }}
-          />
-          {Array.isArray((wo as any).steps) && (wo as any).steps.length > 0 && (
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0">
-                <CardTitle>{tD("productionSteps")}</CardTitle>
-                {bolehTagihan ? (
-                  pemasokTagihan.length === 1 ? (
-                    <Button asChild size="sm" variant="outline">
-                      <Link
-                        href={`/backoffice/vendor-bills/new?pemasok=${pemasokTagihan[0].supplierId}&wo=${id}`}
-                        title={tD("buatTagihanSisa", {
+      {Array.isArray((wo as any).steps) && (wo as any).steps.length > 0 && (() => {
+        const stepsList = (wo as any).steps as any[];
+        const totalBiayaJasa = stepsList.reduce((sum, s) => sum + Number(s.totalCost ?? 0), 0);
+        return (
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0">
+              <CardTitle>{tD("productionSteps")}</CardTitle>
+              {bolehTagihan ? (
+                pemasokTagihan.length === 1 ? (
+                  <Button asChild size="sm" variant="outline">
+                    <Link
+                      href={`/backoffice/vendor-bills/new?pemasok=${pemasokTagihan[0].supplierId}&wo=${id}`}
+                      title={tD("buatTagihanSisa", {
+                        qty: pemasokTagihan[0].remainingQty.toLocaleString("id-ID"),
+                        nilai: formatRupiah(pemasokTagihan[0].remainingValue),
+                      })}
+                    >
+                      {tD("buatTagihan")}
+                      <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                        {tD("buatTagihanSisa", {
                           qty: pemasokTagihan[0].remainingQty.toLocaleString("id-ID"),
                           nilai: formatRupiah(pemasokTagihan[0].remainingValue),
                         })}
-                      >
-                        {tD("buatTagihan")}
-                        <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                          {tD("buatTagihanSisa", {
-                            qty: pemasokTagihan[0].remainingQty.toLocaleString("id-ID"),
-                            nilai: formatRupiah(pemasokTagihan[0].remainingValue),
-                          })}
-                        </span>
-                      </Link>
-                    </Button>
-                  ) : pemasokTagihan.length > 1 ? (
-                    <Button size="sm" variant="outline" onClick={() => setDialogTagihan(true)}>
-                      {tD("buatTagihan")}
-                    </Button>
-                  ) : (
-                    <Button size="sm" variant="outline" disabled title={tD("buatTagihanKosong")}>
-                      {tD("buatTagihan")}
-                    </Button>
-                  )
-                ) : null}
+                      </span>
+                    </Link>
+                  </Button>
+                ) : pemasokTagihan.length > 1 ? (
+                  <Button size="sm" variant="outline" onClick={() => setDialogTagihan(true)}>
+                    {tD("buatTagihan")}
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="outline" disabled title={tD("buatTagihanKosong")}>
+                    {tD("buatTagihan")}
+                  </Button>
+                )
+              ) : null}
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{tD("colStep")}</TableHead>
+                    <TableHead>{tTable("supplier")}</TableHead>
+                    <TableHead className="text-right">{tD("colServicePrice")}</TableHead>
+                    <TableHead className="text-right">{tWO("qty")}</TableHead>
+                    <TableHead className="text-right">{tD("colTotal")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {stepsList.map((step: any) => (
+                    <TableRow key={step.id}>
+                      <TableCell>
+                        {step.serviceType?.name || step.stepName || tD("stepN", { n: step.sequence })}
+                      </TableCell>
+                      <TableCell>{step.supplier?.name || step.supplier?.code || "-"}</TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatRupiah(Number(step.servicePrice || 0))}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {step.qty != null ? Number(step.qty).toLocaleString("id-ID") : "-"}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {step.totalCost != null ? formatRupiah(Number(step.totalCost)) : "-"}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              <div className="flex justify-end border-t pt-3">
+                <div className="flex w-full max-w-sm items-center justify-between gap-6 text-sm font-semibold">
+                  <span>{tD("totalBiayaJasa")}</span>
+                  <span className="tabular-nums">{formatRupiah(totalBiayaJasa)}</span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        );
+      })()}
+
+      <Dialog open={dialogTagihan} onOpenChange={setDialogTagihan}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{tD("buatTagihanPilih")}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2">
+            {pemasokTagihan.map((p) => (
+              <Button key={p.supplierId} asChild variant="outline" className="w-full justify-start">
+                <Link
+                  href={`/backoffice/vendor-bills/new?pemasok=${p.supplierId}&wo=${id}`}
+                  onClick={() => setDialogTagihan(false)}
+                >
+                  <span className="flex w-full flex-col items-start gap-0.5 text-left">
+                    <span>
+                      {p.name} ({p.code})
+                    </span>
+                    <span className="text-xs font-normal text-muted-foreground">
+                      {tD("buatTagihanSisa", {
+                        qty: p.remainingQty.toLocaleString("id-ID"),
+                        nilai: formatRupiah(p.remainingValue),
+                      })}
+                    </span>
+                  </span>
+                </Link>
+              </Button>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Additional sections (tabbed to save space; primary summary stays above) */}
+      <Tabs
+        value={
+          (tab === 'hpp' && !isAdmin) || (tab === 'rolls' && !(rollBreakdown && rollBreakdown.length > 0))
+            ? 'issues'
+            : tab
+        }
+        onValueChange={gantiTab}
+      >
+        <TabsList className="flex flex-wrap h-auto w-full justify-start">
+          <TabsTrigger value="issues">{tWO('materialIssues')}</TabsTrigger>
+          <TabsTrigger value="receipts">{tWO('penerimaanBarangJadi')}</TabsTrigger>
+          {rollBreakdown && rollBreakdown.length > 0 && (
+            <TabsTrigger value="rolls">{tWO('allocationPerRoll')}</TabsTrigger>
+          )}
+          <TabsTrigger value="bills">{tD('tabTagihan')}</TabsTrigger>
+          {isAdmin && <TabsTrigger value="hpp">{tD('hppTitle')}</TabsTrigger>}
+        </TabsList>
+        {rollBreakdown && rollBreakdown.length > 0 && (
+          <TabsContent value="rolls">
+            <Card>
+              <CardHeader>
+                <CardTitle>{tWO('allocationPerRoll')}</CardTitle>
               </CardHeader>
               <CardContent>
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{tD("colStep")}</TableHead>
-                      <TableHead>{tTable("supplier")}</TableHead>
-                      <TableHead className="text-right">{tD("colServicePrice")}</TableHead>
-                      <TableHead className="text-right">{tWO("qty")}</TableHead>
-                      <TableHead className="text-right">{tD("colTotal")}</TableHead>
+                      <TableHead>{tWO('material')}</TableHead>
+                      <TableHead>{tD('colRollRef')}</TableHead>
+                      <TableHead className="text-right">{tD('colAllocated')}</TableHead>
+                      {rollAllocationStatus != null && (
+                        <>
+                          <TableHead className="text-right">{tTable('initial')}</TableHead>
+                          <TableHead className="text-right">{tTable('remaining')}</TableHead>
+                          <TableHead className="text-right">{tD('colUsed')}</TableHead>
+                        </>
+                      )}
+                      <TableHead>{tWO('notes')}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {(wo as any).steps.map((step: any) => (
-                      <TableRow key={step.id}>
-                        <TableCell>
-                          {step.serviceType?.name || step.stepName || tD("stepN", { n: step.sequence })}
-                        </TableCell>
-                        <TableCell>{step.supplier?.name || step.supplier?.code || "-"}</TableCell>
-                        <TableCell className="text-right">
-                          {formatRupiah(Number(step.servicePrice || 0))}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          {step.qty != null ? Number(step.qty).toLocaleString("id-ID") : "-"}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          {step.totalCost != null ? formatRupiah(Number(step.totalCost)) : "-"}
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    {rollBreakdown.map((r, i) => {
+                      const status = rollAllocationStatus?.[i];
+                      return (
+                        <TableRow key={i}>
+                          <TableCell>
+                            {status?.colorName ? `${status.colorName} · ` : ''}
+                            {status?.itemName ?? '-'}
+                          </TableCell>
+                          <TableCell>{r.rollRef ?? '-'}</TableCell>
+                          <TableCell className="text-right">{Number(r.qty ?? 0).toLocaleString('id-ID')}</TableCell>
+                          {rollAllocationStatus != null && (
+                            <>
+                              <TableCell className="text-right">
+                                {status?.initialLength != null ? status.initialLength.toLocaleString('id-ID') : '–'}
+                              </TableCell>
+                              <TableCell className="text-right">
+                                {status?.remainingLength != null ? status.remainingLength.toLocaleString('id-ID') : '–'}
+                              </TableCell>
+                              <TableCell className="text-right">
+                                {status?.used != null ? status.used.toLocaleString('id-ID') : '–'}
+                              </TableCell>
+                            </>
+                          )}
+                          <TableCell>{r.notes ?? '-'}</TableCell>
+                        </TableRow>
+                      );
+                    })}
                   </TableBody>
                 </Table>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-4"
+                  onClick={() => {
+                    const win = window.open('', '_blank', 'width=800,height=600');
+                    if (!win) return;
+                    logPrintQuietly('WorkOrderRollNota', String(wo.id));
+                    // Semua nilai di-escape di pembangunnya — catatan rol diketik bebas.
+                    win.document.write(
+                      buildNotaKainHtml({
+                        docNumber: String(wo.docNumber ?? ""),
+                        vendorName: (wo.vendor as { name?: string | null } | null)?.name,
+                        fgName: (wo.finishedGood as { nameId?: string | null } | null)?.nameId,
+                        labelKonsumsi: tWO("kebutuhanTotalRencana"),
+                        // Rol per bahan (#437): nama bahan ikut di depan ref rolnya.
+                        rolls: rollBreakdown.map((r, i) => {
+                          const s = rollAllocationStatus?.[i];
+                          const bahan = s ? `${s.colorName ? `${s.colorName} · ` : ''}${s.itemName ?? ''}` : '';
+                          return bahan ? { ...r, rollRef: `${bahan} — ${r.rollRef ?? ''}` } : r;
+                        }),
+                        materials: consumptionPlan,
+                      }),
+                    );
+                    win.document.close();
+                    win.focus();
+                    setTimeout(() => { win.print(); win.close(); }, 250);
+                  }}
+                >
+                  <Printer className="mr-2 h-4 w-4" />
+                  {tD('printNotaKain')}
+                </Button>
               </CardContent>
             </Card>
-          )}
+          </TabsContent>
+        )}
+        <TabsContent value="bills">
           <LinkedBillLines woId={id} />
-          <Dialog open={dialogTagihan} onOpenChange={setDialogTagihan}>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>{tD("buatTagihanPilih")}</DialogTitle>
-              </DialogHeader>
-              <div className="space-y-2">
-                {pemasokTagihan.map((p) => (
-                  <Button key={p.supplierId} asChild variant="outline" className="w-full justify-start">
-                    <Link
-                      href={`/backoffice/vendor-bills/new?pemasok=${p.supplierId}&wo=${id}`}
-                      onClick={() => setDialogTagihan(false)}
-                    >
-                      <span className="flex w-full flex-col items-start gap-0.5 text-left">
-                        <span>
-                          {p.name} ({p.code})
-                        </span>
-                        <span className="text-xs font-normal text-muted-foreground">
-                          {tD("buatTagihanSisa", {
-                            qty: p.remainingQty.toLocaleString("id-ID"),
-                            nilai: formatRupiah(p.remainingValue),
-                          })}
-                        </span>
-                      </span>
-                    </Link>
-                  </Button>
-                ))}
-              </div>
-            </DialogContent>
-          </Dialog>
         </TabsContent>
         <TabsContent value="issues" className="space-y-4">
           <Card>
