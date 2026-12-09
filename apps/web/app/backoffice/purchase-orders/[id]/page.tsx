@@ -38,6 +38,7 @@ import { toast } from 'sonner';
 import Link from 'next/link';
 import { POStatus } from '@/lib/constants/enums';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from "@/components/ui/input";
 import { Label } from '@/components/ui/label';
 import { PinAuthModal } from '@/components/security/PinAuthModal';
@@ -827,16 +828,22 @@ export default function PODetailPage() {
         />
       ) : (
         <>
-          {/* PO Details */}
+          {/* Header: PO Details */}
           <Card>
             <CardHeader>
               <CardTitle>{tPO('detailsTitle')}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <div>
                   <p className="text-sm text-muted-foreground">{tPO('supplierLabel')}</p>
                   <p className="font-medium">{po.supplier.name} ({po.supplier.code})</p>
+                </div>
+                <div>
+                  <p className="text-sm text-muted-foreground">{tPO('createdLabel')}</p>
+                  <p className="font-medium">
+                    {formatDisplayDate(po.createdAt, locale)}
+                  </p>
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">{tPO('etaDateLabel')}</p>
@@ -868,21 +875,6 @@ export default function PODetailPage() {
                       : tSupplierPayments('unpaid')}
                   </p>
                 </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">{tPO('totalAmountLabel')}</p>
-                  <p className="font-medium">Rp {Number(po.grandTotal).toLocaleString('id-ID')}</p>
-                  {po.utang && po.utang.utang !== po.utang.nilaiPo && (
-                    <p className="text-xs text-muted-foreground">
-                      {tPO('ringkasan.utangSingkat', { nilai: `Rp ${Number(po.utang.utang).toLocaleString('id-ID')}` })}
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">{tPO('createdLabel')}</p>
-                  <p className="font-medium">
-                    {formatDisplayDate(po.createdAt, locale)}
-                  </p>
-                </div>
                 {tahap && (
                   <div>
                     <p className="text-sm text-muted-foreground">{tPO('tahap.label')}</p>
@@ -908,7 +900,6 @@ export default function PODetailPage() {
                   <p className="font-medium">{po.terms}</p>
                 </div>
               )}
-              <RingkasanUtangPo po={po} />
               {po.status !== 'DRAFT' && po.status !== 'CANCELLED' && (
                 <div className="pt-2 space-y-2">
                   <div className="flex gap-2">
@@ -944,12 +935,12 @@ export default function PODetailPage() {
             </CardContent>
           </Card>
 
-          {/* Line Items */}
+          {/* Line Items → Summary */}
           <Card>
             <CardHeader>
               <CardTitle>{tPO('lineItemsTitle')}</CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-4">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -974,148 +965,161 @@ export default function PODetailPage() {
                       <TableCell className="text-sm text-muted-foreground">
                         {item.variantSku ?? '—'}
                       </TableCell>
-                      <TableCell>{Number(item.qty).toLocaleString('id-ID')}</TableCell>
+                      <TableCell className="tabular-nums">{Number(item.qty).toLocaleString('id-ID')}</TableCell>
                       <TableCell>{item.item.uom.code}</TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="text-right tabular-nums">
                         Rp {Number(item.price).toLocaleString('id-ID')}
                       </TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="text-right tabular-nums">
                         Rp {(Number(item.qty) * Number(item.price)).toLocaleString('id-ID')}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="tabular-nums">
                         {Number(item.receivedQty).toLocaleString('id-ID')} / {Number(item.qty).toLocaleString('id-ID')}
                       </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
+              <RingkasanUtangPo po={po} />
             </CardContent>
           </Card>
 
-          <LinkedBillLines poId={po.id} />
-          {/* Penerimaan barang (GRN) milik PO ini */}
-          {po.status !== 'DRAFT' && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <PackageCheck className="h-5 w-5" />
-                  {tPO('penerimaan.judul')}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                {grns.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">{tPO('penerimaan.kosong')}</p>
-                ) : (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{tPO('penerimaan.colNomor')}</TableHead>
-                        <TableHead>{tPO('penerimaan.colTanggal')}</TableHead>
-                        <TableHead className="text-right">{tPO('penerimaan.colNilai')}</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {grns.map((g) => (
-                        <TableRow key={g.id}>
-                          <TableCell>
-                            <div className="flex flex-wrap items-center gap-2">
-                              {bolehBukaGrn ? (
-                                <Link href={`/backoffice/inventory/grn/${g.id}`} className={TAUTAN_DOKUMEN}>
-                                  {g.docNumber}
-                                </Link>
-                              ) : (
-                                <span className="font-medium">{g.docNumber}</span>
-                              )}
-                              {g.keadaanPemilik === 'menunggu' && (
-                                <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">
-                                  {tInv('awaitingOwnerApproval')}
-                                </Badge>
-                              )}
-                              {g.keadaanPemilik === 'ditolak' && (
-                                <Badge variant="outline" className="border-destructive/50 text-destructive">
-                                  {tInv('declinedByOwner')}
-                                </Badge>
-                              )}
+          {/* Additional sections (tabbed to save vertical space without hiding primary summary) */}
+          <Tabs defaultValue="related" className="space-y-4">
+            <TabsList>
+              <TabsTrigger value="related">{tPO('tabs.related')}</TabsTrigger>
+              <TabsTrigger value="history">
+                {tPO('tabs.history', { count: po.statusHistory?.length ?? 0 })}
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="related" className="space-y-4">
+              <LinkedBillLines poId={po.id} />
+              {/* Penerimaan barang (GRN) milik PO ini */}
+              {po.status !== 'DRAFT' && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <PackageCheck className="h-5 w-5" />
+                      {tPO('penerimaan.judul')}
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    {grns.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">{tPO('penerimaan.kosong')}</p>
+                    ) : (
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>{tPO('penerimaan.colNomor')}</TableHead>
+                            <TableHead>{tPO('penerimaan.colTanggal')}</TableHead>
+                            <TableHead className="text-right">{tPO('penerimaan.colNilai')}</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {grns.map((g) => (
+                            <TableRow key={g.id}>
+                              <TableCell>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {bolehBukaGrn ? (
+                                    <Link href={`/backoffice/inventory/grn/${g.id}`} className={TAUTAN_DOKUMEN}>
+                                      {g.docNumber}
+                                    </Link>
+                                  ) : (
+                                    <span className="font-medium">{g.docNumber}</span>
+                                  )}
+                                  {g.keadaanPemilik === 'menunggu' && (
+                                    <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">
+                                      {tInv('awaitingOwnerApproval')}
+                                    </Badge>
+                                  )}
+                                  {g.keadaanPemilik === 'ditolak' && (
+                                    <Badge variant="outline" className="border-destructive/50 text-destructive">
+                                      {tInv('declinedByOwner')}
+                                    </Badge>
+                                  )}
+                                </div>
+                              </TableCell>
+                              <TableCell>{formatDisplayDate(g.grnDate, locale)}</TableCell>
+                              <TableCell
+                                className={`text-right tabular-nums ${g.keadaanPemilik === 'ditolak' ? 'text-muted-foreground line-through' : ''}`}
+                              >
+                                Rp {Number(g.totalAmount).toLocaleString('id-ID')}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+            </TabsContent>
+            <TabsContent value="history">
+              {/* Status History */}
+              <Card>
+                <CardHeader>
+                  <CardTitle>{tPO('statusHistoryTitle')}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-4">
+                    {po.statusHistory?.map((history: any, index: number) => {
+                      const isPaymentMarked = history.paymentEvent === 'MARKED';
+                      const isPaymentUnmarked = history.paymentEvent === 'UNMARKED';
+                      const isPaymentEvent = isPaymentMarked || isPaymentUnmarked;
+                      const badgeLabel = isPaymentMarked
+                        ? tSupplierPayments('historyMarked')
+                        : isPaymentUnmarked
+                          ? tSupplierPayments('historyUnmarked')
+                          : statusLabel(history.status);
+                      const badgeClass = isPaymentMarked
+                        ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200'
+                        : isPaymentUnmarked
+                          ? 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200'
+                          : statusColors[history.status as POStatus];
+                      return (
+                        <div key={history.id} className="flex items-start gap-4">
+                          <div className="flex flex-col items-center">
+                            <div className={`w-2 h-2 rounded-full mt-[5px] mb-[5px] text-lg ${
+                              index === 0 ? 'bg-primary' : 'bg-muted'
+                            }`} />
+                            {index < po.statusHistory.length - 1 && (
+                              <div className="w-px h-8 bg-muted" />
+                            )}
+                          </div>
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2">
+                              <Badge className={badgeClass}>
+                                {badgeLabel}
+                              </Badge>
+                              <span className="text-sm text-muted-foreground">
+                                {formatDisplayDateTime(history.createdAt, locale)}
+                              </span>
                             </div>
-                          </TableCell>
-                          <TableCell>{formatDisplayDate(g.grnDate, locale)}</TableCell>
-                          <TableCell
-                            className={`text-right tabular-nums ${g.keadaanPemilik === 'ditolak' ? 'text-muted-foreground line-through' : ''}`}
-                          >
-                            Rp {Number(g.totalAmount).toLocaleString('id-ID')}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                )}
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Status History */}
-          <Card>
-            <CardHeader>
-              <CardTitle>{tPO('statusHistoryTitle')}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                {po.statusHistory?.map((history: any, index: number) => {
-                  const isPaymentMarked = history.paymentEvent === 'MARKED';
-                  const isPaymentUnmarked = history.paymentEvent === 'UNMARKED';
-                  const isPaymentEvent = isPaymentMarked || isPaymentUnmarked;
-                  const badgeLabel = isPaymentMarked
-                    ? tSupplierPayments('historyMarked')
-                    : isPaymentUnmarked
-                      ? tSupplierPayments('historyUnmarked')
-                      : statusLabel(history.status);
-                  const badgeClass = isPaymentMarked
-                    ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200'
-                    : isPaymentUnmarked
-                      ? 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200'
-                      : statusColors[history.status as POStatus];
-                  return (
-                    <div key={history.id} className="flex items-start gap-4">
-                      <div className="flex flex-col items-center">
-                        <div className={`w-2 h-2 rounded-full mt-[5px] mb-[5px] text-lg ${
-                          index === 0 ? 'bg-primary' : 'bg-muted'
-                        }`} />
-                        {index < po.statusHistory.length - 1 && (
-                          <div className="w-px h-8 bg-muted" />
-                        )}
-                      </div>
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <Badge className={badgeClass}>
-                            {badgeLabel}
-                          </Badge>
-                          <span className="text-sm text-muted-foreground">
-                            {formatDisplayDateTime(history.createdAt, locale)}
-                          </span>
+                            {history.changedBy && (
+                              <p className="text-sm text-muted-foreground mt-1">
+                                {tPO('byUser', { name: history.changedBy.name || history.changedBy.email })}
+                              </p>
+                            )}
+                            {!isPaymentEvent && (() => {
+                              const catatan = catatanRiwayatPo(history.notes);
+                              if (!catatan) return null;
+                              const teks =
+                                'teks' in catatan
+                                  ? catatan.teks
+                                  : catatan.kunci === 'statusBerubah'
+                                    ? tPO('riwayat.statusBerubah', { status: statusLabel(catatan.nilai.status ?? '') })
+                                    : tPO(`riwayat.${catatan.kunci}` as never, catatan.nilai as never);
+                              return <p className="text-sm mt-1 whitespace-pre-wrap break-words">{teks}</p>;
+                            })()}
+                          </div>
                         </div>
-                        {history.changedBy && (
-                          <p className="text-sm text-muted-foreground mt-1">
-                            {tPO('byUser', { name: history.changedBy.name || history.changedBy.email })}
-                          </p>
-                        )}
-                        {!isPaymentEvent && (() => {
-                          const catatan = catatanRiwayatPo(history.notes);
-                          if (!catatan) return null;
-                          const teks =
-                            'teks' in catatan
-                              ? catatan.teks
-                              : catatan.kunci === 'statusBerubah'
-                                ? tPO('riwayat.statusBerubah', { status: statusLabel(catatan.nilai.status ?? '') })
-                                : tPO(`riwayat.${catatan.kunci}` as never, catatan.nilai as never);
-                          return <p className="text-sm mt-1 whitespace-pre-wrap break-words">{teks}</p>;
-                        })()}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </CardContent>
-          </Card>
+                      );
+                    })}
+                  </div>
+                </CardContent>
+              </Card>
+            </TabsContent>
+          </Tabs>
 
           {/* Actions */}
           <div className="flex flex-wrap items-start justify-end gap-2">
