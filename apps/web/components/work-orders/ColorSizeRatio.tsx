@@ -11,7 +11,9 @@ import { matchKey } from "@/lib/items/match-key";
 import { getFinishedGoodVariantAxes } from "@/app/actions/work-order-variant-stock";
 import {
   evenRatios,
+  formatRatioPercent,
   groupVariantsByColor,
+  roundRatioPercent,
   type RatioRow,
   type VariantAxisRow,
 } from "@/lib/work-orders/color-ratio";
@@ -96,9 +98,18 @@ export function ColorSizeRatio({ finishedGoodId, rows, onRowsChange, stock, stoc
           type="number"
           min={0}
           max={100}
-          step={1}
+          step={0.01}
           value={ratio === 0 ? "" : ratio}
-          onChange={(e) => setRatio(variantSku, Number(e.target.value) || 0)}
+          onChange={(e) => {
+            const raw = e.target.value;
+            if (raw === "" || raw === ".") {
+              setRatio(variantSku, 0);
+              return;
+            }
+            const n = Number(raw);
+            setRatio(variantSku, Number.isFinite(n) ? n : 0);
+          }}
+          onBlur={() => setRatio(variantSku, roundRatioPercent(ratioOf(variantSku)))}
           className="w-20 shrink-0"
           aria-label={`${label} %`}
         />
@@ -159,7 +170,9 @@ export function ColorSizeRatio({ finishedGoodId, rows, onRowsChange, stock, stoc
                 <div key={g.colorKey} className="space-y-2 rounded-md border p-3">
                   <p className="text-sm font-medium">
                     {g.colorName ?? t("ratio.noColor")}
-                    <span className="ml-2 font-normal text-muted-foreground">{t("ratio.subtotal", { percent: subtotal })}</span>
+                    <span className="ml-2 font-normal text-muted-foreground">
+                      {t("ratio.subtotal", { percent: formatRatioPercent(subtotal) })}
+                    </span>
                   </p>
                   {g.variants.map((v) => renderRow(v.variantSku, v.size ?? v.variantSku))}
                 </div>
@@ -172,7 +185,7 @@ export function ColorSizeRatio({ finishedGoodId, rows, onRowsChange, stock, stoc
             </div>
           )}
           <p className={cn("text-xs", Math.abs(sum - 100) < 0.01 ? "text-muted-foreground" : "text-destructive")}>
-            {t("ratio.sum")} {sum}%
+            {t("ratio.sum")} {formatRatioPercent(sum)}%
           </p>
         </div>
       )}

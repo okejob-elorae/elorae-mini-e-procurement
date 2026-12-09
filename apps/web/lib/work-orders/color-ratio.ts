@@ -42,3 +42,18 @@ export function evenRatios(variantSkus: string[]): RatioRow[] {
   const remainder = 100 - each * variantSkus.length;
   return variantSkus.map((variantSku, i) => ({ variantSku, ratioPercent: i === 0 ? each + remainder : each }));
 }
+
+/** Round a WO ratio % to 2dp (storage/entry); clamps IEEE residue from 100/n style math. */
+export function roundRatioPercent(n: number): number {
+  if (!Number.isFinite(n)) return 0;
+  return Math.round(n * 100) / 100;
+}
+
+/**
+ * Display a WO ratio % without float garbage (#578 stopgap).
+ * Up to 2 fraction digits; trailing zeros dropped (`34`, `33.33`).
+ */
+export function formatRatioPercent(n: number): string {
+  const rounded = roundRatioPercent(n);
+  return String(rounded);
+}
