@@ -14,8 +14,15 @@ import type { KonteksKoreksi } from "@/lib/vendor-billing/koreksi-utang-konteks"
 import { VoidBillButton } from "./VoidBillButton";
 import { KoreksiUtangCard } from "./KoreksiUtangCard";
 import { namaLangkahWo } from "@/lib/vendor-billing/label-langkah-wo";
+import type { BasisPpnBaris } from "@/lib/vendor-billing/ppn-baris";
 
 type Bill = NonNullable<Awaited<ReturnType<typeof getVendorBillDetail>>>;
+
+const BASIS_VARIANT: Record<BasisPpnBaris, "secondary" | "outline" | "default"> = {
+  INCLUDE: "secondary",
+  EXCLUDE: "default",
+  TANPA_PPN: "outline",
+};
 
 const day = (d: Date | string) => new Date(d).toLocaleDateString("id-ID");
 
@@ -42,6 +49,7 @@ export function VendorBillDetailClient({
 }) {
   const t = useTranslations("vendorBills");
   const tGrn = useTranslations("vendorBills.grn");
+  const tPpn = useTranslations("vendorBills.ppn");
 
   return (
     <div className="space-y-6">
@@ -135,9 +143,12 @@ export function VendorBillDetailClient({
               <TableRow>
                 <TableHead>{t("colSource")}</TableHead>
                 <TableHead>{t("colItem")}</TableHead>
+                <TableHead>{tPpn("colBasis")}</TableHead>
                 <TableHead className="text-right">{t("colQty")}</TableHead>
                 <TableHead className="text-right">{t("colPrice")}</TableHead>
-                <TableHead className="text-right">{t("colAmount")}</TableHead>
+                <TableHead className="text-right">{tPpn("colDpp")}</TableHead>
+                <TableHead className="text-right">{tPpn("colPpn")}</TableHead>
+                <TableHead className="text-right">{tPpn("colGrandTotal")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -177,8 +188,14 @@ export function VendorBillDetailClient({
                           })}`
                         : "-"}
                   </TableCell>
-                  <TableCell className="text-right">{l.qty.toLocaleString()}</TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="whitespace-nowrap">
+                    <Badge variant={BASIS_VARIANT[l.ppn.basis]}>
+                      {tPpn(`basis.${l.ppn.basis}`)}
+                      {l.ppn.tarifPersen > 0 ? ` ${l.ppn.tarifPersen}%` : ""}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{l.qty.toLocaleString()}</TableCell>
+                  <TableCell className="text-right tabular-nums">
                     {formatIDR(l.price)}
                     {Math.abs(l.price - l.refPrice) > 0.005 && (
                       <Badge variant="secondary" className="ml-2">
@@ -186,11 +203,36 @@ export function VendorBillDetailClient({
                       </Badge>
                     )}
                   </TableCell>
-                  <TableCell className="text-right">{formatIDR(l.amount)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatIDR(l.ppn.dpp)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatIDR(l.ppn.ppn)}</TableCell>
+                  <TableCell className="text-right font-medium tabular-nums">{formatIDR(l.ppn.total)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
+
+          <div className="mt-4 flex justify-end border-t pt-4">
+            <div className="w-full max-w-sm space-y-1.5 text-sm">
+              <div className="flex items-center justify-between gap-6">
+                <span className="text-muted-foreground">{tPpn("subtotalDpp")}</span>
+                <span className="tabular-nums">{formatIDR(bill.ringkasanPpn.dpp)}</span>
+              </div>
+              <div className="flex items-center justify-between gap-6">
+                <span className="text-muted-foreground">{tPpn("totalPpn")}</span>
+                <span className="tabular-nums">{formatIDR(bill.ringkasanPpn.ppn)}</span>
+              </div>
+              <div className="flex items-center justify-between gap-6 border-t pt-2 text-base font-semibold">
+                <span>{tPpn("grandTotal")}</span>
+                <span className="tabular-nums">{formatIDR(bill.ringkasanPpn.grandTotal)}</span>
+              </div>
+              {Math.abs(bill.ringkasanPpn.grandTotal - bill.total) > 0.005 && (
+                <div className="flex items-center justify-between gap-6 text-xs text-muted-foreground">
+                  <span>{tPpn("totalDicatatCatatan")}</span>
+                  <span className="tabular-nums">{formatIDR(bill.total)}</span>
+                </div>
+              )}
+            </div>
+          </div>
         </CardContent>
       </Card>
 
