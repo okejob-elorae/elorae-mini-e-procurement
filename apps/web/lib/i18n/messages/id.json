@@ -4757,7 +4757,13 @@
       "simpanPerubahan": "Simpan perubahan",
       "simpanDiPerangkat": "Simpan di perangkat",
       "menyimpan": "Menyimpan...",
-      "errVarian": "Pilih varian untuk setiap barang yang punya varian."
+      "errVarian": "Pilih varian untuk setiap barang yang punya varian.",
+      "cariBarisPo": "Cari baris PO (SKU, nama barang, varian, catatan)…",
+      "menampilkanBaris": "Menampilkan {shown} dari {total} baris (total PO tetap menghitung semua baris)",
+      "barisTidakDitemukan": "Tidak ada baris PO yang cocok dengan pencarian.",
+      "resetPencarian": "Tampilkan semua baris",
+      "hapusPencarian": "Hapus pencarian",
+      "nomorBaris": "Baris #{n}"
     },
     "tahap": {
       "label": "Tahap produksi",

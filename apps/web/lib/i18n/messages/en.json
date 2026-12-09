@@ -4757,7 +4757,13 @@
       "simpanPerubahan": "Save changes",
       "simpanDiPerangkat": "Save on this device",
       "menyimpan": "Saving...",
-      "errVarian": "Select a variant for every item that has variants."
+      "errVarian": "Select a variant for every item that has variants.",
+      "cariBarisPo": "Search PO lines (SKU, item name, variant, notes)…",
+      "menampilkanBaris": "Showing {shown} of {total} lines (PO total still includes all lines)",
+      "barisTidakDitemukan": "No PO lines match your search.",
+      "resetPencarian": "Show all lines",
+      "hapusPencarian": "Clear search",
+      "nomorBaris": "Line #{n}"
     },
     "tahap": {
       "label": "Production stage",
