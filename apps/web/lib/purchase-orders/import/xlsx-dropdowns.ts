@@ -10,6 +10,28 @@ export type WorksheetListValidation = {
   error?: string;
 };
 
+export type SheetEnhancement = {
+  worksheetPath: string;
+  tabSelected?: boolean;
+  freezeTopRow?: boolean;
+  headerRowHeight?: number;
+  headerStylesByCol?: Record<string, number>;
+  defaultHeaderStyle?: number;
+  dataRowStyleByCol?: Record<string, number>;
+  defaultDataStyle?: number;
+  highlightRows?: number[];
+  highlightRowStyle?: number;
+  autoFilterRef?: string;
+  /** Pre-create styled empty rows (e.g. 2..51) on an input sheet for clean visual grid & dropdown hints. */
+  emptyGrid?: {
+    fromRow: number;
+    toRow: number;
+    rowHeight: number;
+    cols: Array<{ col: string; style: number }>;
+  };
+  validations?: WorksheetListValidation[];
+};
+
 type ZipEntry = {
   name: string;
   compressionMethod: number;
@@ -54,6 +76,79 @@ function escapeXmlText(value: string): string {
     .replaceAll(">", "&gt;");
 }
 
+/**
+ * Style indices matching `TEMPLATE_STYLES_XML`:
+ * - 0: Default
+ * - 1: Required header (navy #1E3A5F, bold white, centered, wrap, bottom border)
+ * - 2: Optional / master header (slate #475569, bold white, centered, wrap, bottom border)
+ * - 3: Guide text cell (wrapped, top-aligned, light border)
+ * - 4: Guide bold label cell (light slate fill #F8FAFC, bold, top-aligned, light border)
+ * - 5: Guide callout row (soft blue fill #EFF6FF, bold, wrapped, light border)
+ * - 6: Master data cell (light border, vertically centered)
+ * - 7: PO input cell (crisp white, light border, vertically centered)
+ * - 8: PO dropdown input cell (soft sky tint #F0F9FF, light border, vertically centered)
+ */
+export const STYLE_INDEX = {
+  DEFAULT: 0,
+  HEADER_REQUIRED: 1,
+  HEADER_OPTIONAL: 2,
+  GUIDE_TEXT: 3,
+  GUIDE_LABEL: 4,
+  GUIDE_CALLOUT: 5,
+  MASTER_CELL: 6,
+  PO_INPUT: 7,
+  PO_DROPDOWN: 8,
+} as const;
+
+const TEMPLATE_STYLES_XML =
+  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+  `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+  `<fonts count="3">` +
+  `<font><sz val="11"/><color rgb="FF0F172A"/><name val="Calibri"/></font>` +
+  `<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>` +
+  `<font><b/><sz val="11"/><color rgb="FF0F172A"/><name val="Calibri"/></font>` +
+  `</fonts>` +
+  `<fills count="7">` +
+  `<fill><patternFill patternType="none"/></fill>` +
+  `<fill><patternFill patternType="gray125"/></fill>` +
+  `<fill><patternFill patternType="solid"><fgColor rgb="FF1E3A5F"/><bgColor indexed="64"/></patternFill></fill>` +
+  `<fill><patternFill patternType="solid"><fgColor rgb="FF475569"/><bgColor indexed="64"/></patternFill></fill>` +
+  `<fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/><bgColor indexed="64"/></patternFill></fill>` +
+  `<fill><patternFill patternType="solid"><fgColor rgb="FFEFF6FF"/><bgColor indexed="64"/></patternFill></fill>` +
+  `<fill><patternFill patternType="solid"><fgColor rgb="FFF0F9FF"/><bgColor indexed="64"/></patternFill></fill>` +
+  `</fills>` +
+  `<borders count="3">` +
+  `<border><left/><right/><top/><bottom/><diagonal/></border>` +
+  `<border>` +
+  `<left style="thin"><color rgb="FFCBD5E1"/></left>` +
+  `<right style="thin"><color rgb="FFCBD5E1"/></right>` +
+  `<top style="thin"><color rgb="FFCBD5E1"/></top>` +
+  `<bottom style="thin"><color rgb="FFCBD5E1"/></bottom>` +
+  `<diagonal/>` +
+  `</border>` +
+  `<border>` +
+  `<left style="thin"><color rgb="FF334155"/></left>` +
+  `<right style="thin"><color rgb="FF334155"/></right>` +
+  `<top style="thin"><color rgb="FF334155"/></top>` +
+  `<bottom style="medium"><color rgb="FF0F172A"/></bottom>` +
+  `<diagonal/>` +
+  `</border>` +
+  `</borders>` +
+  `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
+  `<cellXfs count="9">` +
+  `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>` +
+  `<xf numFmtId="0" fontId="1" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` +
+  `<xf numFmtId="0" fontId="1" fillId="3" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` +
+  `<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>` +
+  `<xf numFmtId="0" fontId="2" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>` +
+  `<xf numFmtId="0" fontId="2" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>` +
+  `<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>` +
+  `<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>` +
+  `<xf numFmtId="0" fontId="0" fillId="6" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>` +
+  `</cellXfs>` +
+  `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
+  `</styleSheet>`;
+
 export function buildDataValidationsXml(validations: WorksheetListValidation[]): string {
   if (validations.length === 0) return "";
   const items = validations.map((v) => {
@@ -75,7 +170,6 @@ export function buildDataValidationsXml(validations: WorksheetListValidation[]):
 }
 
 export function readZipEntries(zip: Buffer): ZipEntry[] {
-  // Locate End of Central Directory record (signature 0x06054b50)
   let eocdOffset = -1;
   const minOffset = Math.max(0, zip.length - 65557);
   for (let i = zip.length - 22; i >= minOffset; i--) {
@@ -196,34 +290,116 @@ function writeZipEntries(entries: ZipEntry[]): Buffer {
   return Buffer.concat([...localParts, centralDir, eocd]);
 }
 
-/**
- * Injects standard OOXML `<dataValidations>` into a SheetJS-generated `.xlsx` worksheet
- * (ECMA-376 §18.3.1.33) so Excel, Google Sheets, and LibreOffice show native dropdown lists
- * sourced from the workbook's master data sheets.
- */
-export function injectWorksheetDataValidations(
-  xlsxBuffer: Buffer,
-  worksheetPath: string,
-  validations: WorksheetListValidation[],
-): Buffer {
-  if (validations.length === 0) return xlsxBuffer;
-  const entries = readZipEntries(xlsxBuffer);
-  const target = entries.find((e) => e.name === worksheetPath);
-  if (!target) {
-    throw new Error(`Worksheet ${worksheetPath} not found in XLSX archive`);
+function setCellStyleAttr(cellTag: string, styleIndex: number): string {
+  if (/\bs="\d+"/.test(cellTag)) {
+    return cellTag.replace(/\bs="\d+"/, `s="${styleIndex}"`);
+  }
+  return cellTag.replace(/^<c\b/, `<c s="${styleIndex}"`);
+}
+
+function patchWorksheetXml(xml: string, config: SheetEnhancement): string {
+  let out = xml;
+
+  // 1. Sheet view (tabSelected + frozen top row)
+  if (config.freezeTopRow || config.tabSelected !== undefined) {
+    const tabAttr = config.tabSelected ? ` tabSelected="1"` : "";
+    const paneXml = config.freezeTopRow
+      ? `<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>`
+      : "";
+    const sheetViewsXml = `<sheetViews><sheetView${tabAttr} workbookViewId="0">${paneXml}</sheetView></sheetViews>`;
+    if (/<sheetViews>[\s\S]*?<\/sheetViews>/.test(out)) {
+      out = out.replace(/<sheetViews>[\s\S]*?<\/sheetViews>/, sheetViewsXml);
+    } else if (/<dimension\b[^>]*\/>/.test(out)) {
+      out = out.replace(/(<dimension\b[^>]*\/>)/, `$1${sheetViewsXml}`);
+    }
   }
 
-  const xml = target.data.toString("utf8");
-  const dvXml = buildDataValidationsXml(validations);
-  const cleaned = xml.replace(/<dataValidations\b[^>]*>[\s\S]*?<\/dataValidations>/, "");
-  const anchor = "</sheetData>";
-  const idx = cleaned.indexOf(anchor);
-  if (idx < 0) {
-    throw new Error(`Worksheet ${worksheetPath} missing ${anchor}`);
+  // 2. Style header row (row 1) and existing data rows
+  const highlightSet = new Set(config.highlightRows ?? []);
+  out = out.replace(/<row\b([^>]*)>([\s\S]*?)<\/row>/g, (_full, attrs: string, inner: string) => {
+    const rMatch = /\br="(\d+)"/.exec(attrs);
+    if (!rMatch) return _full;
+    const rowNum = Number(rMatch[1]);
+    let nextAttrs = attrs;
+
+    if (rowNum === 1 && config.headerRowHeight) {
+      if (!/\bht="/.test(nextAttrs)) {
+        nextAttrs = `${nextAttrs} ht="${config.headerRowHeight}" customHeight="1"`;
+      }
+    }
+
+    const styledInner = inner.replace(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g, (cellXml: string) => {
+      const refMatch = /\br="([A-Z]+)\d+"/.exec(cellXml);
+      if (!refMatch) return cellXml;
+      const col = refMatch[1];
+
+      let styleIdx: number | undefined;
+      if (rowNum === 1) {
+        styleIdx = config.headerStylesByCol?.[col] ?? config.defaultHeaderStyle;
+      } else if (highlightSet.has(rowNum) && config.highlightRowStyle !== undefined) {
+        styleIdx = config.highlightRowStyle;
+      } else {
+        styleIdx = config.dataRowStyleByCol?.[col] ?? config.defaultDataStyle;
+      }
+      if (styleIdx === undefined) return cellXml;
+      return setCellStyleAttr(cellXml, styleIdx);
+    });
+
+    return `<row${nextAttrs}>${styledInner}</row>`;
+  });
+
+  // 3. Append pre-styled empty input rows (e.g. PO sheet rows 2..51)
+  if (config.emptyGrid) {
+    const { fromRow, toRow, rowHeight, cols } = config.emptyGrid;
+    const rowsXml: string[] = [];
+    for (let r = fromRow; r <= toRow; r++) {
+      const cells = cols.map((c) => `<c r="${c.col}${r}" s="${c.style}"/>`).join("");
+      rowsXml.push(`<row r="${r}" ht="${rowHeight}" customHeight="1">${cells}</row>`);
+    }
+    out = out.replace("</sheetData>", `${rowsXml.join("")}</sheetData>`);
   }
-  const insertAt = idx + anchor.length;
-  const patched = `${cleaned.slice(0, insertAt)}${dvXml}${cleaned.slice(insertAt)}`;
-  target.data = Buffer.from(patched, "utf8");
+
+  // 4. Insert optional <autoFilter> and <dataValidations> right after </sheetData>
+  const afterSheetData: string[] = [];
+  if (config.autoFilterRef) {
+    out = out.replace(/<autoFilter\b[^>]*\/>/, "");
+    afterSheetData.push(`<autoFilter ref="${escapeXmlAttr(config.autoFilterRef)}"/>`);
+  }
+  if (config.validations && config.validations.length > 0) {
+    out = out.replace(/<dataValidations\b[^>]*>[\s\S]*?<\/dataValidations>/, "");
+    afterSheetData.push(buildDataValidationsXml(config.validations));
+  }
+  if (afterSheetData.length > 0) {
+    const anchor = "</sheetData>";
+    const idx = out.indexOf(anchor);
+    if (idx < 0) throw new Error(`Worksheet ${config.worksheetPath} missing ${anchor}`);
+    const insertAt = idx + anchor.length;
+    out = `${out.slice(0, insertAt)}${afterSheetData.join("")}${out.slice(insertAt)}`;
+  }
+
+  return out;
+}
+
+/**
+ * Enhances a SheetJS-generated `.xlsx` buffer with clean OOXML styles, frozen header rows,
+ * auto-filters, styled input grids, and native `<dataValidations>` dropdown lists.
+ */
+export function enhanceTemplateWorkbook(xlsxBuffer: Buffer, sheets: SheetEnhancement[]): Buffer {
+  const entries = readZipEntries(xlsxBuffer);
+
+  const stylesEntry = entries.find((e) => e.name === "xl/styles.xml");
+  if (stylesEntry) {
+    stylesEntry.data = Buffer.from(TEMPLATE_STYLES_XML, "utf8");
+  }
+
+  for (const sheet of sheets) {
+    const target = entries.find((e) => e.name === sheet.worksheetPath);
+    if (!target) {
+      throw new Error(`Worksheet ${sheet.worksheetPath} not found in XLSX archive`);
+    }
+    const patched = patchWorksheetXml(target.data.toString("utf8"), sheet);
+    target.data = Buffer.from(patched, "utf8");
+  }
 
   return writeZipEntries(entries);
 }

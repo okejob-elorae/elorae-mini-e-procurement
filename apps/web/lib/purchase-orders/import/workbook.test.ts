@@ -45,6 +45,23 @@ describe("parsePoImportWorkbook", () => {
     expect(rows[1].ppnIncluded).toBe("Tidak");
   });
 
+  it("accepts required headers with trailing asterisks from the downloaded template", () => {
+    const headersWithAsterisk = PO_IMPORT_COLUMNS.map((c) => (c.required ? `${c.header} *` : c.header));
+    const buf = makeXlsx([
+      headersWithAsterisk,
+      ["PO-1", "SUP-001", "ACC-001", "", 5, 1000, "PCS", "Ya", "", "", "", "", "", ""],
+    ]);
+
+    const { rows, errors } = parsePoImportWorkbook(buf);
+    expect(errors).toEqual([]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].poGroup).toBe("PO-1");
+    expect(rows[0].supplierCode).toBe("SUP-001");
+    expect(rows[0].itemSku).toBe("ACC-001");
+    expect(rows[0].qty).toBe(5);
+    expect(rows[0].price).toBe(1000);
+  });
+
   it("converts Excel serial date cells in Tanggal ETA and Jatuh Tempo into YYYY-MM-DD", () => {
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.aoa_to_sheet([

@@ -10,22 +10,27 @@ import {
   PO_IMPORT_VARIANTS_SHEET,
   type PoTemplateMasterData,
 } from "./types";
-import { injectWorksheetDataValidations, type WorksheetListValidation } from "./xlsx-dropdowns";
+import {
+  enhanceTemplateWorkbook,
+  STYLE_INDEX,
+  type SheetEnhancement,
+  type WorksheetListValidation,
+} from "./xlsx-dropdowns";
 
 const TEMPLATE_GUIDE: string[][] = [
   ["Kolom", "Wajib", "Keterangan"],
   [
-    "Grup PO",
+    "Grup PO *",
     "Ya",
     "Penanda pengelompokan baris, misalnya PO-1, PO-2. Baris dengan Grup PO yang sama akan dibuat menjadi SATU Purchase Order dengan beberapa baris barang.",
   ],
   [
-    "Kode Pemasok",
+    "Kode Pemasok *",
     "Ya",
     "Pilih dari dropdown (berasal dari sheet Master Pemasok). Pemasok harus sudah aktif & disetujui di sistem dan tidak dibuat otomatis lewat Excel.",
   ],
   [
-    "SKU Barang",
+    "SKU Barang *",
     "Ya",
     "Pilih dari dropdown (berasal dari sheet Master Barang). Barang harus sudah ada dan aktif di Master Produk.",
   ],
@@ -34,8 +39,8 @@ const TEMPLATE_GUIDE: string[][] = [
     "Kondisional",
     "Wajib dipilih dari dropdown (sheet Master Varian) jika barang memiliki varian. Harus dikosongkan jika barang tidak memiliki varian.",
   ],
-  ["Qty", "Ya", "Jumlah pesanan, angka positif lebih dari 0 (maksimal 2 angka di belakang koma)."],
-  ["Harga Satuan", "Ya", "Harga satuan dalam Rupiah, angka 0 atau lebih (tanpa simbol Rp)."],
+  ["Qty *", "Ya", "Jumlah pesanan, angka positif lebih dari 0 (maksimal 2 angka di belakang koma)."],
+  ["Harga Satuan *", "Ya", "Harga satuan dalam Rupiah, angka 0 atau lebih (tanpa simbol Rp)."],
   [
     "Satuan",
     "Tidak",
@@ -66,6 +71,11 @@ const TEMPLATE_GUIDE: string[][] = [
   ["Catatan Baris", "Tidak", "Catatan khusus untuk baris barang ini (maksimal 191 karakter)."],
   ["", "", ""],
   [
+    "Tanda bintang (*)",
+    "",
+    "Kolom bertanda bintang (*) dengan header biru tua di sheet PO wajib diisi. Sel berwarna biru muda memiliki dropdown langsung dari data master.",
+  ],
+  [
     "Data referensi ketat",
     "",
     "Pemasok, Barang, Varian, dan Satuan wajib berasal dari data master yang sudah ada di sistem. Import Excel tidak pernah membuat data master baru.",
@@ -77,6 +87,11 @@ const TEMPLATE_GUIDE: string[][] = [
   ],
 ];
 
+const PO_TEMPLATE_HEADERS = PO_IMPORT_COLUMNS.map((c) => (c.required ? `${c.header} *` : c.header));
+const PO_COL_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"] as const;
+const PO_DROPDOWN_COLS = new Set<string>(["B", "C", "D", "G", "H"]);
+const PO_PREFORMATTED_LAST_ROW = 51;
+
 function sheetFormulaRange(sheetName: string, lastRow: number): string {
   const escaped = sheetName.replaceAll("'", "''");
   return `'${escaped}'!$A$2:$A$${lastRow}`;
@@ -85,66 +100,66 @@ function sheetFormulaRange(sheetName: string, lastRow: number): string {
 export function buildPoImportTemplate(master: PoTemplateMasterData): Buffer {
   const workbook = XLSX.utils.book_new();
 
-  // 1. Main PO entry sheet (header only — clean for users to pick from dropdowns)
-  const poSheet = XLSX.utils.aoa_to_sheet([PO_IMPORT_COLUMNS.map((c) => c.header)]);
+  // 1. Petunjuk (FIRST sheet so operators see instructions immediately upon opening)
+  const guideSheet = XLSX.utils.aoa_to_sheet(TEMPLATE_GUIDE);
+  guideSheet["!cols"] = [{ wch: 24 }, { wch: 14 }, { wch: 96 }];
+  XLSX.utils.book_append_sheet(workbook, guideSheet, PO_IMPORT_GUIDE_SHEET);
+
+  // 2. Main PO entry sheet (required columns marked with *)
+  const poSheet = XLSX.utils.aoa_to_sheet([PO_TEMPLATE_HEADERS]);
   poSheet["!cols"] = [
-    { wch: 14 }, // Grup PO
-    { wch: 20 }, // Kode Pemasok
-    { wch: 22 }, // SKU Barang
+    { wch: 16 }, // Grup PO *
+    { wch: 22 }, // Kode Pemasok *
+    { wch: 24 }, // SKU Barang *
     { wch: 26 }, // SKU Varian
-    { wch: 10 }, // Qty
-    { wch: 16 }, // Harga Satuan
-    { wch: 12 }, // Satuan
-    { wch: 15 }, // Termasuk PPN
-    { wch: 15 }, // Tanggal ETA
-    { wch: 15 }, // Termin (Hari)
-    { wch: 15 }, // Jatuh Tempo
+    { wch: 12 }, // Qty *
+    { wch: 18 }, // Harga Satuan *
+    { wch: 14 }, // Satuan
+    { wch: 16 }, // Termasuk PPN
+    { wch: 16 }, // Tanggal ETA
+    { wch: 16 }, // Termin (Hari)
+    { wch: 16 }, // Jatuh Tempo
     { wch: 28 }, // Catatan PO
     { wch: 28 }, // Syarat & Ketentuan
     { wch: 28 }, // Catatan Baris
   ];
   XLSX.utils.book_append_sheet(workbook, poSheet, PO_IMPORT_SHEET);
 
-  // 2. Master Pemasok
+  // 3. Master Pemasok
   const suppliersRows: unknown[][] = [
     ["Kode Pemasok", "Nama Pemasok", "Termin Default (Hari)"],
     ...master.suppliers.map((s) => [s.code, s.name, s.paymentTermsDays ?? ""]),
   ];
   const suppliersSheet = XLSX.utils.aoa_to_sheet(suppliersRows);
-  suppliersSheet["!cols"] = [{ wch: 20 }, { wch: 36 }, { wch: 22 }];
+  suppliersSheet["!cols"] = [{ wch: 20 }, { wch: 38 }, { wch: 22 }];
   XLSX.utils.book_append_sheet(workbook, suppliersSheet, PO_IMPORT_SUPPLIERS_SHEET);
 
-  // 3. Master Barang
+  // 4. Master Barang
   const itemsRows: unknown[][] = [
     ["SKU Barang", "Nama Barang", "Satuan Default", "Punya Varian"],
     ...master.items.map((item) => [item.sku, item.nameId, item.uomCode, item.hasVariants ? "Ya" : "Tidak"]),
   ];
   const itemsSheet = XLSX.utils.aoa_to_sheet(itemsRows);
-  itemsSheet["!cols"] = [{ wch: 22 }, { wch: 40 }, { wch: 16 }, { wch: 14 }];
+  itemsSheet["!cols"] = [{ wch: 24 }, { wch: 42 }, { wch: 16 }, { wch: 14 }];
   XLSX.utils.book_append_sheet(workbook, itemsSheet, PO_IMPORT_ITEMS_SHEET);
 
-  // 4. Master Varian
+  // 5. Master Varian
   const variantsRows: unknown[][] = [
     ["SKU Varian", "SKU Barang", "Nama Barang", "Atribut"],
     ...master.variants.map((v) => [v.variantSku, v.itemSku, v.itemName, v.attributes]),
   ];
   const variantsSheet = XLSX.utils.aoa_to_sheet(variantsRows);
-  variantsSheet["!cols"] = [{ wch: 26 }, { wch: 22 }, { wch: 36 }, { wch: 28 }];
+  variantsSheet["!cols"] = [{ wch: 26 }, { wch: 22 }, { wch: 38 }, { wch: 28 }];
   XLSX.utils.book_append_sheet(workbook, variantsSheet, PO_IMPORT_VARIANTS_SHEET);
 
-  // 5. Master Satuan
+  // 6. Master Satuan
   const uomsRows: unknown[][] = [
     ["Kode Satuan", "Nama Satuan"],
     ...master.uoms.map((u) => [u.code, u.nameId]),
   ];
   const uomsSheet = XLSX.utils.aoa_to_sheet(uomsRows);
-  uomsSheet["!cols"] = [{ wch: 16 }, { wch: 28 }];
+  uomsSheet["!cols"] = [{ wch: 16 }, { wch: 30 }];
   XLSX.utils.book_append_sheet(workbook, uomsSheet, PO_IMPORT_UOMS_SHEET);
-
-  // 6. Petunjuk
-  const guideSheet = XLSX.utils.aoa_to_sheet(TEMPLATE_GUIDE);
-  guideSheet["!cols"] = [{ wch: 24 }, { wch: 14 }, { wch: 92 }];
-  XLSX.utils.book_append_sheet(workbook, guideSheet, PO_IMPORT_GUIDE_SHEET);
 
   const rawBuffer = XLSX.write(workbook, { bookType: "xlsx", type: "buffer" }) as Buffer;
 
@@ -156,7 +171,7 @@ export function buildPoImportTemplate(master: PoTemplateMasterData): Buffer {
       sqref: `B2:B${lastRow}`,
       formula1: sheetFormulaRange(PO_IMPORT_SUPPLIERS_SHEET, master.suppliers.length + 1),
       allowBlank: false,
-      promptTitle: "Kode Pemasok",
+      promptTitle: "Kode Pemasok *",
       prompt: "Pilih Kode Pemasok dari sheet Master Pemasok.",
       errorTitle: "Pemasok tidak valid",
       error: "Pilih Kode Pemasok yang tersedia di sheet Master Pemasok.",
@@ -168,7 +183,7 @@ export function buildPoImportTemplate(master: PoTemplateMasterData): Buffer {
       sqref: `C2:C${lastRow}`,
       formula1: sheetFormulaRange(PO_IMPORT_ITEMS_SHEET, master.items.length + 1),
       allowBlank: false,
-      promptTitle: "SKU Barang",
+      promptTitle: "SKU Barang *",
       prompt: "Pilih SKU Barang dari sheet Master Barang.",
       errorTitle: "Barang tidak valid",
       error: "Pilih SKU Barang yang tersedia di sheet Master Barang.",
@@ -209,5 +224,86 @@ export function buildPoImportTemplate(master: PoTemplateMasterData): Buffer {
     error: "Pilih Ya atau Tidak.",
   });
 
-  return injectWorksheetDataValidations(rawBuffer, "xl/worksheets/sheet1.xml", validations);
+  const poHeaderStylesByCol: Record<string, number> = {};
+  PO_IMPORT_COLUMNS.forEach((col, i) => {
+    poHeaderStylesByCol[PO_COL_LETTERS[i]] = col.required
+      ? STYLE_INDEX.HEADER_REQUIRED
+      : STYLE_INDEX.HEADER_OPTIONAL;
+  });
+
+  const enhancements: SheetEnhancement[] = [
+    // sheet1.xml = Petunjuk
+    {
+      worksheetPath: "xl/worksheets/sheet1.xml",
+      tabSelected: true,
+      freezeTopRow: true,
+      headerRowHeight: 28,
+      defaultHeaderStyle: STYLE_INDEX.HEADER_REQUIRED,
+      dataRowStyleByCol: { A: STYLE_INDEX.GUIDE_LABEL },
+      defaultDataStyle: STYLE_INDEX.GUIDE_TEXT,
+      highlightRows: [17, 18, 19],
+      highlightRowStyle: STYLE_INDEX.GUIDE_CALLOUT,
+    },
+    // sheet2.xml = PO
+    {
+      worksheetPath: "xl/worksheets/sheet2.xml",
+      tabSelected: false,
+      freezeTopRow: true,
+      headerRowHeight: 30,
+      headerStylesByCol: poHeaderStylesByCol,
+      defaultHeaderStyle: STYLE_INDEX.HEADER_OPTIONAL,
+      emptyGrid: {
+        fromRow: 2,
+        toRow: PO_PREFORMATTED_LAST_ROW,
+        rowHeight: 22,
+        cols: PO_COL_LETTERS.map((col) => ({
+          col,
+          style: PO_DROPDOWN_COLS.has(col) ? STYLE_INDEX.PO_DROPDOWN : STYLE_INDEX.PO_INPUT,
+        })),
+      },
+      validations,
+    },
+    // sheet3.xml = Master Pemasok
+    {
+      worksheetPath: "xl/worksheets/sheet3.xml",
+      tabSelected: false,
+      freezeTopRow: true,
+      headerRowHeight: 26,
+      defaultHeaderStyle: STYLE_INDEX.HEADER_OPTIONAL,
+      defaultDataStyle: STYLE_INDEX.MASTER_CELL,
+      autoFilterRef: `A1:C${Math.max(1, suppliersRows.length)}`,
+    },
+    // sheet4.xml = Master Barang
+    {
+      worksheetPath: "xl/worksheets/sheet4.xml",
+      tabSelected: false,
+      freezeTopRow: true,
+      headerRowHeight: 26,
+      defaultHeaderStyle: STYLE_INDEX.HEADER_OPTIONAL,
+      defaultDataStyle: STYLE_INDEX.MASTER_CELL,
+      autoFilterRef: `A1:D${Math.max(1, itemsRows.length)}`,
+    },
+    // sheet5.xml = Master Varian
+    {
+      worksheetPath: "xl/worksheets/sheet5.xml",
+      tabSelected: false,
+      freezeTopRow: true,
+      headerRowHeight: 26,
+      defaultHeaderStyle: STYLE_INDEX.HEADER_OPTIONAL,
+      defaultDataStyle: STYLE_INDEX.MASTER_CELL,
+      autoFilterRef: `A1:D${Math.max(1, variantsRows.length)}`,
+    },
+    // sheet6.xml = Master Satuan
+    {
+      worksheetPath: "xl/worksheets/sheet6.xml",
+      tabSelected: false,
+      freezeTopRow: true,
+      headerRowHeight: 26,
+      defaultHeaderStyle: STYLE_INDEX.HEADER_OPTIONAL,
+      defaultDataStyle: STYLE_INDEX.MASTER_CELL,
+      autoFilterRef: `A1:B${Math.max(1, uomsRows.length)}`,
+    },
+  ];
+
+  return enhanceTemplateWorkbook(rawBuffer, enhancements);
 }

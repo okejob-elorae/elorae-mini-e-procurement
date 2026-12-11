@@ -93,7 +93,7 @@ export function parsePoImportWorkbook(data: ArrayBuffer): { rows: PoImportRow[];
   const grid = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: true, defval: "", blankrows: true });
   if (grid.length === 0) return { rows: [], errors: [poImportError("EMPTY_FILE")] };
 
-  const headerCells = grid[0].map((h) => cellText(h).toLowerCase());
+  const headerCells = grid[0].map((h) => cellText(h).replace(/\*+$/, "").trim().toLowerCase());
   const indexByKey = new Map<PoImportColumnKey, number>();
   headerCells.forEach((h, i) => {
     const key = HEADER_TO_KEY.get(h);
