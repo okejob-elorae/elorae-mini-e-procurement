@@ -12,7 +12,8 @@ import {
   Eye,
   Calendar,
   Send,
-  XCircle
+  XCircle,
+  FileSpreadsheet
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -56,6 +57,7 @@ import { Pagination } from '@/components/ui/pagination';
 import { DEFAULT_PAGE_SIZE } from '@/lib/constants/pagination';
 import { cn } from '@/lib/utils';
 import { formatDisplayDate } from '@/lib/date-only';
+import { hasPermission, PERMISSIONS } from '@/lib/rbac';
 import { parsePOStatusFilter, type POStatusFilter } from '@/lib/purchase-orders/overdue';
 import { alamatDaftarPo } from '@/lib/purchase-orders/cari-po';
 
@@ -113,6 +115,7 @@ export function PurchaseOrdersPageClient({
   const tToasts = useTranslations('toasts');
   const tSecurity = useTranslations('security');
   const tPO = useTranslations('purchaseOrders');
+  const tPoImport = useTranslations('poImport');
   const tStatus = useTranslations('statuses');
   const tTable = useTranslations('tableHeaders');
   const locale = useLocale();
@@ -290,6 +293,7 @@ export function PurchaseOrdersPageClient({
 
   // Sudah disaring (cari + status) dan dipotong per halaman di server.
   const filteredPOs = pos;
+  const canCreatePo = hasPermission(session?.user?.permissions ?? [], PERMISSIONS.PURCHASE_ORDERS_CREATE);
 
   return (
     <div className="space-y-6">
@@ -297,12 +301,22 @@ export function PurchaseOrdersPageClient({
       <PageHeader
         title={tPO('judulHalaman')}
         actions={
-          <Link href="/backoffice/purchase-orders/new">
-            <Button>
-              <Plus className="mr-2 h-4 w-4" />
-              {tPO('newPO')}
-            </Button>
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            {canCreatePo && (
+              <Link href="/backoffice/purchase-orders/import">
+                <Button variant="outline">
+                  <FileSpreadsheet className="mr-2 h-4 w-4" />
+                  {tPoImport('openImport')}
+                </Button>
+              </Link>
+            )}
+            <Link href="/backoffice/purchase-orders/new">
+              <Button>
+                <Plus className="mr-2 h-4 w-4" />
+                {tPO('newPO')}
+              </Button>
+            </Link>
+          </div>
         }
       />
 
