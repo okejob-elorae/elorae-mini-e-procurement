@@ -1,0 +1,206 @@
+import { describe, expect, it } from "vitest";
+import { parsePoImportPayload, validatePoImport, type PoImportLookups } from "./validate";
+import type { PoImportRow } from "./types";
+
+function makeLookups(): PoImportLookups {
+  return {
+    activeSuppliersByCode: new Map([
+      ["sup-001", { id: "sup_1", code: "SUP-001", name: "PT Tekstil Jaya", paymentTermsDays: 30 }],
+      ["sup-002", { id: "sup_2", code: "SUP-002", name: "CV Benang Makmur", paymentTermsDays: null }],
+    ]),
+    inactiveSupplierCodes: new Set(["sup-old"]),
+    activeItemsBySku: new Map([
+      [
+        "fab-001",
+        {
+          id: "item_fab",
+          sku: "FAB-001",
+          nameId: "Kain Katun",
+          uomId: "uom_mtr",
+          uomCode: "MTR",
+          uomActive: true,
+          variantSkuByKey: new Map([
+            ["fab-001-mrh", "FAB-001-MRH"],
+            ["fab-001-bru", "FAB-001-BRU"],
+          ]),
+        },
+      ],
+      [
+        "acc-001",
+        {
+          id: "item_acc",
+          sku: "ACC-001",
+          nameId: "Kancing Mutiara",
+          uomId: "uom_pcs",
+          uomCode: "PCS",
+          uomActive: true,
+          variantSkuByKey: new Map(),
+        },
+      ],
+    ]),
+    inactiveItemSkus: new Set(["item-off"]),
+    activeUomsByCode: new Map([
+      ["mtr", { id: "uom_mtr", code: "MTR" }],
+      ["pcs", { id: "uom_pcs", code: "PCS" }],
+      ["roll", { id: "uom_roll", code: "ROLL" }],
+    ]),
+  };
+}
+
+function makeRow(overrides: Partial<PoImportRow> = {}): PoImportRow {
+  return {
+    row: 2,
+    poGroup: "PO-1",
+    supplierCode: "SUP-001",
+    itemSku: "ACC-001",
+    variantSku: "",
+    qty: 10,
+    price: 5000,
+    uomCode: "",
+    ppnIncluded: "Ya",
+    etaDate: "",
+    paymentTermsDays: null,
+    paymentDueDate: "",
+    notes: "",
+    terms: "",
+    lineNotes: "",
+    ...overrides,
+  };
+}
+
+describe("validatePoImport", () => {
+  it("groups rows by poGroup, resolves master references case-insensitively, defaults UOM & PPN, and calculates totals", () => {
+    const rows = [
+      makeRow({
+        row: 2,
+        poGroup: "PO-1",
+        supplierCode: "sup-001",
+        itemSku: "fab-001",
+        variantSku: "fab-001-mrh",
+        qty: 12,
+        price: 85_000,
+        uomCode: "",
+        ppnIncluded: "Tidak",
+        etaDate: "2026-12-20",
+        notes: "Kain batch A",
+      }),
+      makeRow({
+        row: 3,
+        poGroup: "po-1",
+        supplierCode: "SUP-001",
+        itemSku: "ACC-001",
+        variantSku: "",
+        qty: 10,
+        price: 50_000,
+        uomCode: "PCS",
+        ppnIncluded: "",
+        etaDate: "2026-12-20",
+        notes: "Kain batch A",
+      }),
+    ];
+
+    const res = validatePoImport(rows, makeLookups(), 11);
+    expect(res.errors).toEqual([]);
+    expect(res.poCount).toBe(1);
+    expect(res.lineCount).toBe(2);
+    expect(res.plan?.orders).toHaveLength(1);
+
+    const order = res.plan!.orders[0];
+    expect(order.supplierId).toBe("sup_1");
+    expect(order.paymentTermsDays).toBeUndefined(); // inherits supplier default in createPurchaseOrder
+    expect(order.items[0]).toEqual({
+      itemId: "item_fab",
+      variantSku: "FAB-001-MRH",
+      qty: 12,
+      price: 85_000,
+      ppnIncluded: false,
+      uomId: "uom_mtr",
+      notes: undefined,
+    });
+    expect(order.items[1]).toEqual({
+      itemId: "item_acc",
+      variantSku: undefined,
+      qty: 10,
+      price: 50_000,
+      ppnIncluded: true,
+      uomId: "uom_pcs",
+      notes: undefined,
+    });
+
+    // 12 * 85,000 (excl. 11% PPN = 112,200) + 10 * 50,000 (incl. PPN) = subtotal 1,520,000, tax 112,200, grand 1,632,200
+    expect(res.preview[0].subtotal).toBe(1_520_000);
+    expect(res.preview[0].taxAmount).toBe(112_200);
+    expect(res.preview[0].grandTotal).toBe(1_632_200);
+    expect(res.preview[0].paymentTermsDays).toBe(30);
+  });
+
+  it("strictly rejects unknown or inactive suppliers, items, variants, and UOMs (never creates on-the-fly)", () => {
+    const rows = [
+      makeRow({ row: 2, poGroup: "PO-A", supplierCode: "SUP-NEW", itemSku: "ITEM-NEW", uomCode: "BOX" }),
+      makeRow({ row: 3, poGroup: "PO-B", supplierCode: "SUP-OLD", itemSku: "ITEM-OFF" }),
+      makeRow({ row: 4, poGroup: "PO-C", supplierCode: "SUP-001", itemSku: "FAB-001", variantSku: "" }),
+      makeRow({ row: 5, poGroup: "PO-D", supplierCode: "SUP-001", itemSku: "FAB-001", variantSku: "FAB-001-UNK" }),
+      makeRow({ row: 6, poGroup: "PO-E", supplierCode: "SUP-001", itemSku: "ACC-001", variantSku: "EXTRA-VAR" }),
+    ];
+
+    const res = validatePoImport(rows, makeLookups(), 11);
+    expect(res.plan).toBeNull();
+    const codes = res.errors.map((e) => `${e.row}:${e.code}`);
+    expect(codes).toContain("2:UNKNOWN_SUPPLIER");
+    expect(codes).toContain("2:UNKNOWN_ITEM");
+    expect(codes).toContain("2:UNKNOWN_UOM");
+    expect(codes).toContain("3:SUPPLIER_NOT_ACTIVE");
+    expect(codes).toContain("3:ITEM_INACTIVE");
+    expect(codes).toContain("4:VARIANT_REQUIRED");
+    expect(codes).toContain("5:UNKNOWN_VARIANT");
+    expect(codes).toContain("6:VARIANT_NOT_ALLOWED");
+  });
+
+  it("rejects inconsistent PO-level header fields within the same Grup PO", () => {
+    const rows = [
+      makeRow({ row: 2, poGroup: "PO-1", supplierCode: "SUP-001", etaDate: "2026-12-20", paymentTermsDays: 14 }),
+      makeRow({ row: 3, poGroup: "PO-1", supplierCode: "SUP-002", etaDate: "2026-12-25", paymentTermsDays: 30 }),
+    ];
+
+    const res = validatePoImport(rows, makeLookups(), 11);
+    expect(res.plan).toBeNull();
+    expect(res.errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ row: 3, column: "supplierCode", code: "INCONSISTENT_PO_HEADER", detail: "2" }),
+        expect.objectContaining({ row: 3, column: "etaDate", code: "INCONSISTENT_PO_HEADER", detail: "2" }),
+        expect.objectContaining({ row: 3, column: "paymentTermsDays", code: "INCONSISTENT_PO_HEADER", detail: "2" }),
+      ]),
+    );
+  });
+
+  it("validates numeric bounds, dates, booleans, and VARCHAR(191) lineNotes cap", () => {
+    const rows = [
+      makeRow({
+        row: 2,
+        qty: 0,
+        price: -100,
+        ppnIncluded: "maybe",
+        etaDate: "2026-02-30",
+        paymentTermsDays: 400,
+        paymentDueDate: "20/12/2026",
+        lineNotes: "x".repeat(192),
+      }),
+    ];
+
+    const res = validatePoImport(rows, makeLookups(), 11);
+    expect(res.plan).toBeNull();
+    const codes = res.errors.map((e) => e.code);
+    expect(codes).toContain("NON_POSITIVE_NUMBER");
+    expect(codes).toContain("NEGATIVE_NUMBER");
+    expect(codes).toContain("INVALID_BOOLEAN");
+    expect(codes).toContain("INVALID_DATE");
+    expect(codes).toContain("INVALID_PAYMENT_TERMS");
+    expect(codes).toContain("TOO_LONG");
+  });
+
+  it("parsePoImportPayload rejects malformed payloads", () => {
+    expect(parsePoImportPayload("not-an-array")).toBeNull();
+    expect(parsePoImportPayload([{ row: 1 }])).toBeNull();
+    expect(parsePoImportPayload([makeRow()])).toHaveLength(1);
+  });
+});

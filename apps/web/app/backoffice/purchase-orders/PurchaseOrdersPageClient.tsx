@@ -12,7 +12,8 @@ import {
   Eye,
   Calendar,
   Send,
-  XCircle
+  XCircle,
+  FileSpreadsheet
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -113,6 +114,7 @@ export function PurchaseOrdersPageClient({
   const tToasts = useTranslations('toasts');
   const tSecurity = useTranslations('security');
   const tPO = useTranslations('purchaseOrders');
+  const tPoImport = useTranslations('poImport');
   const tStatus = useTranslations('statuses');
   const tTable = useTranslations('tableHeaders');
   const locale = useLocale();
@@ -297,12 +299,20 @@ export function PurchaseOrdersPageClient({
       <PageHeader
         title={tPO('judulHalaman')}
         actions={
-          <Link href="/backoffice/purchase-orders/new">
-            <Button>
-              <Plus className="mr-2 h-4 w-4" />
-              {tPO('newPO')}
-            </Button>
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/backoffice/purchase-orders/import">
+              <Button variant="outline">
+                <FileSpreadsheet className="mr-2 h-4 w-4" />
+                {tPoImport('openImport')}
+              </Button>
+            </Link>
+            <Link href="/backoffice/purchase-orders/new">
+              <Button>
+                <Plus className="mr-2 h-4 w-4" />
+                {tPO('newPO')}
+              </Button>
+            </Link>
+          </div>
         }
       />
 
