@@ -2950,11 +2950,7 @@
     "completedAt": "Completed at",
     "cancelled": "Cancelled",
     "issue": "Issue",
-    "issueMaterials": {
-      "sisaJatah": "Remaining allowance",
-      "penerima": "Receiver",
-      "pilihPenerima": "Choose receiving supplier"
-    },
+    "issueMaterials": "Issue materials",
     "receiveFG": "Receive FG",
     "allocationPerRoll": "Allocation per roll",
     "notaKainPerRoll": "Nota kain per roll",
@@ -3420,8 +3416,8 @@
         "HANDOFF": "Handoff",
         "UNLOCK_REPORT": "CMT report"
       },
-      "badgeEffective": "OK (max) {n}",
-      "badgeHandoff": "Handoff {n}",
+      "badgeEffective": "OK (max) {qty}",
+      "badgeHandoff": "Handoff {qty}",
       "badgeReport": "CMT report {qty}",
       "qty": "Qty",
       "result": "Result",
@@ -3457,17 +3453,7 @@
         "TAHAP_BERIKUT_LEBIH": "Cannot void: a later stage already recorded more OK qty than would remain.",
         "ALASAN_WAJIB": "Enter a void reason first (max 191 characters).",
         "GAGAL": "Could not process. Try again."
-      },
-      "hasil": "Result",
-      "reworkPlaceholder": "Choose stage",
-      "handoff": "Handoff (counted by receiver)",
-      "unlockReport": "CMT report",
-      "badgeUnlock": "CMT report {n}",
-      "saved": "Stage result saved",
-      "replay": "Already recorded",
-      "voidBtn": "Void",
-      "voidedLabel": "voided: {reason}",
-      "qtyInvalid": "Qty must be greater than 0"
+      }
     },
     "custodyCard": {
       "title": "Accessory custody at CMT",
@@ -3535,28 +3521,9 @@
         "LEGACY_MODE": "This work order does not use custody.",
         "GAGAL": "Could not process. Try again."
       },
-      "ackBtn": "Acknowledge receipt",
-      "ackOk": "Issue acknowledged",
       "colSupplier": "Supplier",
       "colItem": "Item",
-      "colAck": "Acknowledged",
-      "colUnack": "Unacknowledged",
-      "colReturned": "Returned",
-      "colAllowed": "Allowed",
-      "colWaived": "Waived",
-      "colChargeable": "Chargeable",
-      "colValue": "Value",
-      "colWaiver": "Waive",
-      "waiveBtn": "Waive",
-      "waiveOk": "Waiver recorded",
-      "closeBtn": "Close custody",
-      "closeOk": "Custody closed",
-      "closeOkClaims": "Custody closed · {n} debit notes created",
-      "closeBlocked": "Cannot close yet: {alasan}",
-      "closeBlockedHint": "Cannot close without debit notes: {alasan}.",
-      "reopenReason": "Reason to reopen",
-      "reopenBtn": "Reopen custody",
-      "reopenOk": "Custody reopened"
+      "colValue": "Value"
     }
   },
   "serviceTypes": {
@@ -25255,10 +25222,6 @@
     "colConsumedAtStage": "Consumed at stage",
     "tanpaBatasTahap": "No stage limit",
     "barangJadiDiterima": "Finished goods received",
-    "colUnlockAfter": "May issue after stage",
-    "colConsumedBy": "Consumed at stage",
-    "unlockNone": "No stage gate",
-    "consumeFg": "Finished goods received",
     "overReceiveTolerance": "Over-receive tolerance (%)"
   },
   "itemList": {

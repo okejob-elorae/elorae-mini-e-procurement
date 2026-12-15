@@ -2950,11 +2950,7 @@
     "completedAt": "Selesai pada",
     "cancelled": "Dibatalkan",
     "issue": "Terbitkan",
-    "issueMaterials": {
-      "sisaJatah": "Sisa jatah",
-      "penerima": "Penerima",
-      "pilihPenerima": "Pilih pemasok penerima"
-    },
+    "issueMaterials": "Keluarkan bahan",
     "receiveFG": "Terima Barang Jadi",
     "allocationPerRoll": "Alokasi per roll",
     "notaKainPerRoll": "Nota kain per roll",
@@ -3420,8 +3416,8 @@
         "HANDOFF": "Serah terima",
         "UNLOCK_REPORT": "Laporan CMT"
       },
-      "badgeEffective": "Lolos (terbesar) {n}",
-      "badgeHandoff": "Serah terima {n}",
+      "badgeEffective": "Lolos (terbesar) {qty}",
+      "badgeHandoff": "Serah terima {qty}",
       "badgeReport": "Laporan CMT {qty}",
       "qty": "Qty",
       "result": "Hasil",
@@ -3457,17 +3453,7 @@
         "TAHAP_BERIKUT_LEBIH": "Tidak bisa dibatalkan: tahap berikutnya sudah mencatat qty lolos lebih dari sisa tahap ini.",
         "ALASAN_WAJIB": "Tulis alasan pembatalan dulu (maksimal 191 huruf).",
         "GAGAL": "Gagal diproses. Coba lagi."
-      },
-      "hasil": "Hasil",
-      "reworkPlaceholder": "Pilih tahap",
-      "handoff": "Serah terima (dihitung penerima)",
-      "unlockReport": "Laporan CMT",
-      "badgeUnlock": "Laporan CMT {n}",
-      "saved": "Hasil tahap disimpan",
-      "replay": "Sudah tercatat sebelumnya",
-      "voidBtn": "Batalkan",
-      "voidedLabel": "dibatalkan: {reason}",
-      "qtyInvalid": "Qty harus lebih dari 0"
+      }
     },
     "custodyCard": {
       "title": "Custody aksesoris di CMT",
@@ -3535,28 +3521,9 @@
         "LEGACY_MODE": "WO ini tidak memakai custody.",
         "GAGAL": "Gagal diproses. Coba lagi."
       },
-      "ackBtn": "Konfirmasi diterima",
-      "ackOk": "Pengeluaran dikonfirmasi diterima",
       "colSupplier": "Pemasok",
       "colItem": "Barang",
-      "colAck": "Diterima",
-      "colUnack": "Belum konfirmasi",
-      "colReturned": "Kembali",
-      "colAllowed": "Jatah pakai",
-      "colWaived": "Dibebaskan",
-      "colChargeable": "Sisa ditagih",
-      "colValue": "Nilai",
-      "colWaiver": "Bebaskan",
-      "waiveBtn": "Bebaskan",
-      "waiveOk": "Pembebasan dicatat",
-      "closeBtn": "Tutup custody",
-      "closeOk": "Custody ditutup",
-      "closeOkClaims": "Custody ditutup · {n} nota debet dibuat",
-      "closeBlocked": "Belum bisa ditutup: {alasan}",
-      "closeBlockedHint": "Belum bisa ditutup tanpa nota debet: {alasan}.",
-      "reopenReason": "Alasan buka lagi",
-      "reopenBtn": "Buka lagi custody",
-      "reopenOk": "Custody dibuka lagi"
+      "colValue": "Nilai"
     }
   },
   "serviceTypes": {
@@ -25255,10 +25222,6 @@
     "colConsumedAtStage": "Terpakai di tahap",
     "tanpaBatasTahap": "Tanpa batas tahap",
     "barangJadiDiterima": "Barang jadi diterima",
-    "colUnlockAfter": "Boleh keluar setelah tahap",
-    "colConsumedBy": "Dipakai di tahap",
-    "unlockNone": "Tanpa batas tahap",
-    "consumeFg": "Barang jadi diterima",
     "overReceiveTolerance": "Toleransi lebih terima (%)"
   },
   "itemList": {
