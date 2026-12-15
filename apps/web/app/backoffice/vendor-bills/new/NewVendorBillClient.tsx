@@ -19,13 +19,17 @@ import { SearchableCombobox } from "@/components/ui/searchable-combobox";
 import { formatIDR } from "@/lib/sales-orders/format";
 import { formatDateOnly } from "@/lib/date-only";
 import { createVendorBillAction, getBillableSources } from "@/app/actions/vendor-billing";
-import type { BillableGrnItem, BillableWoStep } from "@/lib/vendor-billing/billable";
+import type { BillableCmtClaim, BillableGrnItem, BillableWoStep } from "@/lib/vendor-billing/billable";
 import { namaLangkahWo } from "@/lib/vendor-billing/label-langkah-wo";
 
 type Draft = { on: boolean; qty: string; price: string };
-type Sources = { grnItems: BillableGrnItem[]; woSteps: BillableWoStep[] };
+type Sources = { grnItems: BillableGrnItem[]; woSteps: BillableWoStep[]; cmtClaims: BillableCmtClaim[] };
 
-const lineTotal = (d: Draft | undefined) => (d?.on ? Math.round(Number(d.qty) * Number(d.price) * 100) / 100 || 0 : 0);
+const lineTotal = (key: string, d: Draft | undefined) => {
+  if (!d?.on) return 0;
+  if (key.startsWith("CMT_CLAIM:")) return -Math.round(Number(d.price) * 100) / 100 || 0;
+  return Math.round(Number(d.qty) * Number(d.price) * 100) / 100 || 0;
+};
 /** Draft key of a GRN row: one per GRN and item key (decision 2026-10-29: invoices name receipts). */
 const grnKey = (i: Pick<BillableGrnItem, "grnId" | "itemId" | "variantSku">) => `GRN:${i.grnId}:${i.itemId}:${i.variantSku ?? ""}`;
 
@@ -80,6 +84,10 @@ export function NewVendorBillClient({
             { on: i.terhalang == null && centang.has(`GRN|${i.grnId}`), qty: String(i.remainingQty), price: String(i.recordedPrice) },
           ]),
           ...s.woSteps.map((st) => [`WO_STEP:${st.woStepId}`, { on: centang.has(`WO_STEP|${st.woStepId}`), qty: String(st.remainingQty), price: String(st.servicePrice) }]),
+          ...s.cmtClaims.map((c) => [
+            `CMT_CLAIM:${c.claimId}`,
+            { on: false, qty: "1", price: String(c.openAmount) },
+          ]),
         ])
       );
     } catch {
@@ -107,10 +115,11 @@ export function NewVendorBillClient({
   }, [sources, woId]);
 
   const chosen = useMemo(() => Object.entries(drafts).filter(([, d]) => d.on), [drafts]);
-  const total = chosen.reduce((s, [, d]) => s + lineTotal(d), 0);
+  const total = chosen.reduce((s, [key, d]) => s + lineTotal(key, d), 0);
   const linesValid =
     chosen.length > 0 &&
     chosen.every(([key, d]) => {
+      if (key.startsWith("CMT_CLAIM:")) return Number(d.price) > 0;
       if (!(Number(d.qty) > 0) || d.price === "") return false;
       const price = Number(d.price);
       if (key.startsWith("WO_STEP:")) return price > 0;
@@ -135,6 +144,9 @@ export function NewVendorBillClient({
             const g = sources?.grnItems.find((i) => grnKey(i) === key);
             if (g) return [{ type: "GRN_ITEM" as const, grnId: g.grnId, itemId: g.itemId, variantSku: g.variantSku, qty, price }];
             if (key.startsWith("WO_STEP:")) return [{ type: "WO_STEP" as const, sourceId: key.slice("WO_STEP:".length), qty, price }];
+            if (key.startsWith("CMT_CLAIM:")) {
+              return [{ type: "CMT_MATERIAL_CLAIM" as const, claimId: key.slice("CMT_CLAIM:".length), amount: price }];
+            }
             return [];
           }),
         },
@@ -337,7 +349,7 @@ export function NewVendorBillClient({
                               </>
                             )}
                           </TableCell>
-                          <TableCell className="align-top text-right">{d?.on ? formatIDR(lineTotal(d)) : "-"}</TableCell>
+                          <TableCell className="align-top text-right">{d?.on ? formatIDR(lineTotal(key, d)) : "-"}</TableCell>
                         </TableRow>
                       );
                     })}
@@ -449,7 +461,7 @@ export function NewVendorBillClient({
                               </>
                             )}
                           </TableCell>
-                          <TableCell className="text-right">{d?.on ? formatIDR(lineTotal(d)) : "-"}</TableCell>
+                          <TableCell className="text-right">{d?.on ? formatIDR(lineTotal(key, d)) : "-"}</TableCell>
                         </TableRow>
                       );
                     })}
@@ -458,6 +470,66 @@ export function NewVendorBillClient({
               )}
             </CardContent>
           </Card>
+
+          {(sources.cmtClaims?.length ?? 0) > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>{t("cmtClaimsTitle")}</CardTitle>
+                <CardDescription>{t("cmtClaimsSubtitle")}</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-10" />
+                      <TableHead>{t("colSource")}</TableHead>
+                      <TableHead>WO</TableHead>
+                      <TableHead className="text-right">{t("outstanding")}</TableHead>
+                      <TableHead className="w-[160px]">{t("colAmount")}</TableHead>
+                      <TableHead className="text-right">{t("colAmount")}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {sources.cmtClaims.map((c) => {
+                      const key = `CMT_CLAIM:${c.claimId}`;
+                      const d = drafts[key];
+                      return (
+                        <TableRow key={key}>
+                          <TableCell>
+                            <Checkbox
+                              aria-label={c.docNumber}
+                              checked={d?.on ?? false}
+                              onCheckedChange={(on) => setDraft(key, { on: on === true })}
+                            />
+                          </TableCell>
+                          <TableCell className="font-mono text-sm">{c.docNumber}</TableCell>
+                          <TableCell>
+                            <Link className="hover:underline" href={`/backoffice/work-orders/${c.woId}`}>
+                              {c.woId.slice(-8)}
+                            </Link>
+                          </TableCell>
+                          <TableCell className="text-right">{formatIDR(c.openAmount)}</TableCell>
+                          <TableCell>
+                            <Input
+                              type="number"
+                              min={0.01}
+                              max={c.openAmount}
+                              step="any"
+                              aria-label={`${t("colAmount")} ${c.docNumber}`}
+                              disabled={!d?.on}
+                              value={d?.price ?? ""}
+                              onChange={(e) => setDraft(key, { price: e.target.value })}
+                            />
+                          </TableCell>
+                          <TableCell className="text-right">{d?.on ? formatIDR(lineTotal(key, d)) : "-"}</TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          )}
 
           <div className="flex flex-wrap items-center justify-end gap-4">
             <p className="text-lg font-semibold">

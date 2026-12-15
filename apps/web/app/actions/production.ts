@@ -11,7 +11,21 @@ import { generateDocNumber } from '@/lib/docNumber';
 import { docNumberPeriod } from "@/lib/doc-numbers/period";
 import { maxIssuedNumber, resyncedCounter } from "@/lib/doc-numbers/recover";
 import { normalizePrefix } from "@/lib/doc-numbers/validate";
-import { generateMaterialPlan, type MaterialPlanItem, type MaterialPlanOptions } from '@/lib/production/planning';
+import {
+  generateMaterialPlan,
+  resolvePlanStepPointers,
+  type MaterialPlanItem,
+  type MaterialPlanOptions,
+} from '@/lib/production/planning';
+import { canEditStepSupplier, sumOkQtyForStep } from '@/lib/production/stage-events';
+import { accessoryHeadroom, sumIssuedForKey } from '@/lib/production/accessory-headroom';
+import { barisPengeluaran } from '@/lib/production/kembali-bahan';
+import {
+  custodyCloseGate,
+  projectAccessoryCustody,
+  type CustodyIssueRow,
+  type CustodyPlanLine,
+} from '@/lib/production/cmt-accessory-custody';
 import { MaterialPlanBlockedError } from '@/lib/production/scoped-bom';
 import { rollShortfalls, rollsForItem, withRollItemIds, type RollEntry } from '@/lib/production/roll-allocation';
 import {
@@ -341,6 +355,10 @@ function planSnapshotLine(m: MaterialPlanItem) {
     wastePercent: m.wastePercent.toNumber(),
     plannedQty: m.plannedQty.toNumber(),
     byColor: m.byColor?.map((c) => ({ colorId: c.colorId, colorName: c.colorName, plannedQty: c.plannedQty.toNumber() })),
+    unlockAfterServiceTypeId: m.unlockAfterServiceTypeId ?? null,
+    consumedByServiceTypeId: m.consumedByServiceTypeId ?? null,
+    unlockAfterStepId: null as string | null,
+    consumedByStepId: null as string | null,
     issuedQty: 0,
     returnedQty: 0,
   };
@@ -384,6 +402,7 @@ export async function createWorkOrder(
         notes: data.notes,
         hppAdditionalCost: data.hppAdditionalCost ?? null,
         createdById: userId,
+        custodyMode: "CUSTODY",
         consumptionPlan: JSON.stringify(
           materialPlan.map(planSnapshotLine)
         ),
@@ -419,6 +438,20 @@ export async function createWorkOrder(
           totalCost: null,
           notes: step.notes ?? null,
         })),
+      });
+
+      const createdSteps = await tx.workOrderStep.findMany({
+        where: { woId: wo.id },
+        select: { id: true, serviceTypeId: true, sequence: true },
+        orderBy: { sequence: "asc" },
+      });
+      const planWithSteps = resolvePlanStepPointers(
+        materialPlan.map(planSnapshotLine) as Array<Record<string, unknown>>,
+        createdSteps
+      );
+      await tx.workOrder.update({
+        where: { id: wo.id },
+        data: { consumptionPlan: JSON.stringify(planWithSteps) },
       });
 
       return { id: wo.id, docNumber: wo.docNumber };
@@ -532,10 +565,32 @@ export async function updateWorkOrder(woId: string, data: WOFormData, _userId?: 
       await tx.$queryRaw`SELECT \`id\` FROM \`WorkOrder\` WHERE \`id\` = ${woId} FOR UPDATE`;
       const existing = await tx.workOrder.findUnique({
         where: { id: woId },
-        select: { status: true, docNumber: true, consumptionPlan: true },
+        select: {
+          status: true,
+          docNumber: true,
+          consumptionPlan: true,
+          steps: { select: { id: true, sequence: true, supplierId: true, serviceTypeId: true } },
+        },
       });
       if (!existing) throw new UbahWoDitolak('WO_TIDAK_DITEMUKAN');
       if (existing.status !== 'DRAFT') throw new UbahWoDitolak('WO_BUKAN_DRAF');
+
+      // Block changing a step supplier once that step has stage events or material issues.
+      for (const old of existing.steps) {
+        const next = data.steps.find((s) => s.sequence === old.sequence);
+        if (!next || next.supplierId === old.supplierId) continue;
+        const [evtCount, issueCount] = await Promise.all([
+          tx.workOrderStageEvent.count({ where: { stepId: old.id } }),
+          tx.materialIssue.count({ where: { stepId: old.id } }),
+        ]);
+        if (!canEditStepSupplier({
+          stepId: old.id,
+          hasStageEvents: evtCount > 0,
+          hasMaterialIssues: issueCount > 0,
+        })) {
+          throw new Error("Vendor langkah tidak bisa diubah setelah ada hasil tahap atau pengeluaran bahan");
+        }
+      }
 
       // Qty keluar/kembali yang sudah tercatat per barang tidak ditimpa 0.
       const sudahTercatat = new Map<string, { issuedQty: number; returnedQty: number }>();
@@ -548,6 +603,44 @@ export async function updateWorkOrder(woId: string, data: WOFormData, _userId?: 
         });
       }
 
+      // Inactive types still OK on an existing draft (picker only lists active).
+      const typeIds = [...new Set(data.steps.map((s) => s.serviceTypeId))];
+      const types = await tx.serviceType.findMany({
+        where: { id: { in: typeIds } },
+        select: { id: true, name: true },
+      });
+      if (types.length !== typeIds.length) throw new Error("Jenis jasa tidak valid");
+      const namaJenis = new Map(types.map((t) => [t.id, t.name]));
+
+      await tx.workOrderStep.deleteMany({ where: { woId } });
+      await tx.workOrderStep.createMany({
+        data: data.steps.map((step) => ({
+          woId,
+          sequence: step.sequence,
+          supplierId: step.supplierId,
+          serviceTypeId: step.serviceTypeId,
+          stepName: step.stepName?.trim() || namaJenis.get(step.serviceTypeId) || null,
+          servicePrice: step.servicePrice,
+          servicePpnIncluded: step.servicePpnIncluded ?? false,
+          qty: null,
+          totalCost: null,
+          notes: step.notes ?? null,
+        })),
+      });
+      const createdSteps = await tx.workOrderStep.findMany({
+        where: { woId },
+        select: { id: true, serviceTypeId: true, sequence: true },
+        orderBy: { sequence: "asc" },
+      });
+      const planResolved = resolvePlanStepPointers(
+        materialPlan.map((m) => ({
+          ...planSnapshotLine(m),
+          issuedQty: sudahTercatat.get(m.itemId)?.issuedQty ?? 0,
+          returnedQty: sudahTercatat.get(m.itemId)?.returnedQty ?? 0,
+        })) as Array<Record<string, unknown>>,
+        createdSteps
+      );
+
       const updateData: Record<string, unknown> = {
         vendorId: data.vendorId,
         finishedGoodId: data.finishedGoodId,
@@ -558,13 +651,7 @@ export async function updateWorkOrder(woId: string, data: WOFormData, _userId?: 
         targetDate: data.targetDate ?? null,
         poId: data.poId ?? null,
         notes: data.notes ?? null,
-        consumptionPlan: JSON.stringify(
-          materialPlan.map((m) => ({
-            ...planSnapshotLine(m),
-            issuedQty: sudahTercatat.get(m.itemId)?.issuedQty ?? 0,
-            returnedQty: sudahTercatat.get(m.itemId)?.returnedQty ?? 0,
-          }))
-        ),
+        consumptionPlan: JSON.stringify(planResolved),
       };
       if (data.rollBreakdown && data.rollBreakdown.length > 0) {
         updateData.rollBreakdown = JSON.stringify(data.rollBreakdown);
@@ -580,31 +667,6 @@ export async function updateWorkOrder(woId: string, data: WOFormData, _userId?: 
       await tx.workOrder.update({
         where: { id: woId },
         data: updateData as any,
-      });
-
-      await tx.workOrderStep.deleteMany({ where: { woId } });
-      // Inactive types still OK on an existing draft (picker only lists active).
-      const typeIds = [...new Set(data.steps.map((s) => s.serviceTypeId))];
-      const types = await tx.serviceType.findMany({
-        where: { id: { in: typeIds } },
-        select: { id: true, name: true },
-      });
-      if (types.length !== typeIds.length) throw new Error("Jenis jasa tidak valid");
-      const namaJenis = new Map(types.map((t) => [t.id, t.name]));
-
-      await tx.workOrderStep.createMany({
-        data: data.steps.map((step) => ({
-          woId,
-          sequence: step.sequence,
-          supplierId: step.supplierId,
-          serviceTypeId: step.serviceTypeId,
-          stepName: step.stepName?.trim() || namaJenis.get(step.serviceTypeId) || null,
-          servicePrice: step.servicePrice,
-          servicePpnIncluded: step.servicePpnIncluded ?? false,
-          qty: null,
-          totalCost: null,
-          notes: step.notes ?? null,
-        })),
       });
 
       // An OPEN Request Item was sized for the old plan; resize it so purchasing buys the new gap.
@@ -858,6 +920,8 @@ const issueSchema = z.object({
     )
     .min(1),
   issueType: z.enum(['FABRIC', 'ACCESSORIES']),
+  supplierId: idStr.optional(),
+  stepId: idStr.optional(),
   isPartial: z.boolean().default(false),
   parentIssueId: idStr.optional(),
   notes: z.string().optional(),
@@ -950,6 +1014,7 @@ const PESAN_TOLAK_KELUAR_BAHAN = {
   BAHAN_WO_DIBATALKAN: 'Perintah kerja ini sudah dibatalkan, jadi bahan tidak bisa dikeluarkan.',
   BAHAN_WO_SELESAI: 'Perintah kerja ini sudah menerima barang jadi atau selesai, jadi bahan tidak bisa dikeluarkan lagi.',
   STOK_BAHAN_KURANG: 'Stok bahan tidak mencukupi.',
+  HEADROOM_AKSESORIS: 'Qty aksesoris melebihi headroom dari hasil tahap (BOM × qty OK).',
   ROLL_KURANG_DARI_KAIN: 'Total roll kurang dari qty kain yang dikeluarkan.',
   ROLL_TIDAK_CUKUP: 'Roll yang dipilih tidak cukup untuk qty kain yang dikeluarkan.',
 } as const;
@@ -995,15 +1060,78 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
       if (lama) return { hasil: lama, ulangan: true };
     }
 
+    // Row-lock WO before headroom + issue write (CUSTODY accessory race).
+    await tx.$queryRaw`SELECT \`id\` FROM \`WorkOrder\` WHERE \`id\` = ${validated.woId} FOR UPDATE`;
+
     const wo = await tx.workOrder.findUnique({
       where: { id: data.woId },
-      select: { status: true, consumptionPlan: true, docNumber: true, poId: true, consumptionMaterialId: true, rollBreakdown: true }
+      select: {
+        status: true,
+        consumptionPlan: true,
+        docNumber: true,
+        poId: true,
+        consumptionMaterialId: true,
+        rollBreakdown: true,
+        custodyMode: true,
+        vendorId: true,
+        steps: { select: { id: true, sequence: true, supplierId: true }, orderBy: { sequence: "asc" } },
+      },
     });
 
     if (!wo) throw tolakKeluarBahan('WO_TIDAK_DITEMUKAN');
     if (wo.status === 'CANCELLED') throw tolakKeluarBahan('BAHAN_WO_DIBATALKAN');
     if (!['DRAFT', 'ISSUED', 'IN_PRODUCTION'].includes(wo.status)) {
       throw tolakKeluarBahan('BAHAN_WO_SELESAI');
+    }
+
+    const receivingSupplierId = validated.supplierId ?? wo.vendorId;
+
+    if (wo.custodyMode === "CUSTODY" && validated.issueType === "ACCESSORIES") {
+      const planLines = parseConsumptionPlan(wo.consumptionPlan) as Array<Record<string, unknown>>;
+      const stageEvents = await tx.workOrderStageEvent.findMany({
+        where: { woId: validated.woId },
+        select: { stepId: true, disposition: true, qtyConfirmed: true },
+      });
+      const existingIssues = await tx.materialIssue.findMany({
+        where: { woId: validated.woId, issueType: "ACCESSORIES" },
+        select: { supplierId: true, items: true },
+      });
+      const issuedRows = existingIssues.flatMap((iss) =>
+        barisPengeluaran(iss.items).map((b) => ({
+          itemId: b.itemId,
+          supplierId: iss.supplierId ?? wo.vendorId,
+          qty: Number(b.qty),
+        }))
+      );
+      for (const item of validated.items) {
+        const line = planLines.find((p) => p.itemId === item.itemId);
+        if (!line || line.itemType !== "ACCESSORIES") continue;
+        const unlockStepId = typeof line.unlockAfterStepId === "string" ? line.unlockAfterStepId : null;
+        if (!unlockStepId) continue;
+        const unlockOk = sumOkQtyForStep(
+          stageEvents.map((e) => ({
+            stepId: e.stepId,
+            disposition: e.disposition,
+            qtyConfirmed: Number(e.qtyConfirmed),
+          })),
+          unlockStepId
+        );
+        const already = sumIssuedForKey(issuedRows, item.itemId, receivingSupplierId);
+        const headroom = accessoryHeadroom({
+          planLine: {
+            itemId: item.itemId,
+            itemType: "ACCESSORIES",
+            qtyRequired: Number(line.qtyRequired) || 0,
+            wastePercent: Number(line.wastePercent) || 0,
+            unlockAfterStepId: unlockStepId,
+          },
+          unlockOkQty: unlockOk,
+          issuedQty: already,
+        });
+        if (item.qty > headroom) {
+          throw tolakKeluarBahan("HEADROOM_AKSESORIS", { barang: item.itemId });
+        }
+      }
     }
 
     const docNumber = await generateDocNumber('ISSUE', tx);
@@ -1030,6 +1158,8 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
         docNumber,
         woId: data.woId,
         issueType: data.issueType,
+        supplierId: receivingSupplierId,
+        stepId: validated.stepId ?? null,
         isPartial: data.isPartial,
         parentIssueId: data.parentIssueId ?? undefined,
         notes: data.notes ?? undefined,
@@ -1851,6 +1981,8 @@ export type KodeTolakBatalWo =
   | 'WO_SUDAH_ADA_PENERIMAAN'
   /** Masih ada bahan di CMT — kembalikan dulu lewat "Kembalikan bahan". */
   | 'WO_SUDAH_KELUAR_BAHAN'
+  /** CUSTODY mode: Tutup custody dulu (ack + residual explained / debit note). */
+  | 'WO_CUSTODY_BELUM_TUTUP'
   | 'GAGAL';
 
 /** Bahan yang masih di CMT, disebut di penolakan pembatalan. */
@@ -1903,6 +2035,8 @@ export async function cancelWorkOrder(
         select: {
           docNumber: true,
           status: true,
+          custodyMode: true,
+          custodyClosedAt: true,
           receipts: { select: { id: true }, take: 1 },
           issues: { select: { items: true } },
         },
@@ -1910,6 +2044,9 @@ export async function cancelWorkOrder(
       if (!found) return { ok: false, code: 'WO_TIDAK_DITEMUKAN' };
       if (found.status === 'CANCELLED') return { ok: false, code: 'WO_SUDAH_DIBATALKAN' };
       if (found.receipts.length > 0) return { ok: false, code: 'WO_SUDAH_ADA_PENERIMAAN' };
+      if (found.custodyMode === "CUSTODY" && !found.custodyClosedAt) {
+        return { ok: false, code: "WO_CUSTODY_BELUM_TUTUP" };
+      }
       if (found.issues.length > 0) {
         const diCmt = bahanMasihDiCmt(await bacaSisaBahanWo(tx, id, found.issues));
         if (diCmt.length > 0) {
@@ -2060,6 +2197,13 @@ export async function completeWorkOrder(id: string, userId: string, reason: stri
     if (!current) throw new Error('Work Order not found');
     if (current.status !== 'PARTIAL' || current.receipts.length === 0) {
       throw new Error('Only a PARTIAL work order can be completed manually');
+    }
+    const custody = await tx.workOrder.findUnique({
+      where: { id },
+      select: { custodyMode: true, custodyClosedAt: true },
+    });
+    if (custody?.custodyMode === "CUSTODY" && !custody.custodyClosedAt) {
+      throw new Error("Tutup custody dulu sebelum menutup perintah kerja");
     }
 
     const actualLeadDays =

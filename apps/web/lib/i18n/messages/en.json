@@ -2922,6 +2922,11 @@
     }
   },
   "workOrders": {
+    "custody": {
+      "HEADROOM_AKSESORIS": "Accessory qty exceeds headroom from stage output (BOM × OK qty).",
+      "WO_CUSTODY_BELUM_TUTUP": "Close accessory custody first (ack every issue and explain residuals) before completing or cancelling the WO.",
+      "TANPA_AKSES_NOTA_DEBET": "You do not have permission to post CMT accessory shortfall debit notes."
+    },
     "completeWOBack": "Back",
     "completeWOReason": "Reason (required)",
     "completeWODescription": "The CMT will not deliver the rest. The work order closes at {actual} of {planned}. Stock and journals are not changed.",
@@ -14022,7 +14027,9 @@
     "dueDateHint": "Empty: bill date plus the PO or supplier payment terms",
     "notes": "Notes",
     "fieldOptional": "optional",
-    "linesRequiredHint": "At least one ticked GRN line or WO step is required; bill qty and price are required on each ticked row.",
+    "linesRequiredHint": "At least one ticked GRN line, WO step, or accessory debit note is required; bill qty/price (or deduction amount) are required on each ticked row.",
+    "cmtClaimsTitle": "Accessory shortfall debit notes",
+    "cmtClaimsSubtitle": "Offsets from WO accessory custody (CmtMaterialClaim). A positive amount here reduces what you owe the supplier; any remaining open balance can be offset on a later bill.",
     "colItem": "Item",
     "colReceived": "Received",
     "colBilled": "Billed",
@@ -24347,7 +24354,9 @@
     "ALASAN_TERLALU_PANJANG": "The cancellation reason is too long (190 characters max).",
     "CACAT_MELEBIHI_SETORAN": "Rejected quantity cannot exceed the quantity handed over.",
     "STOK_BELUM_CUKUP": "There is not enough material stock to issue this work order. Check the material shortages on the work order.",
-    "HARGA_KELUAR_TIDAK_DIKETAHUI": "The material cannot be returned because its price at issue is unknown: the stock card does not hold its value and the material issue document does not show a price either."
+    "HARGA_KELUAR_TIDAK_DIKETAHUI": "The material cannot be returned because its price at issue is unknown: the stock card does not hold its value and the material issue document does not show a price either.",
+    "HEADROOM_AKSESORIS": "Accessory qty exceeds headroom from stage output (BOM × OK qty).",
+    "WO_CUSTODY_BELUM_TUTUP": "Close accessory custody first (acknowledge every issue and explain residuals) before completing or cancelling the work order."
   },
   "grnErrors": {
     "PO_TIDAK_DITEMUKAN": "Purchase order not found.",
@@ -24686,6 +24695,10 @@
       "work_orders_manage": {
         "label": "Run work orders",
         "keterangan": "Issues WOs, issues materials, receives finished goods and cancels WOs."
+      },
+      "cmt_material_claims_decide": {
+        "label": "Decide CMT accessory debit notes",
+        "keterangan": "Closes accessory custody by posting a material shortfall debit note (CmtMaterialClaim) and offsetting it on a vendor bill. Does not change WO step service amounts. Approval — admin only by default."
       },
       "nota_register_view": {
         "label": "View CMT note register",

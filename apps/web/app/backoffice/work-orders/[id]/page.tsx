@@ -80,6 +80,8 @@ import { hariTerlambatWo } from '@/lib/production/terlambat';
 import { DialogBatalWo } from '../DialogBatalWo';
 import { DialogTerbitWo } from '../DialogTerbitWo';
 import { KartuBahanWo } from './KartuBahanWo';
+import { KartuTahapWo } from './KartuTahapWo';
+import { KartuCustodyWo } from './KartuCustodyWo';
 import { DialogRequestItemWo } from './DialogRequestItemWo';
 import { LABEL_NOTA_CMT } from '../label-nota-cmt';
 import { angkaSetoranWo } from '@/lib/production/setoran-wo';
@@ -185,6 +187,10 @@ export default function WorkOrderDetailPage() {
   const [completeReason, setCompleteReason] = useState('');
   const [completeLoading, setCompleteLoading] = useState(false);
   const bolehKelola = hasPermission(session?.user?.permissions ?? [], PERMISSIONS.WORK_ORDERS_MANAGE);
+  const bolehNotaDebet = hasPermission(
+    session?.user?.permissions ?? [],
+    PERMISSIONS.CMT_MATERIAL_CLAIMS_DECIDE
+  );
   const bolehTagihan = hasPermission(session?.user?.permissions ?? [], PERMISSIONS.VENDOR_BILLS_MANAGE);
   const [pemasokTagihan, setPemasokTagihan] = useState<
     Array<{
@@ -810,6 +816,15 @@ export default function WorkOrderDetailPage() {
               void getWorkOrderById(id).then(setWO);
             }}
           />
+          {Array.isArray((wo as any).steps) && (wo as any).steps.length > 0 && (
+            <KartuTahapWo
+              woId={id}
+              steps={(wo as any).steps}
+              canManage={bolehKelola}
+              custodyMode={(wo as any).custodyMode ?? "LEGACY"}
+            />
+          )}
+          <KartuCustodyWo woId={id} canManage={bolehKelola} canPostClaims={bolehNotaDebet} />
           {Array.isArray((wo as any).steps) && (wo as any).steps.length > 0 && (
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0">

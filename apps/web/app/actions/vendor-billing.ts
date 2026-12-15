@@ -72,6 +72,7 @@ const createSchema = z.object({
     z.discriminatedUnion("type", [
       z.object({ type: z.literal("GRN_ITEM"), grnId: idSchema, itemId: idSchema, variantSku: z.string().nullish(), qty: z.number(), price: z.number() }),
       z.object({ type: z.literal("WO_STEP"), sourceId: idSchema, qty: z.number(), price: z.number().positive() }),
+      z.object({ type: z.literal("CMT_MATERIAL_CLAIM"), claimId: idSchema, amount: z.number().positive() }),
     ])
   ),
 });
@@ -113,7 +114,11 @@ export async function createVendorBillAction(input: z.input<typeof createSchema>
     changes: { after: { docNumber: res.docNumber, supplierId: data.supplierId, vendorInvoiceNo: data.vendorInvoiceNo } },
   });
   // Recording the invoice closes the requests it answers (best-effort: status is derived anyway).
-  const sumber = data.lines.map((l) => (l.type === "GRN_ITEM" ? { jenis: "GRN" as const, id: l.grnId } : { jenis: "WO_STEP" as const, id: l.sourceId }));
+  const sumber: Array<{ jenis: "GRN" | "WO_STEP"; id: string }> = [];
+  for (const l of data.lines) {
+    if (l.type === "GRN_ITEM") sumber.push({ jenis: "GRN", id: l.grnId });
+    else if (l.type === "WO_STEP") sumber.push({ jenis: "WO_STEP", id: l.sourceId });
+  }
   await tandaiPermintaanTerpenuhi({ sumber, billId: res.id }).catch((e) => console.error("[createVendorBillAction] tandaiPermintaanTerpenuhi", e));
   revalidateTagihan(res.id);
   return { ok: true as const, id: res.id, docNumber: res.docNumber, koreksi: res.koreksi };

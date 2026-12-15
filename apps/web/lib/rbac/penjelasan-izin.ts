@@ -454,10 +454,16 @@ const ISIAN: Record<KodeIzin, Isian> = {
   [P.PRODUCTION_PLANNING_MANAGE]: { grup: "produksi", butuh: P.PRODUCTION_PLANNING_VIEW },
   [P.WORK_ORDERS_VIEW]: {
     grup: "produksi",
-    halaman: ["/backoffice/work-orders", "/backoffice/settings/service-types"],
+    halaman: ["/backoffice/work-orders", "/backoffice/settings/service-types", "/backoffice/service-types"],
   },
   [P.WORK_ORDERS_CREATE]: { grup: "produksi", halaman: ["/backoffice/work-orders/new"], butuh: P.WORK_ORDERS_VIEW },
   [P.WORK_ORDERS_MANAGE]: { grup: "produksi", butuh: P.WORK_ORDERS_VIEW },
+  // Nota debet kekurangan aksesoris CMT (WO custody) — finalize Tutup + apply on vendor bills.
+  [P.CMT_MATERIAL_CLAIMS_DECIDE]: {
+    grup: "produksi",
+    butuh: P.WORK_ORDERS_VIEW,
+    persetujuan: true,
+  },
   [P.NOTA_REGISTER_VIEW]: { grup: "produksi", halaman: ["/backoffice/work-orders/nota-register"] },
   [P.PRODUCTION_COLORS_VIEW]: {
     grup: "produksi",

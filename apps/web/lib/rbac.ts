@@ -396,6 +396,8 @@ export const PERMISSIONS = {
   WORK_ORDERS_VIEW: 'work_orders:view',
   WORK_ORDERS_CREATE: 'work_orders:create',
   WORK_ORDERS_MANAGE: 'work_orders:manage',
+  // CMT accessory shortfall debit notes (WO custody revamp) — manager decision
+  CMT_MATERIAL_CLAIMS_DECIDE: 'cmt_material_claims:decide',
   // Nota Register
   NOTA_REGISTER_VIEW: 'nota_register:view',
   // Production Colors (Pantone TCX) + palet warna & warna sablon

@@ -32,6 +32,8 @@ export interface MaterialPlanItem {
   shortage: Decimal;
   /** Split by finished-good colour when the WO has a variant mix; absent for GENERIC. */
   byColor?: MaterialPlanColorShare[];
+  unlockAfterServiceTypeId?: string | null;
+  consumedByServiceTypeId?: string | null;
 }
 
 export type MaterialPlanOptions = {
@@ -99,6 +101,16 @@ export async function generateMaterialPlan(
   const materials = new Map(rules.map((r) => [r.materialId, r.material]));
   const firstRule = new Map<string, (typeof rules)[number]>();
   for (const r of rules) if (!firstRule.has(r.materialId)) firstRule.set(r.materialId, r);
+  const unlockByMaterial = new Map<string, string | null>();
+  const consumeByMaterial = new Map<string, string | null>();
+  for (const r of rules) {
+    if (!unlockByMaterial.has(r.materialId) && r.unlockAfterServiceTypeId) {
+      unlockByMaterial.set(r.materialId, r.unlockAfterServiceTypeId);
+    }
+    if (!consumeByMaterial.has(r.materialId) && r.consumedByServiceTypeId) {
+      consumeByMaterial.set(r.materialId, r.consumedByServiceTypeId);
+    }
+  }
 
   return [...quantities].map(([materialId, q]) => {
     const material = materials.get(materialId)!;
@@ -129,6 +141,8 @@ export async function generateMaterialPlan(
       plannedQty: q.plannedQty,
       availableStock,
       shortage,
+      unlockAfterServiceTypeId: unlockByMaterial.get(materialId) ?? rule.unlockAfterServiceTypeId ?? null,
+      consumedByServiceTypeId: consumeByMaterial.get(materialId) ?? rule.consumedByServiceTypeId ?? null,
       byColor: shares
         ? [...shares].map(([colorId, c]) => ({
             colorId,
@@ -136,6 +150,28 @@ export async function generateMaterialPlan(
             plannedQty: c.plannedQty,
           }))
         : undefined,
+    };
+  });
+}
+
+/** Resolve BOM service-type pointers onto this WO's step ids (first matching sequence). */
+export function resolvePlanStepPointers(
+  plan: Array<Record<string, unknown>>,
+  steps: Array<{ id: string; serviceTypeId: string | null; sequence: number }>
+): Array<Record<string, unknown>> {
+  const byType = new Map<string, string>();
+  for (const s of [...steps].sort((a, b) => a.sequence - b.sequence)) {
+    if (s.serviceTypeId && !byType.has(s.serviceTypeId)) byType.set(s.serviceTypeId, s.id);
+  }
+  return plan.map((line) => {
+    const unlockType =
+      typeof line.unlockAfterServiceTypeId === "string" ? line.unlockAfterServiceTypeId : null;
+    const consumeType =
+      typeof line.consumedByServiceTypeId === "string" ? line.consumedByServiceTypeId : null;
+    return {
+      ...line,
+      unlockAfterStepId: unlockType ? byType.get(unlockType) ?? null : null,
+      consumedByStepId: consumeType ? byType.get(consumeType) ?? null : null,
     };
   });
 }

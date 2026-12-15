@@ -332,6 +332,8 @@ One line per known trap, and each line is a TRIGGER: **the situation you are in 
 - Planning a WO's materials? `generateMaterialPlan` with the WO's `skuBreakdown` — scoped rules count only their variants; HPP and additional issues read the WO's `consumptionPlan`, not the current BOM. → `docs/landmines/production.md`
 - Writing `ConsumptionRule` rows? `(finishedGoodId, materialId)` is not unique any more — refuse overlapping colour/size scopes (`findOverlappingRules`) in every writer. → `docs/landmines/production.md`
 - Touching a WO's or an issue's `rollBreakdown`? Entries are per material (`itemId`); match with `rollsForItem`, legacy entries fall back to `consumptionMaterialId`. → `docs/landmines/production.md`
+- Touching WO stage / accessory custody (`CUSTODY` mode)? Dual pointers unlock ≠ consume; last-step consume uses `qtyReceived`; cumulative headroom + WO lock; Tutup before claim money; unack blocks Tutup; debit note ≠ Receivable / ≠ WO_STEP mutation; LEGACY ungated. → `docs/landmines/production.md`
+- Editing a WO step supplier? Refuse once that step has stage events or material issues. → `docs/landmines/production.md`
 
 **Forecast**
 

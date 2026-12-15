@@ -347,11 +347,20 @@ export async function oldestBookedBillDateByWo(db: Db, woIds: string[]): Promise
  * finished-goods receipts (`receiveFG` stamps it; null before the first receipt), so a step bills
  * only work a receipt has taken in, as a GRN row bills only what that GRN received.
  */
+export type BillableCmtClaim = {
+  claimId: string;
+  docNumber: string;
+  woId: string;
+  openAmount: number;
+  totalAmount: number;
+  status: string;
+};
+
 export async function listBillableSources(
   supplierId: string,
   db: Db = prisma
-): Promise<{ grnItems: BillableGrnItem[]; woSteps: BillableWoStep[] }> {
-  const [grns, woSteps] = await Promise.all([
+): Promise<{ grnItems: BillableGrnItem[]; woSteps: BillableWoStep[]; cmtClaims: BillableCmtClaim[] }> {
+  const [grns, woSteps, cmtClaimsRaw] = await Promise.all([
     db.gRN.findMany({
       where: {
         supplierId,
@@ -385,6 +394,22 @@ export async function listBillableSources(
         wo: { select: { id: true, docNumber: true, receipts: { select: { docNumber: true, receivedAt: true, qtyAccepted: true }, orderBy: [{ receivedAt: "asc" }, { id: "asc" }] } } },
       },
       orderBy: [{ wo: { docNumber: "asc" } }, { sequence: "asc" }],
+    }),
+    db.cmtMaterialClaim.findMany({
+      where: {
+        supplierId,
+        status: { in: ["DISETUJUI", "SEBAGIAN"] },
+        openAmount: { gt: 0 },
+      },
+      select: {
+        id: true,
+        docNumber: true,
+        woId: true,
+        openAmount: true,
+        totalAmount: true,
+        status: true,
+      },
+      orderBy: [{ finalizedAt: "asc" }, { docNumber: "asc" }],
     }),
   ]);
 
@@ -472,6 +497,14 @@ export async function listBillableSources(
         };
       })
       .filter((s) => s.remainingQty > 0),
+    cmtClaims: cmtClaimsRaw.map((c) => ({
+      claimId: c.id,
+      docNumber: c.docNumber,
+      woId: c.woId,
+      openAmount: Number(c.openAmount),
+      totalAmount: Number(c.totalAmount),
+      status: c.status,
+    })),
   };
 }
 

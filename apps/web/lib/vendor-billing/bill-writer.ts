@@ -48,10 +48,20 @@ const lineSchema = z.discriminatedUnion("type", [
     // Zero refused after parse as HARGA_JASA_NOL (typed for the action toast).
     price: z.number().min(0),
   }),
+  z.object({
+    type: z.literal("CMT_MATERIAL_CLAIM"),
+    claimId: z.string().min(1),
+    /** Positive number; stored as a negative bill line (vendor debit note offset). */
+    amount: z.number().positive(),
+  }),
 ]);
 
 const kunciBaris = (l: z.infer<typeof lineSchema>) =>
-  l.type === "GRN_ITEM" ? `GRN_ITEM:${l.grnId}:${l.itemId}:${l.variantSku?.trim() ?? ""}` : `WO_STEP:${l.sourceId}`;
+  l.type === "GRN_ITEM"
+    ? `GRN_ITEM:${l.grnId}:${l.itemId}:${l.variantSku?.trim() ?? ""}`
+    : l.type === "WO_STEP"
+      ? `WO_STEP:${l.sourceId}`
+      : `CMT_MATERIAL_CLAIM:${l.claimId}`;
 
 export const createVendorBillSchema = z
   .object({
@@ -124,6 +134,9 @@ export async function createVendorBill(
   const data = createVendorBillSchema.parse(input);
   const grnLines = data.lines.filter((l): l is Extract<typeof l, { type: "GRN_ITEM" }> => l.type === "GRN_ITEM");
   const stepLines = data.lines.filter((l): l is Extract<typeof l, { type: "WO_STEP" }> => l.type === "WO_STEP");
+  const claimLines = data.lines.filter(
+    (l): l is Extract<typeof l, { type: "CMT_MATERIAL_CLAIM" }> => l.type === "CMT_MATERIAL_CLAIM"
+  );
 
   return runSerializable(
     async (tx) => {
@@ -352,6 +365,45 @@ export async function createVendorBill(
         }
       }
 
+      // Vendor debit notes (accessory shortfall): negative lines; reduce claim open balance.
+      const claimApply: Array<{ claimId: string; amount: number }> = [];
+      if (claimLines.length > 0) {
+        const claimIds = claimLines.map((l) => l.claimId).sort();
+        for (const id of claimIds) {
+          await tx.$queryRaw`SELECT \`id\` FROM \`CmtMaterialClaim\` WHERE \`id\` = ${id} FOR UPDATE`;
+        }
+        const claims = await tx.cmtMaterialClaim.findMany({
+          where: { id: { in: claimIds } },
+          select: { id: true, supplierId: true, openAmount: true, status: true, docNumber: true },
+        });
+        const byId = new Map(claims.map((c) => [c.id, c]));
+        for (const l of claimLines) {
+          const c = byId.get(l.claimId);
+          if (!c) throw new VendorBillError("Nota debet kekurangan bahan tidak ditemukan");
+          if (c.supplierId !== data.supplierId) {
+            throw new VendorBillError(`${c.docNumber} bukan milik supplier ini`, "BUKAN_PEMASOK_INI");
+          }
+          if (c.status === "DIBATALKAN" || c.status === "LUNAS") {
+            throw new VendorBillError(`${c.docNumber} sudah ${c.status}`);
+          }
+          const open = Number(c.openAmount);
+          if (l.amount > open + EPS) {
+            throw new VendorBillError(`${c.docNumber}: potongan melebihi sisa open (${open})`);
+          }
+          // Negative amount reduces what Elorae owes the vendor on this bill.
+          baru.push({
+            type: "CMT_MATERIAL_CLAIM",
+            cmtMaterialClaimId: c.id,
+            qty: 1,
+            price: -l.amount,
+            amount: round2(-l.amount),
+            refPrice: l.amount,
+            koreksi: null,
+          });
+          claimApply.push({ claimId: c.id, amount: l.amount });
+        }
+      }
+
       const terms = poTerms.length > 0 ? Math.max(...poTerms) : supplier.paymentTermsDays ?? 0;
       const total = round2(baru.reduce((s, l) => s + Number(l.amount), 0));
       const docNumber = await generateDocNumber("VENDOR_BILL", tx);
@@ -374,6 +426,22 @@ export async function createVendorBill(
         const { koreksi, ...isi } = b;
         const line = await tx.vendorBillLine.create({ data: { ...isi, billId: bill.id }, select: { id: true } });
         if (koreksi) koreksiBaru.push({ ...koreksi, billLineId: line.id });
+      }
+      for (const a of claimApply) {
+        const c = await tx.cmtMaterialClaim.findUniqueOrThrow({
+          where: { id: a.claimId },
+          select: { openAmount: true, appliedAmount: true, totalAmount: true },
+        });
+        const openAmount = round2(Number(c.openAmount) - a.amount);
+        const appliedAmount = round2(Number(c.appliedAmount) + a.amount);
+        await tx.cmtMaterialClaim.update({
+          where: { id: a.claimId },
+          data: {
+            openAmount,
+            appliedAmount,
+            status: openAmount <= EPS ? "LUNAS" : "SEBAGIAN",
+          },
+        });
       }
 
       if (unbookedAmount >= 0.01) {

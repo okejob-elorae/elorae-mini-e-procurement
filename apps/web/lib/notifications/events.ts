@@ -11,6 +11,8 @@ import { prisma } from '@elorae/db';
 import { messaging } from '@/lib/firebase/admin';
 import { getActorName } from '@/lib/notifications/actor-name';
 import { getUsersWithPermission, sendNotificationToUsers } from '@/lib/notifications/recipients';
+import { accessoryHeadroom, sumIssuedForKey } from '@/lib/production/accessory-headroom';
+import { sumOkQtyForStep } from '@/lib/production/stage-events';
 
 const PO_OVERDUE_TYPE = 'PO_OVERDUE';
 const WO_OVERDUE_TYPE = 'WO_OVERDUE';
@@ -320,7 +322,10 @@ export async function checkAndSendAccessoriesPendingCMTNotifications(): Promise<
 
   const wos = await prisma.workOrder.findMany({
     where: { status: { in: ['ISSUED', 'IN_PRODUCTION'] } },
-    include: { issues: true },
+    include: {
+      issues: true,
+      stageEvents: { select: { stepId: true, disposition: true, qtyConfirmed: true } },
+    },
   });
 
   const accessoriesItemIds = new Set(
@@ -332,13 +337,53 @@ export async function checkAndSendAccessoriesPendingCMTNotifications(): Promise<
 
   const woIdsNeedingAccessories: string[] = [];
   for (const wo of wos) {
-    const plan = (Array.isArray(wo.consumptionPlan) ? wo.consumptionPlan : []) as Array<{ itemId: string; plannedQty?: number; issuedQty?: number }>;
+    const plan = (Array.isArray(wo.consumptionPlan) ? wo.consumptionPlan : []) as Array<{
+      itemId: string;
+      plannedQty?: number;
+      issuedQty?: number;
+      qtyRequired?: number;
+      wastePercent?: number;
+      unlockAfterStepId?: string | null;
+      itemType?: string;
+    }>;
     const issuedByItem = new Map<string, number>();
+    const issuedRows: Array<{ itemId: string; supplierId: string; qty: number }> = [];
     for (const issue of wo.issues) {
       const items = (issue.items as Array<{ itemId: string; qty: number }>) ?? [];
+      const supplierId = issue.supplierId ?? wo.vendorId ?? '';
       for (const line of items) {
         issuedByItem.set(line.itemId, (issuedByItem.get(line.itemId) ?? 0) + line.qty);
+        issuedRows.push({ itemId: line.itemId, supplierId, qty: line.qty });
       }
+    }
+    if (wo.custodyMode === 'CUSTODY') {
+      const okEvents = wo.stageEvents.map((e) => ({
+        stepId: e.stepId,
+        disposition: e.disposition,
+        qtyConfirmed: Number(e.qtyConfirmed),
+      }));
+      const supplierId = wo.vendorId ?? '';
+      const hasHeadroom = plan.some((p) => {
+        const isAcc =
+          p.itemType === 'ACCESSORIES' || (!p.itemType && accessoriesItemIds.has(p.itemId));
+        if (!isAcc || !p.unlockAfterStepId) return false;
+        const ok = sumOkQtyForStep(okEvents, p.unlockAfterStepId);
+        const issuedQty = sumIssuedForKey(issuedRows, p.itemId, supplierId);
+        const headroom = accessoryHeadroom({
+          planLine: {
+            itemId: p.itemId,
+            itemType: 'ACCESSORIES',
+            qtyRequired: Number(p.qtyRequired) || 0,
+            wastePercent: Number(p.wastePercent) || 0,
+            unlockAfterStepId: p.unlockAfterStepId,
+          },
+          unlockOkQty: ok,
+          issuedQty,
+        });
+        return Number.isFinite(headroom) && headroom > 0;
+      });
+      if (hasHeadroom) woIdsNeedingAccessories.push(wo.id);
+      continue;
     }
     const hasPending = plan.some(
       (p) =>

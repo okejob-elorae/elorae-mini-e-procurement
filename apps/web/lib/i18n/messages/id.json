@@ -2922,6 +2922,11 @@
     }
   },
   "workOrders": {
+    "custody": {
+      "HEADROOM_AKSESORIS": "Qty aksesoris melebihi headroom dari hasil tahap (BOM × qty OK).",
+      "WO_CUSTODY_BELUM_TUTUP": "Tutup custody aksesoris dulu (ack semua pengeluaran dan jelaskan residual) sebelum menyelesaikan atau membatalkan WO.",
+      "TANPA_AKSES_NOTA_DEBET": "Anda tidak punya izin membuat nota debet kekurangan aksesoris CMT."
+    },
     "completeWOBack": "Kembali",
     "completeWOReason": "Alasan (wajib)",
     "completeWODescription": "CMT tidak akan mengirim sisanya. WO ditutup di {actual} dari {planned}. Stok dan jurnal tidak berubah.",
@@ -14022,7 +14027,9 @@
     "dueDateHint": "Kosong: tanggal tagihan ditambah termin PO atau supplier",
     "notes": "Catatan",
     "fieldOptional": "opsional",
-    "linesRequiredHint": "Wajib centang minimal satu baris GRN atau step WO; qty tagih dan harga wajib pada setiap baris yang dicentang.",
+    "linesRequiredHint": "Wajib centang minimal satu baris GRN, step WO, atau nota debet aksesoris; qty/harga (atau jumlah potongan) wajib pada setiap baris yang dicentang.",
+    "cmtClaimsTitle": "Nota debet kekurangan aksesoris",
+    "cmtClaimsSubtitle": "Potongan dari custody WO (CmtMaterialClaim). Jumlah positif di sini mengurangi total tagihan ke pemasok; sisa open tetap bisa dipotong di tagihan berikutnya.",
     "colItem": "Item",
     "colReceived": "Diterima",
     "colBilled": "Sudah ditagih",
@@ -24347,7 +24354,9 @@
     "ALASAN_TERLALU_PANJANG": "Alasan pembatalan terlalu panjang (maksimal 190 huruf).",
     "CACAT_MELEBIHI_SETORAN": "Jumlah cacat tidak boleh lebih dari jumlah disetor.",
     "STOK_BELUM_CUKUP": "Stok bahan belum cukup untuk menerbitkan perintah kerja ini. Periksa kekurangan bahannya di rincian perintah kerja.",
-    "HARGA_KELUAR_TIDAK_DIKETAHUI": "Bahan tidak bisa dikembalikan karena harga saat bahan keluar tidak diketahui: kartu stok tidak menyimpan nilainya dan dokumen pengeluaran bahan juga tidak mencantumkan harga."
+    "HARGA_KELUAR_TIDAK_DIKETAHUI": "Bahan tidak bisa dikembalikan karena harga saat bahan keluar tidak diketahui: kartu stok tidak menyimpan nilainya dan dokumen pengeluaran bahan juga tidak mencantumkan harga.",
+    "HEADROOM_AKSESORIS": "Qty aksesoris melebihi headroom dari hasil tahap (BOM × qty OK).",
+    "WO_CUSTODY_BELUM_TUTUP": "Tutup custody aksesoris dulu (konfirmasi semua pengeluaran dan jelaskan residual) sebelum menyelesaikan atau membatalkan WO."
   },
   "grnErrors": {
     "PO_TIDAK_DITEMUKAN": "PO tidak ditemukan.",
@@ -24686,6 +24695,10 @@
       "work_orders_manage": {
         "label": "Jalankan perintah kerja",
         "keterangan": "Menerbitkan WO, mengeluarkan bahan, menerima barang jadi, dan membatalkan WO."
+      },
+      "cmt_material_claims_decide": {
+        "label": "Putuskan nota debet aksesoris CMT",
+        "keterangan": "Menutup custody aksesoris dengan membuat nota debet kekurangan bahan (CmtMaterialClaim) dan memotongnya di tagihan vendor. Tidak mengubah jumlah jasa langkah WO. Persetujuan — bawaannya hanya admin."
       },
       "nota_register_view": {
         "label": "Lihat register nota CMT",

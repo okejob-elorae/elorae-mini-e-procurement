@@ -13,6 +13,8 @@ export type ConsumptionRuleInput = {
   /** Variant scope (#437): null/empty = every colour / every size. */
   colorId?: string | null;
   size?: string | null;
+  unlockAfterServiceTypeId?: string | null;
+  consumedByServiceTypeId?: string | null;
 };
 
 // Save consumption rules (BOM) for a finished good
@@ -59,6 +61,8 @@ export async function saveConsumptionRules(
           notes: r.notes || null,
           colorId: r.colorId,
           size: r.size,
+          unlockAfterServiceTypeId: r.unlockAfterServiceTypeId?.trim() || null,
+          consumedByServiceTypeId: r.consumedByServiceTypeId?.trim() || null,
           isActive: true
         }))
       });
