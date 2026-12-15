@@ -97,10 +97,9 @@ export function DialogTerbitWo({
             <p className="font-medium text-destructive">{t("kainKurangJudul")}</p>
             <ul className="list-disc space-y-1 pl-5">
               {kain.map((k) => (
-                <li key={`${k.itemId}-${k.colorId ?? ""}`}>
-                  {t("kainKurangBaris", {
-                    kain: k.itemName,
-                    warna: k.colorName ?? "—",
+                <li key={`${k.reason}-${k.itemId}-${k.colorId ?? ""}`}>
+                  {t(k.reason === "rolls" ? "kainKurangRoll" : "kainKurangStok", {
+                    kain: k.colorName ? `${k.itemName} (${k.colorName})` : k.itemName,
                     need: k.need,
                     shortfall: k.shortfall,
                   })}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Decimal } from "decimal.js";
+import { buildVariantMix } from "@/lib/production/scoped-bom";
 import {
   evenRatios,
   fabricsForColor,
@@ -156,11 +157,9 @@ describe("size ratio and fabric pcs (#576)", () => {
         // Same path as export / edit rebuild (apportion), not raw Decimal multiply.
         const back = piecesFromPlannedRatios(total, rows);
         expect(back.map((b) => b.qty)).toEqual(pieces.map((p) => p.qty));
-        // scoped-bom multiply at 8dp stays within <0.5 of each whole piece for equal shares.
-        for (let i = 0; i < n; i++) {
-          const frac = new Decimal(total).mul(rows[i].ratioPercent).div(100);
-          expect(Math.abs(frac.toNumber() - pieces[i].qty)).toBeLessThan(0.5);
-        }
+        // The material plan reads the same whole pieces back from the stored shares.
+        const mix = buildVariantMix(new Decimal(total), rows, [], { byId: new Map(), byLabel: new Map() } as never);
+        expect(mix!.map((m) => m.qty.toNumber())).toEqual(pieces.map((p) => p.qty));
       }
     }
   });
