@@ -340,7 +340,7 @@ One line per known trap, and each line is a TRIGGER: **the situation you are in 
 - Touching a WO's or an issue's `rollBreakdown`? Entries are per material (`itemId`); match with `rollsForItem`, legacy entries fall back to `consumptionMaterialId`. → `docs/landmines/production.md`
 - Touching WO stage / accessory custody (`CUSTODY` mode)? Dual pointers unlock ≠ consume, one pair per material; headroom per WO (all suppliers) on effective OK (max, not sum) net of returns, under `lockWorkOrder`; Tutup before claim money and refuses every movement until reopened; unack blocks Tutup; debit note ≠ Receivable / ≠ WO_STEP mutation (bill journal `VENDOR_BILL_CMT_CLAIM`); LEGACY ungated. → `docs/landmines/production.md`
 - Editing a WO's steps or a step supplier? Once a stage event or per-step issue exists, refuse sequence/supplier/service changes and update the rest in place — never recreate. → `docs/landmines/production.md`
-- Saving a DRAFT WO short on fabric/rolls/size, or Terbitkan / fabric issue? Draft warns only; fabric short blocks Terbitkan (`KAIN_BELUM_CUKUP`) and DRAFT fabric issue; accessories short → Item Request at publish. Size ratio default on `ColorSizeRatio`. → `docs/landmines/production.md`
+- Saving a DRAFT WO short on fabric/rolls/size, or Terbitkan / issue from a DRAFT? Draft warns only; fabric short blocks Terbitkan (`KAIN_BELUM_CUKUP`) and any material issue from a DRAFT; accessories short → Item Request at publish. Size ratio default on `ColorSizeRatio`. → `docs/landmines/production.md`
 - Header vendor empty on create/update? Fill from first step supplier (`resolveWoHeaderVendorId`); refuse if neither; list filter matches step vendors too. → `docs/landmines/production.md`
 
 **Forecast**

@@ -132,7 +132,7 @@ async function normalizeWoRequests(tx: Prisma.TransactionClient, woId: string) {
     await tx.itemRequestLine.updateMany({ where: { requestId: { in: extraIds }, status: "OPEN" }, data: { status: "CANCELLED" } });
     await refreshHeaders(tx, extraIds);
   }
-  await syncOpenLines(tx, keeper.id, await getUncoveredShortages(tx, woId, await getWoShortages(wo)));
+  await syncOpenLines(tx, keeper.id, await getUncoveredShortages(tx, woId, await getWoShortages(wo, tx)));
 }
 
 /**
@@ -190,6 +190,48 @@ function resolveRequestGap(gap: WoShortage[], overrides: RequestLineOverride[] |
   return out;
 }
 
+async function createOpenRequest(
+  tx: Prisma.TransactionClient,
+  wo: { id: string; docNumber: string; targetDate: Date | null },
+  userId: string,
+  wanted: WoShortage[],
+) {
+  const docNumber = await generateDocNumber("ITEMREQ", tx);
+  return tx.itemRequest.create({
+    data: {
+      docNumber,
+      sourceWoId: wo.id,
+      neededBy: wo.targetDate,
+      notes: `Kekurangan bahan ${wo.docNumber}`,
+      createdById: userId,
+      lines: { create: wanted.map((s) => ({ itemId: s.itemId, qty: s.shortage, uomId: s.uomId })) },
+    },
+    select: { id: true, docNumber: true },
+  });
+}
+
+/**
+ * Terbitkan (#576): short accessories do not hold the WO back, so its uncovered gap must be with
+ * purchasing from that moment. Brings the OPEN request up to date, or creates one when the WO has
+ * none. A material purchasing cancelled for this WO is not asked for again; the WO page still
+ * offers it by hand. Returns the new request, null when none was needed. Runs in the caller's
+ * transaction, with the WO row already locked.
+ */
+export async function ensureRequestForWo(tx: Prisma.TransactionClient, woId: string, userId: string) {
+  await normalizeWoRequests(tx, woId);
+  const wo = await tx.workOrder.findUnique({ where: { id: woId }, select: woSelect });
+  if (!wo || !woMasihButuhBahan(wo.status)) return null;
+  if ((await tx.itemRequest.count({ where: { sourceWoId: woId, status: "OPEN" } })) > 0) return null;
+  const cancelled = await tx.itemRequestLine.findMany({
+    where: { status: "CANCELLED", request: { sourceWoId: woId } },
+    select: { itemId: true },
+  });
+  const skip = new Set(cancelled.map((l) => l.itemId));
+  const gap = (await getUncoveredShortages(tx, woId, await getWoShortages(wo, tx))).filter((g) => !skip.has(g.itemId));
+  if (gap.length === 0) return null;
+  return createOpenRequest(tx, { id: woId, ...wo }, userId, gap);
+}
+
 /**
  * One request per WO that still needs materials, a line per short material not already on order.
  * Idempotent: an OPEN request for the WO is brought up to date and returned instead of a second one.
@@ -209,7 +251,7 @@ export async function createRequestFromWo(
       throw new ItemRequestError("Request Item hanya bisa dibuat dari WO yang masih membutuhkan bahan");
     }
 
-    const gap = await getUncoveredShortages(tx, woId, await getWoShortages(wo));
+    const gap = await getUncoveredShortages(tx, woId, await getWoShortages(wo, tx));
     const wanted = resolveRequestGap(gap, lines);
     const existing = await tx.itemRequest.findFirst({
       where: { sourceWoId: woId, status: "OPEN" },
@@ -221,18 +263,7 @@ export async function createRequestFromWo(
     }
     if (wanted.length === 0) throw new ItemRequestError("Tidak ada kekurangan bahan yang belum dipesan untuk WO ini");
 
-    const docNumber = await generateDocNumber("ITEMREQ", tx);
-    const request = await tx.itemRequest.create({
-      data: {
-        docNumber,
-        sourceWoId: woId,
-        neededBy: wo.targetDate,
-        notes: `Kekurangan bahan ${wo.docNumber}`,
-        createdById: userId,
-        lines: { create: wanted.map((s) => ({ itemId: s.itemId, qty: s.shortage, uomId: s.uomId })) },
-      },
-      select: { id: true, docNumber: true },
-    });
+    const request = await createOpenRequest(tx, { id: woId, ...wo }, userId, wanted);
     return { ...request, created: true };
   });
 }

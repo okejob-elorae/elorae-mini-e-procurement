@@ -45,12 +45,14 @@ function issuedByItem(raw: unknown): Map<string, Decimal> {
 /**
  * Materials the WO still needs beyond what is on hand right now. Same plan `createWorkOrder`
  * builds; when `consumptionPlan` is present, need is remaining (planned − issued) so a partial
- * issue does not overstate the purchase gap.
+ * issue does not overstate the purchase gap. Inside a transaction pass it as `db`: after an issue
+ * the plan and the on-hand must come from the same moment.
  */
-export async function getWoShortages(wo: WoForShortage): Promise<WoShortage[]> {
+export async function getWoShortages(wo: WoForShortage, db?: MaterialPlanOptions["db"]): Promise<WoShortage[]> {
   const raw = typeof wo.skuBreakdown === "string" ? JSON.parse(wo.skuBreakdown) : wo.skuBreakdown;
   const plan = await generateMaterialPlan(wo.finishedGoodId, new Decimal(wo.plannedQty.toString()), {
     skuBreakdown: wo.outputMode === "SKU" ? ((raw ?? null) as MaterialPlanOptions["skuBreakdown"]) : null,
+    db,
   });
   const issued = wo.consumptionPlan !== undefined ? issuedByItem(wo.consumptionPlan) : null;
   return plan

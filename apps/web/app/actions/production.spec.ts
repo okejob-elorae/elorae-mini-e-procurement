@@ -77,6 +77,7 @@ vi.mock("@/lib/production/biaya-penerimaan-queries", async () => {
 vi.mock("@/lib/jubelio/antre-push-stok", () => ({ antrekanPushStok: vi.fn(async () => ({})) }));
 vi.mock("@/lib/item-requests/mutations", () => ({
   cancelOpenLinesForWo: vi.fn(async () => {}),
+  ensureRequestForWo: vi.fn(async () => null),
   getUncoveredShortages: vi.fn(async () => []),
   syncRequestForWo: vi.fn(async () => {}),
 }));
@@ -421,8 +422,6 @@ describe("issueWorkOrder publish (fabric gate #576)", () => {
       workOrder: { findUnique: vi.fn().mockResolvedValue(wo), update: vi.fn() },
       inventoryValue: { findMany: vi.fn().mockResolvedValue([]) },
       fabricRoll: { findMany: vi.fn().mockResolvedValue([]) },
-      materialIssue: { findMany: vi.fn().mockResolvedValue([]) },
-      stockAdjustment: { findMany: vi.fn().mockResolvedValue([]) },
     };
   }
 

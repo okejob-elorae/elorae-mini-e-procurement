@@ -46,7 +46,7 @@ import { resolveWoLeadTimeFields } from '@/lib/leadtime/wo-snapshot';
 import { computeActualLeadDays } from '@/lib/leadtime/calculations';
 import { formatDateOnlyJakarta } from '@/lib/date-only';
 import { getWoShortages, woMasihButuhBahan, type WoShortage } from '@/lib/item-requests/shortage';
-import { cancelOpenLinesForWo, getUncoveredShortages, syncRequestForWo } from '@/lib/item-requests/mutations';
+import { cancelOpenLinesForWo, ensureRequestForWo, getUncoveredShortages, syncRequestForWo } from '@/lib/item-requests/mutations';
 import { applyChainSignal } from '@/lib/leadtime/auto-confirm';
 import { toReceiptRefusal, type ReceiptRefusal, type ReceiptRefusalCode } from "@/lib/inventory/receipt-refusal";
 import { WorkOrderNotFoundError } from "@/lib/inventory/receipt-errors";
@@ -814,32 +814,12 @@ function parseWoRolls(raw: unknown): RollEntry[] {
   return Array.isArray(arr) ? (arr as RollEntry[]) : [];
 }
 
-/** Fabric per item already issued to this WO, from the issues' item lines. */
-function issuedFabricQtyByItem(issues: Array<{ items: unknown }>): Map<string, number> {
-  const out = new Map<string, number>();
-  for (const iss of issues) {
-    const raw = typeof iss.items === "string" ? (() => { try { return JSON.parse(iss.items); } catch { return null; } })() : iss.items;
-    if (!Array.isArray(raw)) continue;
-    for (const line of raw) {
-      const itemId = typeof line?.itemId === "string" ? line.itemId : "";
-      const qty = Number(line?.qty);
-      if (!itemId || !Number.isFinite(qty) || !(qty > 0)) continue;
-      out.set(itemId, (out.get(itemId) ?? 0) + qty);
-    }
-  }
-  return out;
-}
-
 /**
  * Fabric shortfalls that block Terbitkan / fabric issue (#576).
  * Always use the caller's tx client inside a write transaction — never the global prisma.
- * A DRAFT may already have drawn fabric: what this WO still holds (issued less returned) counts
- * next to on-hand, so neither a second issue nor Terbitkan is blocked by its own fabric.
  */
 async function loadFabricShortfallsForWo(
   wo: {
-    id: string;
-    vendorId: string;
     finishedGoodId: string;
     plannedQty: unknown;
     outputMode: string;
@@ -847,7 +827,7 @@ async function loadFabricShortfallsForWo(
     consumptionMaterialId?: string | null;
     rollBreakdown?: unknown;
   },
-  client: Parameters<typeof readWoReturns>[0] = prisma,
+  client: Pick<typeof prisma, "inventoryValue" | "fabricRoll"> = prisma,
 ): Promise<FabricShortfall[]> {
   const rawSku = typeof wo.skuBreakdown === "string" ? JSON.parse(wo.skuBreakdown) : wo.skuBreakdown;
   const plan = await generateMaterialPlan(wo.finishedGoodId, new Decimal(String(wo.plannedQty)), {
@@ -871,7 +851,7 @@ async function loadFabricShortfallsForWo(
   );
   const rolls = withRollColors(withRollItemIds(parseWoRolls(wo.rollBreakdown), wo.consumptionMaterialId ?? null), needs);
   const itemIds = [...new Set(needs.map((n) => n.itemId))];
-  const [stockRows, rollItems, priorIssues, returns] = await Promise.all([
+  const [stockRows, rollItems] = await Promise.all([
     client.inventoryValue.findMany({
       where: { itemId: { in: itemIds } },
       select: { itemId: true, qtyOnHand: true },
@@ -881,16 +861,10 @@ async function loadFabricShortfallsForWo(
       select: { itemId: true },
       distinct: ["itemId"],
     }),
-    client.materialIssue.findMany({ where: { woId: wo.id, issueType: "FABRIC" }, select: { items: true } }),
-    readWoReturns(client, wo.id, wo.vendorId),
   ]);
   const onHand = new Map<string, number>();
   for (const r of stockRows) {
     onHand.set(r.itemId, (onHand.get(r.itemId) ?? 0) + Number(r.qtyOnHand));
-  }
-  for (const [itemId, issued] of issuedFabricQtyByItem(priorIssues)) {
-    const returned = returns.filter((r) => r.itemId === itemId).reduce((s, r) => s + r.qty, 0);
-    onHand.set(itemId, (onHand.get(itemId) ?? 0) + Math.max(0, issued - returned));
   }
   return fabricShortfalls({
     needs,
@@ -916,7 +890,7 @@ export async function issueWorkOrder(id: string, claimedUserId?: string) {
   if (claimedUserId) assertActor(session.user.id, claimedUserId);
   const userId = session.user.id;
 
-  const docNumber = await runSerializable(async (tx) => {
+  const { docNumber, permintaan } = await runSerializable(async (tx) => {
     // Re-read under the WO row lock: serializes a double click and a concurrent WO edit or a
     // Request Item conversion. The stock re-check reads committed on-hand without locking it, so
     // it narrows but does not close the window for a stock move (no reservation on Issue).
@@ -940,7 +914,7 @@ export async function issueWorkOrder(id: string, claimedUserId?: string) {
     if (wo.status !== 'DRAFT') throw tolakTerbitWo('WO_SUDAH_TERBIT');
 
     // Fabric short blocks Terbitkan (#576); accessories short only warn + Item Request after.
-    const kain = await loadFabricShortfallsForWo({ ...wo, id }, tx);
+    const kain = await loadFabricShortfallsForWo(wo, tx);
     if (kain.length > 0) throw tolakTerbitWo('KAIN_BELUM_CUKUP', { kain });
 
     // From the locked row, so a vendor or qty edit made meanwhile is what gets snapshotted.
@@ -959,10 +933,19 @@ export async function issueWorkOrder(id: string, claimedUserId?: string) {
           : {}),
       }
     });
-    // Accessory (and any remaining) uncovered shortages → OPEN Item Request; fabric already OK.
-    await syncRequestForWo(tx, id);
-    return wo.docNumber;
+    // What is still short after the fabric check becomes an Item Request with the publish.
+    return { docNumber: wo.docNumber, permintaan: await ensureRequestForWo(tx, id, userId) };
   });
+  if (permintaan) {
+    await logAudit({
+      userId,
+      action: 'CREATE',
+      entityType: 'ItemRequest',
+      entityId: permintaan.id,
+      changes: { after: { docNumber: permintaan.docNumber, sourceWoId: id } },
+    });
+    revalidatePath('/backoffice/item-requests');
+  }
 
   getActorName(userId)
     .then((triggeredByName) =>
@@ -978,7 +961,7 @@ export async function issueWorkOrder(id: string, claimedUserId?: string) {
  * BOM shortages for a WO that still needs materials, its Request Item (the OPEN one, else the
  * latest live one), and what purchasing can do: `create` a request for a gap nothing covers, or
  * `update` the OPEN request when its lines no longer match the gap (a stock move or PO change).
- * Publish no longer requires stock; short WOs can run and still raise requests.
+ * Publish needs its fabric covered, not its accessories; a short WO can run and still raise requests.
  */
 export async function getWorkOrderShortages(woId: string): Promise<{
   shortages: WoShortage[];
@@ -1068,8 +1051,6 @@ export async function getFabricShortfallsAction(woId: string): Promise<FabricSho
   const wo = await prisma.workOrder.findUnique({
     where: { id: woId },
     select: {
-      id: true,
-      vendorId: true,
       finishedGoodId: true,
       plannedQty: true,
       outputMode: true,
@@ -1278,9 +1259,11 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
     }
     if (wo.custodyClosedAt) throw tolakKeluarBahan('CUSTODY_DITUTUP');
 
-    // DRAFT can still issue today; fabric must pass the same Terbitkan gate (#576).
-    if (wo.status === "DRAFT" && validated.issueType === "FABRIC") {
-      const kain = await loadFabricShortfallsForWo({ ...wo, id: validated.woId }, tx);
+    // Any issue from a DRAFT puts the WO in production, so it must pass the Terbitkan gate (#576).
+    // Issuing accessories first would otherwise start a WO whose fabric is not there.
+    const dariDraf = wo.status === "DRAFT";
+    if (dariDraf) {
+      const kain = await loadFabricShortfallsForWo(wo, tx);
       if (kain.length > 0) {
         throw tolakKeluarBahan(
           "KAIN_BELUM_CUKUP",
@@ -1573,7 +1556,9 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
       }
     });
     // Stock left the warehouse — resize / drop OPEN Request Item lines to the new uncovered gap.
-    await syncRequestForWo(tx, data.woId);
+    // Straight from a DRAFT there was no Terbitkan to raise the request, so this does it.
+    if (dariDraf) await ensureRequestForWo(tx, data.woId, userId);
+    else await syncRequestForWo(tx, data.woId);
 
     const hasil: HasilKeluarBahan = {
       id: issue.id,
