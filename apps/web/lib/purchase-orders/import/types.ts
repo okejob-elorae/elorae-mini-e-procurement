@@ -8,11 +8,13 @@ export const PO_IMPORT_UOMS_SHEET = "Master Satuan";
 export const PO_IMPORT_GUIDE_SHEET = "Petunjuk";
 
 export const PO_IMPORT_MAX_GROUP_LENGTH = 64;
+export const PO_IMPORT_MAX_DOC_NUMBER_LENGTH = 64;
 export const PO_IMPORT_MAX_LINE_NOTES_LENGTH = 191;
 export const PO_IMPORT_MAX_TEXT_LENGTH = 5000;
 export const PO_IMPORT_DROPDOWN_LAST_ROW = PO_IMPORT_MAX_ROWS + 1;
 
 export const PO_IMPORT_COLUMNS = [
+  { key: "docNumber", header: "No. PO", required: true },
   { key: "poGroup", header: "Grup PO", required: true },
   { key: "supplierCode", header: "Kode Pemasok", required: true },
   { key: "itemSku", header: "SKU Barang", required: true },
@@ -33,6 +35,7 @@ export type PoImportColumnKey = (typeof PO_IMPORT_COLUMNS)[number]["key"];
 
 export type PoImportRow = {
   row: number;
+  docNumber: string;
   poGroup: string;
   supplierCode: string;
   itemSku: string;
@@ -76,6 +79,9 @@ export const PO_IMPORT_ERROR_CODES = [
   "VARIANT_NOT_ALLOWED",
   "UNKNOWN_UOM",
   "INCONSISTENT_PO_HEADER",
+  "DUPLICATE_DOC_NUMBER",
+  "DOC_NUMBER_EXISTS",
+  "COMMIT_FAILED",
 ] as const;
 
 export type PoImportErrorCode = (typeof PO_IMPORT_ERROR_CODES)[number];
@@ -114,6 +120,7 @@ export type PoImportPreviewLine = {
 };
 
 export type PoImportPreviewGroup = {
+  docNumber: string;
   poGroup: string;
   supplierCode: string;
   supplierName: string | null;
@@ -139,6 +146,7 @@ export type PoImportPlannedLine = {
 };
 
 export type PoImportPlannedOrder = {
+  docNumber: string;
   poGroup: string;
   supplierId: string;
   supplierName: string;
@@ -180,6 +188,12 @@ export type PoImportCommitResult =
   | ({ status: "invalid" } & PoImportValidatedResult)
   | { status: "created"; orders: PoImportCreatedSummary[]; lineCount: number }
   | { status: "failed" };
+
+/** One PO at a time — used by the progress UI so each No. PO can succeed or fail alone. */
+export type PoImportCommitOneResult =
+  | { status: "forbidden" }
+  | { status: "created"; order: PoImportCreatedSummary }
+  | { status: "failed"; code: PoImportErrorCode; detail: string | null };
 
 export type PoTemplateMasterData = {
   suppliers: Array<{ code: string; name: string; paymentTermsDays: number | null }>;

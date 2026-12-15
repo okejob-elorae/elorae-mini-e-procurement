@@ -85,6 +85,7 @@ d("createPurchaseOrdersFromImport (test bed only)", () => {
       {
         orders: [
           {
+            docNumber: `PO/IMP/${token}-1`,
             poGroup: "PO-1",
             supplierId,
             supplierName: "Pemasok Import Uji",
@@ -115,6 +116,7 @@ d("createPurchaseOrdersFromImport (test bed only)", () => {
             ],
           },
           {
+            docNumber: `PO/IMP/${token}-2`,
             poGroup: "PO-2",
             supplierId,
             supplierName: "Pemasok Import Uji",
@@ -142,9 +144,8 @@ d("createPurchaseOrdersFromImport (test bed only)", () => {
 
     poIds.push(...created.map((c) => c.id));
     expect(created).toHaveLength(2);
-    expect(created[0].docNumber).toBeTruthy();
-    expect(created[1].docNumber).toBeTruthy();
-    expect(created[0].docNumber).not.toBe(created[1].docNumber);
+    expect(created[0].docNumber).toBe(`PO/IMP/${token}-1`);
+    expect(created[1].docNumber).toBe(`PO/IMP/${token}-2`);
     // 10*100k (excl 11% -> 110k) + 20*5k (incl) = subtotal 1,100,000 + tax 110,000 = 1,210,000
     expect(created[0].grandTotal).toBe(1_210_000);
     expect(created[1].grandTotal).toBe(50_000);

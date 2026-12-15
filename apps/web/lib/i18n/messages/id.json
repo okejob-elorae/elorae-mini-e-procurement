@@ -2861,7 +2861,7 @@
     "summary": "{pos} PO, {lines} baris barang",
     "errorsTitle": "{count} error ditemukan",
     "fixAndReupload": "Perbaiki {count} error di file lalu upload ulang. Tidak ada PO yang dibuat selama masih ada error.",
-    "readyToCommit": "Semua referensi cocok dengan data master. PO akan dibuat dengan status DRAFT.",
+    "readyToCommit": "Semua referensi cocok dengan data master. Setiap No. PO akan dibuat sebagai DRAFT; progress ditampilkan per PO.",
     "colRow": "Baris",
     "colColumn": "Kolom",
     "colMessage": "Masalah",
@@ -2884,13 +2884,22 @@
     "metaDue": "Jatuh tempo: {value}",
     "commit": "Buat {count} PO",
     "committing": "Membuat PO…",
+    "progressTitle": "Progress import PO",
+    "progressOverall": "{done} dari {total} PO",
+    "progressPending": "Menunggu",
+    "progressRunning": "Membuat…",
+    "progressOk": "Berhasil",
+    "progressError": "Gagal",
     "commitFailed": "Import gagal. File masih dimuat, coba lagi.",
     "checkFailed": "File tidak bisa diperiksa. Coba lagi.",
     "retry": "Coba lagi",
     "templateFailed": "Template gagal diunduh. Muat ulang halaman lalu coba lagi.",
     "forbidden": "Anda tidak punya izin membuat Purchase Order.",
     "doneTitle": "{count} PO ({lines} baris barang) berhasil dibuat",
+    "donePartialTitle": "{ok} berhasil, {fail} gagal ({lines} baris barang tersimpan)",
     "doneSubtitle": "Semua PO dibuat dalam status DRAFT. Buka masing-masing PO untuk meninjau atau mengirim ke pemasok.",
+    "donePartialSubtitle": "PO yang berhasil tersimpan sebagai DRAFT. Perbaiki No. PO yang gagal lalu import ulang hanya baris tersebut.",
+    "failedListTitle": "PO yang gagal",
     "importAnother": "Import file lain",
     "err": {
       "NOT_XLSX": "File harus berformat .xlsx.",
@@ -2918,7 +2927,10 @@
       "UNKNOWN_VARIANT": "SKU varian \"{detail}\" tidak terdaftar pada barang ini di Master Produk.",
       "VARIANT_NOT_ALLOWED": "Barang {detail} tidak memiliki varian. Kosongkan kolom SKU Varian.",
       "UNKNOWN_UOM": "Satuan \"{detail}\" tidak ditemukan atau tidak aktif di Master Satuan.",
-      "INCONSISTENT_PO_HEADER": "Berbeda dengan baris {detail} untuk Grup PO yang sama."
+      "INCONSISTENT_PO_HEADER": "Berbeda dengan baris {detail} untuk Grup PO yang sama.",
+      "DUPLICATE_DOC_NUMBER": "No. PO sama dengan baris {detail} di Grup PO lain dalam file ini.",
+      "DOC_NUMBER_EXISTS": "No. PO \"{detail}\" sudah ada di Daftar PO.",
+      "COMMIT_FAILED": "Gagal membuat PO \"{detail}\". Coba lagi."
     }
   },
   "workOrders": {

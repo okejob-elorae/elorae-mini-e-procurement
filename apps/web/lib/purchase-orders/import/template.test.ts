@@ -56,6 +56,7 @@ describe("buildPoImportTemplate", () => {
 
     const poRows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[PO_IMPORT_SHEET], { header: 1 });
     expect(poRows[0]).toEqual([
+      "No. PO *",
       "Grup PO *",
       "Kode Pemasok *",
       "SKU Barang *",
@@ -115,18 +116,18 @@ describe("buildPoImportTemplate", () => {
     expect(guideXml).toContain(`state="frozen"`);
 
     expect(poXml).toContain(`state="frozen"`);
-    expect(poXml).toContain(`<c r="B2" s="8"/>`);
+    expect(poXml).toContain(`<c r="C2" s="8"/>`);
     expect(poXml).toContain(`<c r="A2" s="7"/>`);
     expect(poXml).toContain(`<dataValidations count="5">`);
-    expect(poXml).toContain(`sqref="B2:B${last}"`);
-    expect(poXml).toContain(`<formula1>'Master Pemasok'!$A$2:$A$3</formula1>`);
     expect(poXml).toContain(`sqref="C2:C${last}"`);
-    expect(poXml).toContain(`<formula1>'Master Barang'!$A$2:$A$3</formula1>`);
+    expect(poXml).toContain(`<formula1>'Master Pemasok'!$A$2:$A$3</formula1>`);
     expect(poXml).toContain(`sqref="D2:D${last}"`);
+    expect(poXml).toContain(`<formula1>'Master Barang'!$A$2:$A$3</formula1>`);
+    expect(poXml).toContain(`sqref="E2:E${last}"`);
     expect(poXml).toContain(`<formula1>'Master Varian'!$A$2:$A$3</formula1>`);
-    expect(poXml).toContain(`sqref="G2:G${last}"`);
-    expect(poXml).toContain(`<formula1>'Master Satuan'!$A$2:$A$3</formula1>`);
     expect(poXml).toContain(`sqref="H2:H${last}"`);
+    expect(poXml).toContain(`<formula1>'Master Satuan'!$A$2:$A$3</formula1>`);
+    expect(poXml).toContain(`sqref="I2:I${last}"`);
     expect(poXml).toContain(`<formula1>"Ya,Tidak"</formula1>`);
   });
 
@@ -141,10 +142,10 @@ describe("buildPoImportTemplate", () => {
 
     expect(poXml).toContain(`<dataValidations count="4">`);
     expect(poXml).not.toContain("Master Varian");
-    expect(poXml).toContain(`sqref="B2:B${PO_IMPORT_DROPDOWN_LAST_ROW}"`);
     expect(poXml).toContain(`sqref="C2:C${PO_IMPORT_DROPDOWN_LAST_ROW}"`);
-    expect(poXml).toContain(`sqref="G2:G${PO_IMPORT_DROPDOWN_LAST_ROW}"`);
+    expect(poXml).toContain(`sqref="D2:D${PO_IMPORT_DROPDOWN_LAST_ROW}"`);
     expect(poXml).toContain(`sqref="H2:H${PO_IMPORT_DROPDOWN_LAST_ROW}"`);
+    expect(poXml).toContain(`sqref="I2:I${PO_IMPORT_DROPDOWN_LAST_ROW}"`);
   });
 
   it("pre-styled empty rows in the blank template are ignored by parsePoImportWorkbook", () => {

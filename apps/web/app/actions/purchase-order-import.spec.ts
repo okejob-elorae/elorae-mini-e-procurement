@@ -42,12 +42,14 @@ function sampleLookups(): PoImportLookups {
     ]),
     inactiveItemSkus: new Set(),
     activeUomsByCode: new Map([["pcs", { id: "uom_pcs", code: "PCS" }]]),
+    existingDocNumbers: new Set(),
   };
 }
 
 const VALID_ROWS: PoImportRow[] = [
   {
     row: 2,
+    docNumber: "PO/2026/0007",
     poGroup: "PO-1",
     supplierCode: "SUP-001",
     itemSku: "ACC-001",
@@ -101,7 +103,7 @@ describe("purchase-order-import server actions", () => {
     mockWriter.mockResolvedValue([
       {
         id: "po_1",
-        docNumber: "PO/2026/12/0001",
+        docNumber: "PO/2026/0007",
         poGroup: "PO-1",
         supplierName: "PT Tekstil Jaya",
         lineCount: 1,
@@ -115,7 +117,7 @@ describe("purchase-order-import server actions", () => {
       orders: [
         {
           id: "po_1",
-          docNumber: "PO/2026/12/0001",
+          docNumber: "PO/2026/0007",
           poGroup: "PO-1",
           supplierName: "PT Tekstil Jaya",
           lineCount: 1,
@@ -125,6 +127,7 @@ describe("purchase-order-import server actions", () => {
       lineCount: 1,
     });
     expect(mockWriter).toHaveBeenCalledOnce();
+    expect(mockWriter.mock.calls[0][0].orders[0].docNumber).toBe("PO/2026/0007");
     expect(mockRevalidate).toHaveBeenCalledWith("/backoffice/purchase-orders");
   });
 

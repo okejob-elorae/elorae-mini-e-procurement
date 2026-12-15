@@ -2861,7 +2861,7 @@
     "summary": "{pos} PO(s), {lines} line item(s)",
     "errorsTitle": "{count} error(s) found",
     "fixAndReupload": "Fix {count} error(s) in the file and upload again. No POs are created while errors remain.",
-    "readyToCommit": "All references match master data. POs will be created in DRAFT status.",
+    "readyToCommit": "All references match master data. Each No. PO will be created as DRAFT; progress is shown per PO.",
     "colRow": "Row",
     "colColumn": "Column",
     "colMessage": "Issue",
@@ -2884,13 +2884,22 @@
     "metaDue": "Due date: {value}",
     "commit": "Create {count} PO(s)",
     "committing": "Creating POs…",
+    "progressTitle": "PO import progress",
+    "progressOverall": "{done} of {total} POs",
+    "progressPending": "Waiting",
+    "progressRunning": "Creating…",
+    "progressOk": "Done",
+    "progressError": "Failed",
     "commitFailed": "Import failed. Your file is still loaded, try again.",
     "checkFailed": "Could not check the file. Try again.",
     "retry": "Try again",
     "templateFailed": "Could not download the template. Reload and try again.",
     "forbidden": "You do not have permission to create Purchase Orders.",
     "doneTitle": "{count} PO(s) ({lines} line items) created",
+    "donePartialTitle": "{ok} created, {fail} failed ({lines} line items saved)",
     "doneSubtitle": "All POs were created in DRAFT status. Open each PO to review or submit to the supplier.",
+    "donePartialSubtitle": "Successful POs were saved as DRAFT. Fix the failed No. PO values and re-import only those rows.",
+    "failedListTitle": "Failed POs",
     "importAnother": "Import another file",
     "err": {
       "NOT_XLSX": "File must be in .xlsx format.",
@@ -2918,7 +2927,10 @@
       "UNKNOWN_VARIANT": "Variant SKU \"{detail}\" is not defined on this item in Master Items.",
       "VARIANT_NOT_ALLOWED": "Item {detail} has no variants. Leave Variant SKU blank.",
       "UNKNOWN_UOM": "UOM \"{detail}\" was not found or is inactive in Master UOM.",
-      "INCONSISTENT_PO_HEADER": "Differs from row {detail} for the same PO Group."
+      "INCONSISTENT_PO_HEADER": "Differs from row {detail} for the same PO Group.",
+      "DUPLICATE_DOC_NUMBER": "No. PO matches row {detail} in another PO Group in this file.",
+      "DOC_NUMBER_EXISTS": "No. PO \"{detail}\" already exists in the Purchase Order list.",
+      "COMMIT_FAILED": "Could not create PO \"{detail}\". Try again."
     }
   },
   "workOrders": {

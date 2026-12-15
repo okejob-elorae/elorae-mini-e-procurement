@@ -77,9 +77,13 @@ export async function loadPoTemplateMasterData(): Promise<PoTemplateMasterData> 
  * Loads the authoritative database dataset for strict PO import validation.
  * Every referencing column (supplier, item, variant, UOM) must exist here; nothing is ever
  * created on-the-fly during import.
+ *
+ * `docNumberCandidates` are the No. PO values from the uploaded file — only those are
+ * checked against existing `PurchaseOrder.docNumber` rows (exact match).
  */
-export async function loadPoImportLookups(): Promise<PoImportLookups> {
-  const [suppliers, items, uoms] = await Promise.all([
+export async function loadPoImportLookups(docNumberCandidates: string[] = []): Promise<PoImportLookups> {
+  const uniqueDocNumbers = [...new Set(docNumberCandidates.map((d) => d.trim()).filter((d) => d !== ""))];
+  const [suppliers, items, uoms, existingDocRows] = await Promise.all([
     prisma.supplier.findMany({
       select: {
         id: true,
@@ -105,6 +109,12 @@ export async function loadPoImportLookups(): Promise<PoImportLookups> {
       where: { isActive: true },
       select: { id: true, code: true },
     }),
+    uniqueDocNumbers.length === 0
+      ? Promise.resolve([] as Array<{ docNumber: string }>)
+      : prisma.purchaseOrder.findMany({
+          where: { docNumber: { in: uniqueDocNumbers } },
+          select: { docNumber: true },
+        }),
   ]);
 
   const activeSuppliersByCode = new Map<string, { id: string; code: string; name: string; paymentTermsDays: number | null }>();
@@ -171,5 +181,6 @@ export async function loadPoImportLookups(): Promise<PoImportLookups> {
     activeItemsBySku,
     inactiveItemSkus,
     activeUomsByCode,
+    existingDocNumbers: new Set(existingDocRows.map((r) => r.docNumber)),
   };
 }

@@ -20,6 +20,11 @@ import {
 const TEMPLATE_GUIDE: string[][] = [
   ["Kolom", "Wajib", "Keterangan"],
   [
+    "No. PO *",
+    "Ya",
+    "Nomor PO yang akan disimpan di sistem (contoh: PO/2026/0007). Harus unik di file dan belum dipakai di Daftar PO. Sama di semua baris dalam satu Grup PO.",
+  ],
+  [
     "Grup PO *",
     "Ya",
     "Penanda pengelompokan baris, misalnya PO-1, PO-2. Baris dengan Grup PO yang sama akan dibuat menjadi SATU Purchase Order dengan beberapa baris barang.",
@@ -81,15 +86,15 @@ const TEMPLATE_GUIDE: string[][] = [
     "Pemasok, Barang, Varian, dan Satuan wajib berasal dari data master yang sudah ada di sistem. Import Excel tidak pernah membuat data master baru.",
   ],
   [
-    "Semua atau tidak sama sekali",
+    "Validasi dulu, buat per PO",
     "",
-    "Jika ada satu saja error, tidak ada PO yang dibuat. Perbaiki file lalu upload ulang. Semua PO hasil import dibuat dengan status DRAFT.",
+    "Semua error harus diperbaiki sebelum tombol Buat aktif. Saat membuat, setiap No. PO diproses sendiri — yang gagal ditandai dengan alasan, yang berhasil tetap tersimpan sebagai DRAFT.",
   ],
 ];
 
 const PO_TEMPLATE_HEADERS = PO_IMPORT_COLUMNS.map((c) => (c.required ? `${c.header} *` : c.header));
-const PO_COL_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"] as const;
-const PO_DROPDOWN_COLS = new Set<string>(["B", "C", "D", "G", "H"]);
+const PO_COL_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O"] as const;
+const PO_DROPDOWN_COLS = new Set<string>(["C", "D", "E", "H", "I"]);
 const PO_PREFORMATTED_LAST_ROW = 51;
 
 function sheetFormulaRange(sheetName: string, lastRow: number): string {
@@ -108,6 +113,7 @@ export function buildPoImportTemplate(master: PoTemplateMasterData): Buffer {
   // 2. Main PO entry sheet (required columns marked with *)
   const poSheet = XLSX.utils.aoa_to_sheet([PO_TEMPLATE_HEADERS]);
   poSheet["!cols"] = [
+    { wch: 18 }, // No. PO *
     { wch: 16 }, // Grup PO *
     { wch: 22 }, // Kode Pemasok *
     { wch: 24 }, // SKU Barang *
@@ -168,7 +174,7 @@ export function buildPoImportTemplate(master: PoTemplateMasterData): Buffer {
 
   if (master.suppliers.length > 0) {
     validations.push({
-      sqref: `B2:B${lastRow}`,
+      sqref: `C2:C${lastRow}`,
       formula1: sheetFormulaRange(PO_IMPORT_SUPPLIERS_SHEET, master.suppliers.length + 1),
       allowBlank: false,
       promptTitle: "Kode Pemasok *",
@@ -180,7 +186,7 @@ export function buildPoImportTemplate(master: PoTemplateMasterData): Buffer {
 
   if (master.items.length > 0) {
     validations.push({
-      sqref: `C2:C${lastRow}`,
+      sqref: `D2:D${lastRow}`,
       formula1: sheetFormulaRange(PO_IMPORT_ITEMS_SHEET, master.items.length + 1),
       allowBlank: false,
       promptTitle: "SKU Barang *",
@@ -192,7 +198,7 @@ export function buildPoImportTemplate(master: PoTemplateMasterData): Buffer {
 
   if (master.variants.length > 0) {
     validations.push({
-      sqref: `D2:D${lastRow}`,
+      sqref: `E2:E${lastRow}`,
       formula1: sheetFormulaRange(PO_IMPORT_VARIANTS_SHEET, master.variants.length + 1),
       allowBlank: true,
       promptTitle: "SKU Varian",
@@ -204,7 +210,7 @@ export function buildPoImportTemplate(master: PoTemplateMasterData): Buffer {
 
   if (master.uoms.length > 0) {
     validations.push({
-      sqref: `G2:G${lastRow}`,
+      sqref: `H2:H${lastRow}`,
       formula1: sheetFormulaRange(PO_IMPORT_UOMS_SHEET, master.uoms.length + 1),
       allowBlank: true,
       promptTitle: "Satuan",
@@ -215,7 +221,7 @@ export function buildPoImportTemplate(master: PoTemplateMasterData): Buffer {
   }
 
   validations.push({
-    sqref: `H2:H${lastRow}`,
+    sqref: `I2:I${lastRow}`,
     formula1: `"Ya,Tidak"`,
     allowBlank: true,
     promptTitle: "Termasuk PPN",
@@ -241,7 +247,7 @@ export function buildPoImportTemplate(master: PoTemplateMasterData): Buffer {
       defaultHeaderStyle: STYLE_INDEX.HEADER_REQUIRED,
       dataRowStyleByCol: { A: STYLE_INDEX.GUIDE_LABEL },
       defaultDataStyle: STYLE_INDEX.GUIDE_TEXT,
-      highlightRows: [17, 18, 19],
+      highlightRows: [18, 19, 20],
       highlightRowStyle: STYLE_INDEX.GUIDE_CALLOUT,
     },
     // sheet2.xml = PO

@@ -1,12 +1,47 @@
 import { prisma } from "@elorae/db";
 import { parseDateOnly } from "@/lib/date-only";
-import { createPurchaseOrder } from "@/lib/purchase-orders/mutations";
-import type { PoImportCreatedSummary, PoImportPlan } from "./types";
+import {
+  createPurchaseOrder,
+  PurchaseOrderDocNumberExistsError,
+} from "@/lib/purchase-orders/mutations";
+import type { PoImportCreatedSummary, PoImportPlan, PoImportPlannedOrder } from "./types";
 
 /**
- * Creates all planned Purchase Orders atomically inside a single transaction, delegating each PO
- * to `createPurchaseOrder(..., { tx })` so doc numbers, PPN snapshots, lead time, payment terms,
- * due date derivation, and status history stay 100% consistent with manual PO creation.
+ * Creates one planned Purchase Order, using the Excel No. PO as `docNumber`.
+ * Delegates to `createPurchaseOrder` so PPN, lead time, payment terms, due date, and
+ * status history stay consistent with manual PO creation.
+ */
+export async function createOnePurchaseOrderFromImport(
+  order: PoImportPlannedOrder,
+  userId: string,
+): Promise<PoImportCreatedSummary> {
+  const po = await createPurchaseOrder(
+    {
+      supplierId: order.supplierId,
+      etaDate: order.etaDate ? parseDateOnly(order.etaDate) ?? null : null,
+      paymentTermsDays: order.paymentTermsDays,
+      paymentDueDate: order.paymentDueDate ? parseDateOnly(order.paymentDueDate) ?? null : null,
+      notes: order.notes,
+      terms: order.terms,
+      items: order.items,
+    },
+    userId,
+    { docNumber: order.docNumber },
+  );
+
+  return {
+    id: po.id,
+    docNumber: po.docNumber,
+    poGroup: order.poGroup,
+    supplierName: order.supplierName,
+    lineCount: order.items.length,
+    grandTotal: Number(po.grandTotal),
+  };
+}
+
+/**
+ * Creates all planned Purchase Orders atomically inside a single transaction.
+ * Prefer `createOnePurchaseOrderFromImport` for the UI progress path (partial success).
  */
 export async function createPurchaseOrdersFromImport(
   plan: PoImportPlan,
@@ -28,7 +63,7 @@ export async function createPurchaseOrdersFromImport(
             items: order.items,
           },
           userId,
-          { tx },
+          { tx, docNumber: order.docNumber },
         );
 
         created.push({
@@ -46,3 +81,5 @@ export async function createPurchaseOrdersFromImport(
     { timeout: 60_000 },
   );
 }
+
+export { PurchaseOrderDocNumberExistsError };
