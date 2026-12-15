@@ -65,6 +65,8 @@ export default async function ItemDetailPage({
         notes?: string | null;
         colorId?: string | null;
         size?: string | null;
+        unlockAfterServiceTypeId?: string | null;
+        consumedByServiceTypeId?: string | null;
         material?: {
           sku: string;
           nameId: string;
@@ -90,6 +92,8 @@ export default async function ItemDetailPage({
         notes: rule.notes || undefined,
         colorId: rule.colorId ?? null,
         size: rule.size ?? null,
+        unlockAfterServiceTypeId: rule.unlockAfterServiceTypeId ?? null,
+        consumedByServiceTypeId: rule.consumedByServiceTypeId ?? null,
       })),
   };
 

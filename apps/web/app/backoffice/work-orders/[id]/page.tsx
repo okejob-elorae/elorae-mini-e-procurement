@@ -812,6 +812,9 @@ export default function WorkOrderDetailPage() {
             bolehKembali={status !== 'CANCELLED' && status !== 'DRAFT'}
             alasanTidakBoleh={status === 'CANCELLED' ? tD('bahanWoBatal') : tD('bahanWoDraf')}
             versi={versiBahan}
+            pemasok={[(wo as any).vendor, ...((wo as any).steps ?? []).map((s: any) => s.supplier)]
+              .filter((s, i, arr): s is { id: string; name: string } => !!s && arr.findIndex((x) => x?.id === s.id) === i)
+              .map((s) => ({ id: s.id, name: s.name }))}
             onBerubah={() => {
               void getWorkOrderById(id).then(setWO);
             }}
@@ -821,7 +824,7 @@ export default function WorkOrderDetailPage() {
               woId={id}
               steps={(wo as any).steps}
               canManage={bolehKelola}
-              custodyMode={(wo as any).custodyMode ?? "LEGACY"}
+              custodyMode={String(wo.custodyMode ?? "LEGACY")}
             />
           )}
           <KartuCustodyWo woId={id} canManage={bolehKelola} canPostClaims={bolehNotaDebet} />

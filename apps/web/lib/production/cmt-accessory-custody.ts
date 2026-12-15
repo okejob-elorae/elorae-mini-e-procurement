@@ -1,6 +1,7 @@
 /**
  * Provisional accessory custody projector (read-only until Tutup custody).
- * Accessories only. Uses qtyReceived (not accepted) when consumedByStep is last.
+ * Accessories only. Uses qtyReceived (not accepted) when consumedByStep is last
+ * or unresolved (null / missing on this WO).
  */
 
 export type CustodyPlanLine = {
@@ -65,6 +66,19 @@ function factor(wastePercent: number): number {
   return 1 + (Number(wastePercent) || 0) / 100;
 }
 
+/** Same cumulative ceil as accessory issue headroom. */
+export function allowedAccessoryQty(args: {
+  baseQty: number;
+  qtyRequired: number;
+  wastePercent: number;
+}): number {
+  return Math.ceil(args.baseQty * Number(args.qtyRequired) * factor(args.wastePercent));
+}
+
+/**
+ * Consume proof base: OK of consumedByStep when it is on this WO and not the last
+ * step; otherwise finished-goods qtyReceived (null pointer, missing step, or last step).
+ */
 export function consumeBaseQty(args: {
   planLine: CustodyPlanLine;
   steps: CustodyStep[];
@@ -72,11 +86,53 @@ export function consumeBaseQty(args: {
   fgQtyReceived: number;
 }): number {
   const stepId = args.planLine.consumedByStepId;
-  if (!stepId) return 0;
+  if (!stepId) return args.fgQtyReceived;
   const ordered = [...args.steps].sort((a, b) => a.sequence - b.sequence);
+  const step = ordered.find((s) => s.id === stepId);
+  if (!step) return args.fgQtyReceived;
   const last = ordered[ordered.length - 1];
   if (last && last.id === stepId) return args.fgQtyReceived;
   return args.handoffOkByStepId[stepId] ?? 0;
+}
+
+export function isFinishedGoodsConsume(args: {
+  planLine: CustodyPlanLine;
+  steps: CustodyStep[];
+}): boolean {
+  const stepId = args.planLine.consumedByStepId;
+  if (!stepId) return true;
+  const ordered = [...args.steps].sort((a, b) => a.sequence - b.sequence);
+  const step = ordered.find((s) => s.id === stepId);
+  if (!step) return true;
+  const last = ordered[ordered.length - 1];
+  return !!last && last.id === stepId;
+}
+
+/**
+ * Allowance once per item. Non-FG consume → consuming step's supplier only.
+ * FG fallback → water-fill across holders, each capped at net held (issued − returned).
+ */
+export function allocateAllowedOnce(args: {
+  totalAllowed: number;
+  consumeSupplierId: string | null;
+  finishedGoodsFallback: boolean;
+  holders: Array<{ supplierId: string; netHeld: number }>;
+}): Map<string, number> {
+  const out = new Map<string, number>();
+  if (args.totalAllowed <= 0) return out;
+  if (!args.finishedGoodsFallback) {
+    if (args.consumeSupplierId) out.set(args.consumeSupplierId, args.totalAllowed);
+    return out;
+  }
+  let remaining = args.totalAllowed;
+  const ordered = [...args.holders].sort((a, b) => a.supplierId.localeCompare(b.supplierId));
+  for (const h of ordered) {
+    if (remaining <= 0) break;
+    const take = Math.min(Math.max(0, h.netHeld), remaining);
+    if (take > 0) out.set(h.supplierId, take);
+    remaining -= take;
+  }
+  return out;
 }
 
 export function projectAccessoryCustody(args: {
@@ -99,63 +155,126 @@ export function projectAccessoryCustody(args: {
     if (!keys.has(k)) keys.set(k, { supplierId: issue.supplierId, itemId: issue.itemId, line });
   }
   for (const line of accLines) {
-    // Ensure plan accessories appear even with zero issues when a consume step is set.
-    if (!line.consumedByStepId) continue;
-    const step = args.steps.find((s) => s.id === line.consumedByStepId);
-    if (!step) continue;
-    const k = `${step.supplierId}|${line.itemId}`;
-    if (!keys.has(k)) keys.set(k, { supplierId: step.supplierId, itemId: line.itemId, line });
-  }
-
-  const rows: CustodyProjectionRow[] = [];
-  for (const { supplierId, itemId, line } of keys.values()) {
-    let issuedAck = 0;
-    let issuedUnack = 0;
-    let costAckQty = 0;
-    let costAckValue = 0;
-    for (const issue of args.issues) {
-      if (issue.issueType !== "ACCESSORIES") continue;
-      if (issue.supplierId !== supplierId || issue.itemId !== itemId) continue;
-      if (issue.acknowledged) {
-        issuedAck += issue.qty;
-        costAckQty += issue.qty;
-        costAckValue += issue.qty * issue.unitCost;
-      } else {
-        issuedUnack += issue.qty;
+    const fg = isFinishedGoodsConsume({ planLine: line, steps: args.steps });
+    if (!fg && line.consumedByStepId) {
+      const step = args.steps.find((s) => s.id === line.consumedByStepId);
+      if (step) {
+        const k = `${step.supplierId}|${line.itemId}`;
+        if (!keys.has(k)) keys.set(k, { supplierId: step.supplierId, itemId: line.itemId, line });
       }
     }
-    let returned = 0;
-    for (const r of args.returns) {
-      if (r.supplierId === supplierId && r.itemId === itemId) returned += r.qty;
+  }
+
+  type Agg = {
+    supplierId: string;
+    itemId: string;
+    line: CustodyPlanLine;
+    issuedAck: number;
+    issuedUnack: number;
+    costAckQty: number;
+    costAckValue: number;
+    returned: number;
+    waived: number;
+  };
+  const aggs = new Map<string, Agg>();
+  for (const { supplierId, itemId, line } of keys.values()) {
+    const k = `${supplierId}|${itemId}`;
+    aggs.set(k, {
+      supplierId,
+      itemId,
+      line,
+      issuedAck: 0,
+      issuedUnack: 0,
+      costAckQty: 0,
+      costAckValue: 0,
+      returned: 0,
+      waived: 0,
+    });
+  }
+  for (const issue of args.issues) {
+    if (issue.issueType !== "ACCESSORIES") continue;
+    const k = `${issue.supplierId}|${issue.itemId}`;
+    const a = aggs.get(k);
+    if (!a) continue;
+    if (issue.acknowledged) {
+      a.issuedAck += issue.qty;
+      a.costAckQty += issue.qty;
+      a.costAckValue += issue.qty * issue.unitCost;
+    } else {
+      a.issuedUnack += issue.qty;
     }
-    let waived = 0;
-    for (const w of args.waivers) {
-      if (w.supplierId === supplierId && w.itemId === itemId) waived += w.qty;
-    }
+  }
+  for (const r of args.returns) {
+    const a = aggs.get(`${r.supplierId}|${r.itemId}`);
+    if (a) a.returned += r.qty;
+  }
+  for (const w of args.waivers) {
+    const a = aggs.get(`${w.supplierId}|${w.itemId}`);
+    if (a) a.waived += w.qty;
+  }
+
+  const byItem = new Map<string, Agg[]>();
+  for (const a of aggs.values()) {
+    const list = byItem.get(a.itemId) ?? [];
+    list.push(a);
+    byItem.set(a.itemId, list);
+  }
+
+  const allowedByKey = new Map<string, number>();
+  const overItems = new Set<string>();
+  for (const [itemId, list] of byItem) {
+    const line = list[0]!.line;
     const base = consumeBaseQty({
       planLine: line,
       steps: args.steps,
       handoffOkByStepId: args.handoffOkByStepId,
       fgQtyReceived: args.fgQtyReceived,
     });
-    const allowed = base * Number(line.qtyRequired) * factor(line.wastePercent);
-    const rawChargeable = issuedAck - returned - allowed - waived;
-    const overProduction = allowed > issuedAck + 1e-9;
+    const totalAllowed = allowedAccessoryQty({
+      baseQty: base,
+      qtyRequired: Number(line.qtyRequired),
+      wastePercent: line.wastePercent,
+    });
+    const fg = isFinishedGoodsConsume({ planLine: line, steps: args.steps });
+    const consumeStep = line.consumedByStepId
+      ? args.steps.find((s) => s.id === line.consumedByStepId)
+      : undefined;
+    const allocated = allocateAllowedOnce({
+      totalAllowed,
+      consumeSupplierId: consumeStep?.supplierId ?? null,
+      finishedGoodsFallback: fg,
+      holders: list.map((a) => ({
+        supplierId: a.supplierId,
+        netHeld: Math.max(0, a.issuedAck - a.returned),
+      })),
+    });
+    for (const a of list) {
+      allowedByKey.set(`${a.supplierId}|${itemId}`, allocated.get(a.supplierId) ?? 0);
+    }
+    // The finished-goods share is capped at what each holder holds, so the anomaly reads the uncapped total.
+    if (fg && totalAllowed > list.reduce((s, a) => s + a.issuedAck, 0) + 1e-9) overItems.add(itemId);
+  }
+
+  const rows: CustodyProjectionRow[] = [];
+  for (const a of aggs.values()) {
+    const allowed = allowedByKey.get(`${a.supplierId}|${a.itemId}`) ?? 0;
+    const rawChargeable = a.issuedAck - a.returned - allowed - a.waived;
+    const overProduction = overItems.has(a.itemId) || allowed > a.issuedAck + 1e-9;
     const chargeableQty = Math.max(0, rawChargeable);
-    const avgUnitCost = costAckQty > 0 ? costAckValue / costAckQty : 0;
+    const avgUnitCost = a.costAckQty > 0 ? a.costAckValue / a.costAckQty : 0;
     rows.push({
-      supplierId,
-      itemId,
-      issuedAck,
-      issuedUnack,
-      returned,
+      supplierId: a.supplierId,
+      itemId: a.itemId,
+      issuedAck: a.issuedAck,
+      issuedUnack: a.issuedUnack,
+      returned: a.returned,
       allowed,
-      waived,
+      waived: a.waived,
       chargeableQty,
-      chargeableRp: chargeableQty * avgUnitCost,
+      chargeableRp: Math.round(chargeableQty * avgUnitCost * 100) / 100,
       avgUnitCost,
       overProduction,
-      unackBlocker: issuedUnack > 0,
+      unackBlocker: a.issuedUnack > 0,
     });
   }
   return rows.sort((a, b) => a.supplierId.localeCompare(b.supplierId) || a.itemId.localeCompare(b.itemId));
@@ -176,7 +295,6 @@ export function custodyCloseGate(args: {
   const unexplained: CustodyGate["unexplained"] = [];
   for (const row of args.rows) {
     if (row.unackBlocker) blockers.push("UNACK_ISSUE");
-    // Unexplained residual = still positive chargeable (must charge/waive/return before close).
     if (row.chargeableQty > 1e-9) {
       unexplained.push({
         supplierId: row.supplierId,

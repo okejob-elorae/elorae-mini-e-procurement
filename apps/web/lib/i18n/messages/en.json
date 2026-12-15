@@ -2923,7 +2923,7 @@
   },
   "workOrders": {
     "custody": {
-      "HEADROOM_AKSESORIS": "Accessory qty exceeds headroom from stage output (BOM × OK qty).",
+      "HEADROOM_AKSESORIS": "Accessory qty exceeds the allowance from stage results (BOM × OK qty) for this work order.",
       "WO_CUSTODY_BELUM_TUTUP": "Close accessory custody first (ack every issue and explain residuals) before completing or cancelling the WO.",
       "TANPA_AKSES_NOTA_DEBET": "You do not have permission to post CMT accessory shortfall debit notes."
     },
@@ -2948,7 +2948,11 @@
     "completedAt": "Completed at",
     "cancelled": "Cancelled",
     "issue": "Issue",
-    "issueMaterials": "Issue materials",
+    "issueMaterials": {
+      "sisaJatah": "Remaining allowance",
+      "penerima": "Receiver",
+      "pilihPenerima": "Choose receiving supplier"
+    },
     "receiveFG": "Receive FG",
     "allocationPerRoll": "Allocation per roll",
     "notaKainPerRoll": "Nota kain per roll",
@@ -3273,7 +3277,10 @@
       "alasanRollKurang": "The roll total is still below the fabric quantity being issued.",
       "materialsIssuedDocs": "Materials issued: {docs}",
       "materialsIssuedPartial": "Materials partly issued ({docs}). Qty capped to on-hand stock; the Item Request was synced.",
-      "materialsIssuedPartialFail": "Some materials already issued ({docs}), then failed: {detail}. Check those documents before retrying."
+      "materialsIssuedPartialFail": "Some materials already issued ({docs}), then failed: {detail}. Check those documents before retrying.",
+      "sisaJatah": "Allowance left",
+      "penerima": "Receiver",
+      "pilihPenerima": "Choose the receiving supplier"
     },
     "kebutuhanTotalRencana": "Total requirement (planned)",
     "colBarangJadi": "Finished good",
@@ -3339,7 +3346,9 @@
       },
       "berhasilDibatasi": "Materials returned to the warehouse, valued at {nilai} (capped: the material cost was already charged to finished goods)",
       "hargaDariDokumen": "The price of {barang} was taken from the material issue document, because the stock card does not hold its value.",
-      "riwayatHargaDokumen": "price from the issue document"
+      "riwayatHargaDokumen": "price from the issue document",
+      "dikembalikanOleh": "Returned by",
+      "otomatisPemegangTunggal": "Automatic (single holder)"
     },
     "setoran": {
       "target": "Target {qty} pcs",
@@ -3393,7 +3402,160 @@
       }
     },
     "terimaBarangJadi": "Receive finished goods",
-    "penerimaanBarangJadi": "Finished goods receipts"
+    "penerimaanBarangJadi": "Finished goods receipts",
+    "stageCard": {
+      "title": "Stage results (WIP)",
+      "titleShort": "Stage output",
+      "legacy": "This WO does not use stage recording or accessory custody.",
+      "stepFallback": "Step {n}",
+      "disposition": {
+        "OK": "OK",
+        "REJECT": "Reject",
+        "LOST": "Lost",
+        "REWORK": "Rework"
+      },
+      "kind": {
+        "HANDOFF": "Handoff",
+        "UNLOCK_REPORT": "CMT report"
+      },
+      "badgeEffective": "OK (max) {n}",
+      "badgeHandoff": "Handoff {n}",
+      "badgeReport": "CMT report {qty}",
+      "qty": "Qty",
+      "result": "Result",
+      "reworkTo": "Rework to stage",
+      "pickStage": "Choose a stage",
+      "btnHandoff": "Handoff (counted by receiver)",
+      "btnReport": "CMT report",
+      "voided": "Record voided",
+      "void": "Void",
+      "voidPrompt": "Reason for voiding this record?",
+      "empty": "No stage output recorded yet.",
+      "toastSaved": "Stage output saved",
+      "toastAlready": "Already recorded",
+      "toastVoided": "Record voided",
+      "err": {
+        "TANPA_AKSES": "You do not have permission to manage work orders.",
+        "WO_TIDAK_DITEMUKAN": "Work order not found.",
+        "WO_DRAF": "WO is still a draft. Publish it before recording stage results.",
+        "WO_STATUS": "WO is completed or cancelled.",
+        "CUSTODY_DITUTUP": "Accessory custody is closed. Reopen custody first.",
+        "KUNCI_BENTROK": "This record clashes with a record on another work order. Reload the page and try again.",
+        "IDEMPOTENCY_REQUIRED": "The record is incomplete. Reload the page and try again.",
+        "QTY_INVALID": "Qty must be greater than 0.",
+        "NOTES_TOO_LONG": "The note is too long (191 characters max).",
+        "STEP_NOT_FOUND": "This stage is not on the work order. Reload the page.",
+        "SUPPLIER_MISMATCH": "Supplier does not match this stage.",
+        "REWORK_TARGET_INVALID": "Choose a prior stage as the rework target.",
+        "HANDOFF_COUNTED_BY_WRONG": "A handoff must be counted by the receiver, not taken from a CMT report.",
+        "COUNTED_BY_REQUIRED": "Choose who counted.",
+        "UNLOCK_COUNTED_BY_WRONG": "A CMT report must be recorded from the CMT's report.",
+        "PRIOR_STEP_SHORT": "OK qty exceeds the prior stage OK qty.",
+        "TIDAK_DITEMUKAN": "Record not found. Reload the page.",
+        "TAHAP_BERIKUT_LEBIH": "Cannot void: a later stage already recorded more OK qty than would remain.",
+        "ALASAN_WAJIB": "Enter a void reason first (max 191 characters).",
+        "GAGAL": "Could not process. Try again."
+      },
+      "hasil": "Result",
+      "reworkPlaceholder": "Choose stage",
+      "handoff": "Handoff (counted by receiver)",
+      "unlockReport": "CMT report",
+      "badgeUnlock": "CMT report {n}",
+      "saved": "Stage result saved",
+      "replay": "Already recorded",
+      "voidBtn": "Void",
+      "voidedLabel": "voided: {reason}",
+      "qtyInvalid": "Qty must be greater than 0"
+    },
+    "custodyCard": {
+      "title": "Accessory custody at CMT",
+      "closed": "Closed",
+      "open": "Open",
+      "unackTitle": "Accessory issues not yet acknowledged (blocks Tutup)",
+      "ack": "Confirm received",
+      "toastAcked": "Issue confirmed received",
+      "empty": "No accessories are held by CMT on this WO yet.",
+      "col": {
+        "supplier": "Supplier",
+        "item": "Item",
+        "received": "Received",
+        "unack": "Unconfirmed",
+        "returned": "Returned",
+        "allowed": "Usage allowance",
+        "waived": "Waived",
+        "chargeable": "Chargeable",
+        "value": "Value",
+        "waive": "Waive"
+      },
+      "overProduction": "(output exceeds allowance)",
+      "waiveQtyAria": "Waived qty for {item}",
+      "waiveReasonAria": "Waiver reason for {item}",
+      "qtyPlaceholder": "Qty",
+      "reasonPlaceholder": "Reason",
+      "waive": "Waive",
+      "toastWaived": "Waiver recorded",
+      "claimsTitle": "Debit notes",
+      "claimRemaining": "open {amount}",
+      "claimStatus": {
+        "DISETUJUI": "Approved",
+        "SEBAGIAN": "Partly deducted",
+        "LUNAS": "Fully deducted",
+        "DIBATALKAN": "Cancelled"
+      },
+      "close": "Close custody",
+      "closeWithClaims": "Close + create debit notes",
+      "blockedHint": "Cannot close without debit notes yet: {reasons}.",
+      "blockedToast": "Cannot close yet: {reasons}",
+      "toastClosed": "Custody closed",
+      "toastClosedClaims": "Custody closed · {count} debit notes created",
+      "reopenAria": "Reason for reopening custody",
+      "reopenPlaceholder": "Reason for reopening",
+      "reopen": "Reopen custody",
+      "toastReopened": "Custody reopened",
+      "blocker": {
+        "UNACK_ISSUE": "unacknowledged accessory issues remain",
+        "UNEXPLAINED_RESIDUAL": "unexplained accessory residual remains (return, waive, or create a debit note)",
+        "ALREADY_CLOSED": "custody is already closed",
+        "LEGACY_MODE": "this WO does not use custody"
+      },
+      "err": {
+        "TANPA_AKSES": "You do not have permission for this action.",
+        "TANPA_AKSES_NOTA_DEBET": "You do not have permission to create debit notes.",
+        "ALASAN_WAJIB": "Enter a reason first (max 191 characters).",
+        "QTY_TIDAK_VALID": "Qty must be greater than 0.",
+        "MELEBIHI_SISA": "Qty exceeds the unexplained residual.",
+        "CUSTODY_DITUTUP": "Custody is closed.",
+        "CUSTODY_BELUM_DITUTUP": "Custody is not closed yet.",
+        "NOTA_DEBET_SUDAH_DIPOTONG": "A debit note was already deducted on a bill. Void that bill first.",
+        "WO_STATUS": "WO status does not allow this action.",
+        "WO_TIDAK_DITEMUKAN": "Work order not found.",
+        "TIDAK_DITEMUKAN": "Not found. Reload the page.",
+        "LEGACY_MODE": "This work order does not use custody.",
+        "GAGAL": "Could not process. Try again."
+      },
+      "ackBtn": "Acknowledge receipt",
+      "ackOk": "Issue acknowledged",
+      "colSupplier": "Supplier",
+      "colItem": "Item",
+      "colAck": "Acknowledged",
+      "colUnack": "Unacknowledged",
+      "colReturned": "Returned",
+      "colAllowed": "Allowed",
+      "colWaived": "Waived",
+      "colChargeable": "Chargeable",
+      "colValue": "Value",
+      "colWaiver": "Waive",
+      "waiveBtn": "Waive",
+      "waiveOk": "Waiver recorded",
+      "closeBtn": "Close custody",
+      "closeOk": "Custody closed",
+      "closeOkClaims": "Custody closed · {n} debit notes created",
+      "closeBlocked": "Cannot close yet: {alasan}",
+      "closeBlockedHint": "Cannot close without debit notes: {alasan}.",
+      "reopenReason": "Reason to reopen",
+      "reopenBtn": "Reopen custody",
+      "reopenOk": "Custody reopened"
+    }
   },
   "serviceTypes": {
     "pageTitle": "Service types",
@@ -12591,7 +12753,8 @@
       "OTHER_INCOME": "Other Income",
       "PREPAID_EXPENSE": "Prepaid Expenses",
       "ACCRUED_EXPENSE": "Accrued Expenses",
-      "PURCHASE_PRICE_VARIANCE": "Purchase & Service Price Variance"
+      "PURCHASE_PRICE_VARIANCE": "Purchase & Service Price Variance",
+      "CMT_MATERIAL_CLAIM": "CMT Accessory Shortfall Deduction"
     },
     "desc": {
       "INVENTORY": "Raw-material inventory (fabric, accessories): debited when received from a supplier, credited when used in production or reduced by an opname.",
@@ -12652,7 +12815,8 @@
       "OTHER_INCOME": "Income outside sales, e.g. bank interest.",
       "PREPAID_EXPENSE": "Expenses paid for future periods (rent, subscriptions), expensed over time.",
       "ACCRUED_EXPENSE": "Expenses incurred but not yet billed or paid; offset of accrual journals reversed at the start of the next month.",
-      "PURCHASE_PRICE_VARIANCE": "Cost of goods sold account for the part of an accepted supplier or service (CMT) invoice price difference on goods no longer in the main warehouse or a van (sold, lost, or sent to a consignment store): debited when the invoice is higher, credited when it is lower. The part on goods still in the main warehouse or a van revalues that stock instead of reaching this account. Goods at a consignment store's warehouse use this account for now, until the consignment cost carries their revaluation."
+      "PURCHASE_PRICE_VARIANCE": "Cost of goods sold account for the part of an accepted supplier or service (CMT) invoice price difference on goods no longer in the main warehouse or a van (sold, lost, or sent to a consignment store): debited when the invoice is higher, credited when it is lower. The part on goods still in the main warehouse or a van revalues that stock instead of reaching this account. Goods at a consignment store's warehouse use this account for now, until the consignment cost carries their revaluation.",
+      "CMT_MATERIAL_CLAIM": "The account credited when a CMT accessory shortfall debit note is deducted from a supplier bill (debiting Accounts Payable): a recovery of production cost (COGS), an expense reduction, or other income."
     },
     "error": {
       "FORBIDDEN": "You do not have permission to change account mappings.",
@@ -14324,7 +14488,9 @@
         "GAGAL": "Could not save. Try again."
       }
     },
-    "linkedGrn": "GRN {no}"
+    "linkedGrn": "GRN {no}",
+    "cmtClaimLine": "CMT accessory shortfall deduction",
+    "colWo": "Work order"
   },
   "vendorPayments": {
     "title": "Vendor bill payment history",
@@ -24355,8 +24521,13 @@
     "CACAT_MELEBIHI_SETORAN": "Rejected quantity cannot exceed the quantity handed over.",
     "STOK_BELUM_CUKUP": "There is not enough material stock to issue this work order. Check the material shortages on the work order.",
     "HARGA_KELUAR_TIDAK_DIKETAHUI": "The material cannot be returned because its price at issue is unknown: the stock card does not hold its value and the material issue document does not show a price either.",
-    "HEADROOM_AKSESORIS": "Accessory qty exceeds headroom from stage output (BOM × OK qty).",
-    "WO_CUSTODY_BELUM_TUTUP": "Close accessory custody first (acknowledge every issue and explain residuals) before completing or cancelling the work order."
+    "HEADROOM_AKSESORIS": "{barang}: qty exceeds the allowance from stage results (BOM × OK qty) for this work order by {kurang}.",
+    "WO_CUSTODY_BELUM_TUTUP": "Close accessory custody first (acknowledge every issue and explain residuals) before completing or cancelling the work order.",
+    "CUSTODY_DITUTUP": "This work order's accessory custody is closed. Reopen custody before recording material movements or receipts.",
+    "PEMASOK_BUKAN_WO": "The receiving supplier or step is not on this work order.",
+    "PILIH_PEMASOK": "More than one supplier holds this material — choose the supplier returning it.",
+    "MELEBIHI_SISA_PEMASOK": "The return qty exceeds what this supplier holds.",
+    "LANGKAH_TERKUNCI": "WO steps cannot change after stage results or per-step material issues exist."
   },
   "grnErrors": {
     "PO_TIDAK_DITEMUKAN": "Purchase order not found.",
@@ -25060,7 +25231,15 @@
     "aturanHint": "Fill in either one; the other is calculated. Only used for the price recommendation; it never changes the selling price. Leave blank to use the default in the Jubelio settings.",
     "dihitungDari": "calculated from {dasar, select, MARKUP {markup} other {margin}}",
     "markupTidakSah": "Markup must be a number from 0 to 999.99.",
-    "kurangAturan": "No markup/margin yet — fill it in below, or the default in the Jubelio settings."
+    "kurangAturan": "No markup/margin yet — fill it in below, or the default in the Jubelio settings.",
+    "colUnlockAfterStage": "Issuable after stage",
+    "colConsumedAtStage": "Consumed at stage",
+    "tanpaBatasTahap": "No stage limit",
+    "barangJadiDiterima": "Finished goods received",
+    "colUnlockAfter": "May issue after stage",
+    "colConsumedBy": "Consumed at stage",
+    "unlockNone": "No stage gate",
+    "consumeFg": "Finished goods received"
   },
   "itemList": {
     "filterCategory": "Filter category",

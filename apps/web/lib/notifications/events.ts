@@ -11,8 +11,8 @@ import { prisma } from '@elorae/db';
 import { messaging } from '@/lib/firebase/admin';
 import { getActorName } from '@/lib/notifications/actor-name';
 import { getUsersWithPermission, sendNotificationToUsers } from '@/lib/notifications/recipients';
-import { accessoryHeadroom, sumIssuedForKey } from '@/lib/production/accessory-headroom';
-import { sumOkQtyForStep } from '@/lib/production/stage-events';
+import { accessoryHeadroomPerItem } from '@/lib/production/accessory-headroom';
+import { parseCustodyPlan, readWoReturns, toIssueRows, toStageEvents } from '@/lib/production/custody-reader';
 
 const PO_OVERDUE_TYPE = 'PO_OVERDUE';
 const WO_OVERDUE_TYPE = 'WO_OVERDUE';
@@ -324,7 +324,8 @@ export async function checkAndSendAccessoriesPendingCMTNotifications(): Promise<
     where: { status: { in: ['ISSUED', 'IN_PRODUCTION'] } },
     include: {
       issues: true,
-      stageEvents: { select: { stepId: true, disposition: true, qtyConfirmed: true } },
+      steps: { select: { id: true, supplierId: true } },
+      stageEvents: { select: { stepId: true, disposition: true, qtyConfirmed: true, kind: true, voidedAt: true } },
     },
   });
 
@@ -347,40 +348,28 @@ export async function checkAndSendAccessoriesPendingCMTNotifications(): Promise<
       itemType?: string;
     }>;
     const issuedByItem = new Map<string, number>();
-    const issuedRows: Array<{ itemId: string; supplierId: string; qty: number }> = [];
     for (const issue of wo.issues) {
       const items = (issue.items as Array<{ itemId: string; qty: number }>) ?? [];
-      const supplierId = issue.supplierId ?? wo.vendorId ?? '';
       for (const line of items) {
         issuedByItem.set(line.itemId, (issuedByItem.get(line.itemId) ?? 0) + line.qty);
-        issuedRows.push({ itemId: line.itemId, supplierId, qty: line.qty });
       }
     }
     if (wo.custodyMode === 'CUSTODY') {
-      const okEvents = wo.stageEvents.map((e) => ({
-        stepId: e.stepId,
-        disposition: e.disposition,
-        qtyConfirmed: Number(e.qtyConfirmed),
-      }));
-      const supplierId = wo.vendorId ?? '';
-      const hasHeadroom = plan.some((p) => {
-        const isAcc =
-          p.itemType === 'ACCESSORIES' || (!p.itemType && accessoriesItemIds.has(p.itemId));
-        if (!isAcc || !p.unlockAfterStepId) return false;
-        const ok = sumOkQtyForStep(okEvents, p.unlockAfterStepId);
-        const issuedQty = sumIssuedForKey(issuedRows, p.itemId, supplierId);
-        const headroom = accessoryHeadroom({
-          planLine: {
-            itemId: p.itemId,
-            itemType: 'ACCESSORIES',
-            qtyRequired: Number(p.qtyRequired) || 0,
-            wastePercent: Number(p.wastePercent) || 0,
-            unlockAfterStepId: p.unlockAfterStepId,
-          },
-          unlockOkQty: ok,
-          issuedQty,
-        });
-        return Number.isFinite(headroom) && headroom > 0;
+      if (wo.custodyClosedAt) continue;
+      // Headroom is per WO (issued − returned across every supplier), so a second receiver cannot
+      // unlock the same allowance again.
+      const planLines = parseCustodyPlan(wo.consumptionPlan).filter(
+        (p) => p.unlockAfterStepId && (p.itemType === 'ACCESSORIES' || (!p.itemType && accessoriesItemIds.has(p.itemId)))
+      ).map((p) => ({ ...p, itemType: 'ACCESSORIES' }));
+      if (planLines.length === 0) continue;
+      const issued = toIssueRows(wo.issues, wo.vendorId);
+      const returned = await readWoReturns(prisma, wo.id, wo.vendorId);
+      const events = toStageEvents(wo.stageEvents);
+      const stepIds = wo.steps.map((s) => s.id);
+      const headroom = accessoryHeadroomPerItem({ planLines, stepIds, events, issued, returned });
+      const hasHeadroom = planLines.some((line) => {
+        const h = headroom.get(line.itemId);
+        return h !== undefined && Number.isFinite(h) && h > 0;
       });
       if (hasHeadroom) woIdsNeedingAccessories.push(wo.id);
       continue;

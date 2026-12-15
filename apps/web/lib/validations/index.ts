@@ -56,6 +56,9 @@ export const consumptionRuleSchema = z.object({
   /** Variant scope (#437): null = every colour / every size. */
   colorId: z.string().nullable().optional(),
   size: z.string().nullable().optional(),
+  /** CMT custody: the step whose OK output unlocks issuing this accessory / proves it was used. */
+  unlockAfterServiceTypeId: z.string().nullable().optional(),
+  consumedByServiceTypeId: z.string().nullable().optional(),
 });
 
 export function createPoItemSchema(t: ValidationTranslate = defaultT) {

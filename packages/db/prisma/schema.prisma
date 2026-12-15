@@ -1575,6 +1575,8 @@ model ConsumptionRule {
   unlockAfterServiceType   ServiceType? @relation("ConsumptionUnlockAfter", fields: [unlockAfterServiceTypeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   consumedByServiceTypeId  String?
   consumedByServiceType    ServiceType? @relation("ConsumptionConsumedBy", fields: [consumedByServiceTypeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  /// Variant scope (#437): null = every colour / every size. One material may carry several
+  /// rules only when their scopes cannot both match one variant (checked in saveConsumptionRules).
   colorId         String?
   color           VariantColor? @relation(fields: [colorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   size            String?
@@ -1817,9 +1819,11 @@ model StockAdjustment {
   source           String   @default("ERP")
   idempotencyKey   String?  @unique
   externalRef      String?
+  supplierId       String?
   createdAt     DateTime @default(now())
   salesReturnItem SalesReturnItem?
   @@index([itemId])
+  @@index([supplierId])
   @@index([approvedById])
   @@index([createdById])
   @@index([docNumber])
@@ -2065,6 +2069,9 @@ model WorkOrderStageEvent {
   idempotencyKey  String                 @unique
   confirmedAt     DateTime               @default(now())
   createdAt       DateTime               @default(now())
+  voidedAt        DateTime?
+  voidedById      String?
+  voidReason      String?                @db.VarChar(191)
 
   @@index([woId, stepId])
   @@index([supplierId])
@@ -3829,7 +3836,9 @@ model VendorBillLine {
   variantSku String?
   qty      Decimal            @db.Decimal(10, 2)
   price    Decimal            @db.Decimal(15, 2)
+  /// qty x price, stored.
   amount   Decimal            @db.Decimal(15, 2)
+  /// PO price / step servicePrice at billing time, for the variance flag.
   refPrice Decimal            @db.Decimal(15, 2)
 
   @@index([billId])

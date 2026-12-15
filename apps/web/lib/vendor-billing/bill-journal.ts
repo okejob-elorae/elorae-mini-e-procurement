@@ -17,6 +17,10 @@ type AnyClient = PrismaClient | Prisma.TransactionClient;
  * (`VENDOR_BILL`) for exactly them — what every bill posted for its step lines before the rule.
  * `createVendorBill` works out the pieces; a bill whose step work receipts booked posts nothing.
  * Voiding a bill mirrors whatever journal it posted.
+ *
+ * Accessory debit notes applied on a bill (`CMT_MATERIAL_CLAIM` lines) post their own journal,
+ * Dr AP / Cr CMT_MATERIAL_CLAIM (`VENDOR_BILL_CMT_CLAIM`), so the AP account drops by exactly what
+ * the payables subledger stops proposing (`daftarHutangJasa` → `potongan`).
  */
 
 /** Dr PRODUCTION_SERVICE_COST / Cr AP for the step work on a bill that no receipt booked. Idempotent by bill id. */
@@ -45,6 +49,34 @@ export async function postVendorBillJournal(
 }
 
 /**
+ * Dr AP / Cr CMT_MATERIAL_CLAIM for the accessory debit notes applied on a bill. The role has no
+ * default account: until finance maps it the caller refuses the bill (`UNMAPPED_ROLE`).
+ */
+export async function postVendorBillCmtClaimJournal(
+  billId: string,
+  amount: number,
+  postedById: string,
+  client: AnyClient = prisma
+): Promise<GenerateAutoJournalResult> {
+  if (amount < 0.01) return { ok: false, code: "NOTHING_TO_POST" };
+  const bill = await client.vendorBill.findUnique({
+    where: { id: billId },
+    select: { docNumber: true, vendorInvoiceNo: true, billDate: true },
+  });
+  if (!bill) return { ok: false, code: "NOTHING_TO_POST" };
+  return generateAutoJournal(
+    client,
+    "VENDOR_BILL_CMT_CLAIM",
+    billId,
+    [
+      { role: "AP", debit: amount, credit: 0 },
+      { role: "CMT_MATERIAL_CLAIM", debit: 0, credit: amount },
+    ],
+    { date: bill.billDate, description: `Potongan nota debet CMT ${bill.docNumber} (${bill.vendorInvoiceNo})`, postedById }
+  );
+}
+
+/**
  * Mirrors the bill's journal as posted (debit and credit swapped on the same chart account), dated
  * on `voidedAt`, like `postVendorPaymentReversalJournal`. A bill whose step lines a receipt partly
  * booked posted only the rest, so the reversal reads the journal, never the bill lines, and a role
@@ -55,8 +87,28 @@ export async function postVendorBillReversalJournal(
   postedById: string,
   client: AnyClient = prisma
 ): Promise<GenerateAutoJournalResult> {
+  return mirrorBillJournal(client, "VENDOR_BILL", "VENDOR_BILL_REVERSAL", billId, postedById, "Vendor bill void");
+}
+
+/** Mirrors the bill's `VENDOR_BILL_CMT_CLAIM` journal the same way. */
+export async function postVendorBillCmtClaimReversalJournal(
+  billId: string,
+  postedById: string,
+  client: AnyClient = prisma
+): Promise<GenerateAutoJournalResult> {
+  return mirrorBillJournal(client, "VENDOR_BILL_CMT_CLAIM", "VENDOR_BILL_CMT_CLAIM_REVERSAL", billId, postedById, "Batal potongan nota debet CMT");
+}
+
+async function mirrorBillJournal(
+  client: AnyClient,
+  sourceType: string,
+  reversalType: string,
+  billId: string,
+  postedById: string,
+  label: string
+): Promise<GenerateAutoJournalResult> {
   const original = await client.journal.findUnique({
-    where: { sourceType_sourceId: { sourceType: "VENDOR_BILL", sourceId: billId } },
+    where: { sourceType_sourceId: { sourceType, sourceId: billId } },
     select: { lines: { select: { chartAccountId: true, debit: true, credit: true, memo: true } } },
   });
   if (!original || original.lines.length === 0) return { ok: false, code: "NOTHING_TO_POST" };
@@ -67,9 +119,9 @@ export async function postVendorBillReversalJournal(
   if (!bill) return { ok: false, code: "NOTHING_TO_POST" };
   try {
     const res = await postJournal(client, {
-      source: { type: "VENDOR_BILL_REVERSAL", id: billId },
+      source: { type: reversalType, id: billId },
       date: bill.voidedAt ?? new Date(),
-      description: `Vendor bill void ${bill.docNumber} (${bill.vendorInvoiceNo})`,
+      description: `${label} ${bill.docNumber} (${bill.vendorInvoiceNo})`,
       postedById,
       lines: original.lines.map((l) => ({
         chartAccountId: l.chartAccountId,

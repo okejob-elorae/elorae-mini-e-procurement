@@ -9,6 +9,7 @@ import { findExistingInventoryValueRow } from "@/lib/inventory/costing";
 import { gerakStokPerDokumen, type GerakDokumen } from "@/lib/inventory/kartu-stok-queries";
 import { bentrokKunciKiriman } from "@/lib/receivables/idempoten";
 import { bagianBahanPenerimaan } from "./biaya-penerimaan";
+import { lockWorkOrder, netHeldBySupplier, readWoReturns, toIssueRows } from "./custody-reader";
 import {
   AKSI_KEMBALI_BAHAN,
   BATAS_CATATAN_KEMBALI,
@@ -108,6 +109,8 @@ export type MasukanKembaliBahan = {
   /** Kunci idempotensi per isian formulir (dibuat sekali di layar). */
   kunci: string;
   userId: string;
+  /** Pemasok yang mengembalikan; wajib bila bahan itu dipegang lebih dari satu pemasok. */
+  supplierId?: string | null;
 };
 
 function dariPenyesuaian(rows: Array<{ itemId: string; qtyChange: unknown; newAvgCost: unknown; prevAvgCost: unknown; docNumber: string; reason: string }>): BarisKembaliTercatat[] {
@@ -243,23 +246,47 @@ export async function kembalikanBahanWo(m: MasukanKembaliBahan): Promise<HasilKe
         return ringkas(dariPenyesuaian(lama), true, meta?.dibatasi === true);
       }
 
+      await lockWorkOrder(tx, m.woId);
       const wo = await tx.workOrder.findUnique({
         where: { id: m.woId },
         select: {
           docNumber: true,
           status: true,
           consumptionPlan: true,
+          vendorId: true,
+          custodyClosedAt: true,
           vendor: { select: { name: true } },
-          issues: { select: { id: true, docNumber: true, items: true, totalCost: true } },
+          issues: {
+            select: { id: true, docNumber: true, items: true, totalCost: true, issueType: true, supplierId: true, acknowledged: true },
+          },
           receipts: { select: { materialCost: true, totalCostValue: true } },
         },
       });
       if (!wo) return { ok: false, code: "WO_TIDAK_DITEMUKAN" };
       if (wo.status === "CANCELLED") return { ok: false, code: "WO_SUDAH_DIBATALKAN" };
+      if (wo.custodyClosedAt) return { ok: false, code: "CUSTODY_DITUTUP" };
 
       const sisa = await bacaSisaBahanWo(tx, m.woId, wo.issues);
       const periksa = periksaBarisKembali(m.baris, sisa);
       if (!periksa.ok) return periksa;
+
+      // Each return is booked against the supplier holding the goods, so custody and debit notes stay per supplier.
+      const dipegang = toIssueRows(wo.issues, wo.vendorId);
+      const sudahKembali = await readWoReturns(tx, m.woId, wo.vendorId);
+      const pemasokBaris = new Map<string, string>();
+      for (const b of periksa.baris) {
+        const pemegang = netHeldBySupplier(dipegang, sudahKembali, b.itemId);
+        if (m.supplierId) {
+          const dipegangPemasok = pemegang.get(m.supplierId) ?? 0;
+          if (b.qty.toNumber() > dipegangPemasok + 0.005) {
+            return { ok: false, code: "MELEBIHI_SISA_PEMASOK", itemId: b.itemId, sisa: dipegangPemasok };
+          }
+          pemasokBaris.set(b.itemId, m.supplierId);
+        } else {
+          if (pemegang.size > 1) return { ok: false, code: "PILIH_PEMASOK", itemId: b.itemId };
+          pemasokBaris.set(b.itemId, [...pemegang.keys()][0] ?? wo.vendorId);
+        }
+      }
 
       // Harga dan varian keluarnya dibaca dari kartu stok pengeluaran WO ini; pengeluaran
       // yang nilainya tidak ada di kartu stok dinilai dengan harga di dokumennya.
@@ -384,6 +411,7 @@ export async function kembalikanBahanWo(m: MasukanKembaliBahan): Promise<HasilKe
             createdById: m.userId,
             source: SUMBER_KEMBALI_BAHAN,
             externalRef: m.woId,
+            supplierId: pemasokBaris.get(b.itemId) ?? wo.vendorId,
             idempotencyKey: kunciBarisKembali(m.woId, m.kunci, b.itemId),
           },
           select: { id: true },

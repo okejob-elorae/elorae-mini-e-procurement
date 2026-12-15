@@ -10,6 +10,7 @@ import { bagiHutangJasaPerLangkah, nilaiJasaKumulatif, type LangkahJasa } from "
 import { resolveAccount, UnmappedRoleError } from "@/lib/finance/journals/mapping";
 import { apKoreksiPerPenerimaan } from "@/lib/vendor-billing/koreksi-utang-queries";
 import { kunciDokumenHutang } from "@/lib/purchasing/pembayaran-aturan";
+import { bagiPotonganKeLangkah } from "@/lib/vendor-billing/potongan-nota-debet";
 
 type Klien = Prisma.TransactionClient | typeof prisma;
 
@@ -45,7 +46,12 @@ export type BarisHutangJasa = {
    * dibatalkan, + bagian langkah ini dari pembayaran vendor yang berlaku atas tagihannya.
    */
   dibayar: number;
-  /** hutang − dibayar (negatif = lebih bayar). */
+  /**
+   * Potongan nota debet kekurangan aksesori CMT yang diterapkan di tagihan langkah ini
+   * (`bagiPotonganKeLangkah`; jurnalnya DR hutang usaha). Tidak mengubah `hutang` atau `dasarPotong`.
+   */
+  potongan?: number;
+  /** hutang − dibayar − potongan (negatif = lebih bayar). */
   sisa: number;
 };
 
@@ -236,10 +242,22 @@ export async function daftarHutangJasa(opsi: OpsiHutangJasa = {}, klien: Klien =
   for (const [stepId, bayarSen] of byWoStep) {
     dibayarPerLangkah.set(stepId, (dibayarPerLangkah.get(stepId) ?? NOL).plus(new Decimal(bayarSen).div(100)));
   }
+  const tagihanPotongan = await klien.vendorBill.findMany({
+    where: {
+      status: { not: "VOID" },
+      AND: [{ lines: { some: { type: "CMT_MATERIAL_CLAIM" } } }, { lines: { some: { woStepId: { in: stepIds } } } }],
+    },
+    select: { id: true, lines: { orderBy: { id: "asc" }, select: { type: true, woStepId: true, amount: true } } },
+  });
+  const potonganSen = bagiPotonganKeLangkah(
+    tagihanPotongan.flatMap((t) => t.lines.map((l) => ({ billId: t.id, type: l.type, woStepId: l.woStepId, amount: Number(l.amount) })))
+  );
   for (const b of baris) {
     const dibayar = dibayarPerLangkah.get(b.stepId) ?? NOL;
+    const potongan = new Decimal(potonganSen.get(b.stepId) ?? 0).div(100);
     b.dibayar = rp(dibayar);
-    b.sisa = rp(new Decimal(b.hutang).minus(dibayar));
+    b.potongan = rp(potongan);
+    b.sisa = rp(new Decimal(b.hutang).minus(dibayar).minus(potongan));
   }
 
   const tampil = opsi.hanyaBersisa ? baris.filter((b) => Math.abs(b.sisa) >= 0.005) : baris;

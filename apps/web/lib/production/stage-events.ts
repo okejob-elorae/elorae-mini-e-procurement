@@ -17,6 +17,9 @@ export type ExistingStageEvent = {
   stepId: string;
   disposition: StageEventDispositionValue;
   qtyConfirmed: number;
+  kind?: StageEventKindValue;
+  /** Soft-voided events are kept for audit and excluded from sums. */
+  voidedAt?: Date | string | null;
 };
 
 export type StageEventInput = {
@@ -44,12 +47,42 @@ export type StageEventRefuse =
   | "NOTES_TOO_LONG"
   | "IDEMPOTENCY_REQUIRED";
 
-export function sumOkQtyForStep(events: ExistingStageEvent[], stepId: string): number {
+/** OK qty of one kind for a step (voided excluded). */
+export function sumOkQtyForStepKind(
+  events: ExistingStageEvent[],
+  stepId: string,
+  kind: StageEventKindValue
+): number {
   let sum = 0;
   for (const e of events) {
-    if (e.stepId === stepId && e.disposition === "OK") sum += e.qtyConfirmed;
+    if (e.voidedAt) continue;
+    if (e.stepId !== stepId || e.disposition !== "OK") continue;
+    if (e.kind != null && e.kind !== kind) continue;
+    sum += e.qtyConfirmed;
   }
   return sum;
+}
+
+/**
+ * Effective OK for a step: max(Σ HANDOFF OK, Σ UNLOCK_REPORT OK).
+ * Events without kind count toward both (legacy / tests).
+ */
+export function effectiveOkQtyForStep(events: ExistingStageEvent[], stepId: string): number {
+  const live = events.filter((e) => !e.voidedAt && e.stepId === stepId && e.disposition === "OK");
+  let handoff = 0;
+  let unlock = 0;
+  let untyped = 0;
+  for (const e of live) {
+    if (e.kind === "HANDOFF") handoff += e.qtyConfirmed;
+    else if (e.kind === "UNLOCK_REPORT") unlock += e.qtyConfirmed;
+    else untyped += e.qtyConfirmed;
+  }
+  return Math.max(handoff + untyped, unlock + untyped);
+}
+
+/** Shared OK qty used by headroom, prior-step check, notifications and card badges. */
+export function sumOkQtyForStep(events: ExistingStageEvent[], stepId: string): number {
+  return effectiveOkQtyForStep(events, stepId);
 }
 
 export function validateStageEventInput(
@@ -85,13 +118,49 @@ export function validateStageEventInput(
     const idx = ordered.findIndex((s) => s.id === step.id);
     if (idx > 0) {
       const prior = ordered[idx - 1]!;
-      const priorOk = sumOkQtyForStep(existing, prior.id);
-      const thisOkAfter = sumOkQtyForStep(existing, step.id) + input.qtyConfirmed;
+      const priorOk = effectiveOkQtyForStep(existing, prior.id);
+      const projected: ExistingStageEvent[] = [
+        ...existing,
+        {
+          stepId: step.id,
+          disposition: "OK",
+          qtyConfirmed: input.qtyConfirmed,
+          kind: input.kind,
+        },
+      ];
+      const thisOkAfter = effectiveOkQtyForStep(projected, step.id);
       if (thisOkAfter > priorOk) return "PRIOR_STEP_SHORT";
     }
   }
 
   return null;
+}
+
+/**
+ * Refuse voiding an OK event when a later step's effective OK would exceed the
+ * reduced quantity on this step.
+ */
+export function wouldVoidBreakLaterSteps(args: {
+  steps: StageStepSnapshot[];
+  events: ExistingStageEvent[];
+  voidEventId: string;
+  getEventId: (e: ExistingStageEvent & { id?: string }) => string | undefined;
+}): boolean {
+  const target = args.events.find((e) => args.getEventId(e) === args.voidEventId);
+  if (!target || target.disposition !== "OK" || target.voidedAt) return false;
+  const after = args.events.map((e) =>
+    args.getEventId(e) === args.voidEventId ? { ...e, voidedAt: new Date() } : e
+  );
+  const ordered = [...args.steps].sort((a, b) => a.sequence - b.sequence);
+  const stepIdx = ordered.findIndex((s) => s.id === target.stepId);
+  if (stepIdx < 0) return false;
+  for (let i = stepIdx + 1; i < ordered.length; i++) {
+    const later = ordered[i]!;
+    const laterOk = effectiveOkQtyForStep(after, later.id);
+    const thisOk = effectiveOkQtyForStep(after, target.stepId);
+    if (laterOk > thisOk) return true;
+  }
+  return false;
 }
 
 export function canEditStepSupplier(args: {

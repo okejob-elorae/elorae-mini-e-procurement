@@ -351,6 +351,7 @@ export type BillableCmtClaim = {
   claimId: string;
   docNumber: string;
   woId: string;
+  woDocNumber: string;
   openAmount: number;
   totalAmount: number;
   status: string;
@@ -405,6 +406,7 @@ export async function listBillableSources(
         id: true,
         docNumber: true,
         woId: true,
+        wo: { select: { docNumber: true } },
         openAmount: true,
         totalAmount: true,
         status: true,
@@ -501,6 +503,7 @@ export async function listBillableSources(
       claimId: c.id,
       docNumber: c.docNumber,
       woId: c.woId,
+      woDocNumber: c.wo.docNumber,
       openAmount: Number(c.openAmount),
       totalAmount: Number(c.totalAmount),
       status: c.status,

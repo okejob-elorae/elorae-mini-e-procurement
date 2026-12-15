@@ -231,16 +231,44 @@ export type BillPaidFigures = {
  * difference still waiting for the decision never reads PAID (P53: a lower invoice already covered by
  * the recorded payable still waits) — it reads PARTIAL until decided.
  */
+/**
+ * Combines stored vendor-billing paid with Supplier-payments share, clamps to the bill total
+ * (claim deductions lower the total; paying the net must not report paid above it), and derives status.
+ */
+export function figuresWithSupplierPaid(args: {
+  total: number;
+  vendorPaidAmount: number;
+  supplierPaidCents: number;
+  voided: boolean;
+  menungguKeputusan: boolean;
+}): BillPaidFigures {
+  const supplierPaidAmount = args.voided ? 0 : args.supplierPaidCents / 100;
+  const raw = round2(args.vendorPaidAmount + supplierPaidAmount);
+  // Never report paid above what the bill still asks for (net of claim lines).
+  const paidAmount = args.voided ? 0 : Math.min(raw, Math.max(0, round2(args.total)));
+  let status: VendorBillStatus = args.voided ? "VOID" : deriveBillStatus(args.total, paidAmount, false);
+  if (status === "PAID" && args.menungguKeputusan) status = "PARTIAL";
+  return {
+    paidAmount,
+    vendorPaidAmount: args.vendorPaidAmount,
+    supplierPaidAmount,
+    status,
+  };
+}
+
 export async function withSupplierPaid<T extends BillPaidInput>(rows: T[], db: Db = prisma): Promise<Array<T & BillPaidFigures>> {
   const { paid, menunggu } = await supplierPaidRinci(
     db,
     rows.filter((r) => r.status !== "VOID").map((r) => r.id)
   );
   return rows.map((r) => {
-    const supplierPaidAmount = r.status === "VOID" ? 0 : (paid.get(r.id) ?? 0) / 100;
-    const paidAmount = round2(r.paidAmount + supplierPaidAmount);
-    let status: VendorBillStatus = r.status === "VOID" ? "VOID" : deriveBillStatus(r.total, paidAmount, false);
-    if (status === "PAID" && menunggu.has(r.id)) status = "PARTIAL";
-    return { ...r, vendorPaidAmount: r.paidAmount, supplierPaidAmount, paidAmount, status };
+    const figures = figuresWithSupplierPaid({
+      total: r.total,
+      vendorPaidAmount: r.paidAmount,
+      supplierPaidCents: paid.get(r.id) ?? 0,
+      voided: r.status === "VOID",
+      menungguKeputusan: menunggu.has(r.id),
+    });
+    return { ...r, ...figures };
   });
 }

@@ -149,6 +149,7 @@ describe("additional materials on an accessory whose stock is split across varia
   /** The issue transaction: stock is checked there, from the rows it reads, not from a stale pre-check. */
   function issueTx(rows: Array<{ id: string; variantSku: string | null; qtyOnHand: string }>) {
     return {
+      $queryRaw: vi.fn(),
       workOrder: {
         findUnique: vi.fn().mockResolvedValue({
           status: "IN_PRODUCTION",
@@ -157,6 +158,10 @@ describe("additional materials on an accessory whose stock is split across varia
           poId: null,
           consumptionMaterialId: null,
           rollBreakdown: null,
+          custodyMode: "LEGACY",
+          custodyClosedAt: null,
+          vendorId: "v1",
+          steps: [],
         }),
         update: vi.fn(),
       },

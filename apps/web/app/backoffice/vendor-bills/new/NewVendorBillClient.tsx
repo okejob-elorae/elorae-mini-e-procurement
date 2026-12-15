@@ -483,7 +483,7 @@ export function NewVendorBillClient({
                     <TableRow>
                       <TableHead className="w-10" />
                       <TableHead>{t("colSource")}</TableHead>
-                      <TableHead>WO</TableHead>
+                      <TableHead>{t("colWo")}</TableHead>
                       <TableHead className="text-right">{t("outstanding")}</TableHead>
                       <TableHead className="w-[160px]">{t("colAmount")}</TableHead>
                       <TableHead className="text-right">{t("colAmount")}</TableHead>
@@ -505,7 +505,7 @@ export function NewVendorBillClient({
                           <TableCell className="font-mono text-sm">{c.docNumber}</TableCell>
                           <TableCell>
                             <Link className="hover:underline" href={`/backoffice/work-orders/${c.woId}`}>
-                              {c.woId.slice(-8)}
+                              {c.woDocNumber}
                             </Link>
                           </TableCell>
                           <TableCell className="text-right">{formatIDR(c.openAmount)}</TableCell>

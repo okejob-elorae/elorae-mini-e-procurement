@@ -11,6 +11,7 @@ import { getItems } from '@/app/actions/items';
 import { getItemTypeMasters } from '@/app/actions/item-type-master';
 import { getItemCategories } from '@/app/actions/item-categories';
 import { getVariantColorOptions } from '@/app/actions/variant-colors';
+import { listServiceTypesAction } from '@/app/actions/service-types';
 import type { VariantColorOption } from '@/lib/items/variant-colors';
 import { VariantColorPicker } from '@/components/forms/VariantColorPicker';
 import {
@@ -226,6 +227,8 @@ interface ItemFormProps {
       notes?: string;
       colorId?: string | null;
       size?: string | null;
+      unlockAfterServiceTypeId?: string | null;
+      consumedByServiceTypeId?: string | null;
     }>;
   };
   onSubmit: (
@@ -284,8 +287,11 @@ export function ItemForm({
       notes: r.notes,
       colorId: r.colorId ?? null,
       size: r.size ?? null,
+      unlockAfterServiceTypeId: r.unlockAfterServiceTypeId ?? null,
+      consumedByServiceTypeId: r.consumedByServiceTypeId ?? null,
     })) || []
   );
+  const [serviceTypes, setServiceTypes] = useState<Array<{ id: string; name: string }>>([]);
   // null until loaded, so colours are not reported as unknown before the master arrives.
   const [colorOptions, setColorOptions] = useState<VariantColorOption[] | null>(null);
   const [colorLoadFailed, setColorLoadFailed] = useState(false);
@@ -485,6 +491,10 @@ export function ItemForm({
           setColorLoadFailed(true);
           toast.error('Failed to load the colour master');
         });
+      // Needs work_orders:view; without it the step pickers stay hidden and saved pointers are kept as-is.
+      listServiceTypesAction({ activeOnly: true })
+        .then((rows) => setServiceTypes((Array.isArray(rows) ? rows : rows.data).map((s) => ({ id: s.id, name: s.name }))))
+        .catch(() => setServiceTypes([]));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- itemType drives fetch
   }, [itemType]);
@@ -511,6 +521,18 @@ export function ItemForm({
       qtyRequired: 0,
       wastePercent: 0,
     }]);
+  };
+
+  /** One material's rules share their step pointers across variant scopes, so a change applies to all of them. */
+  const updateStepPointer = (
+    index: number,
+    field: 'unlockAfterServiceTypeId' | 'consumedByServiceTypeId',
+    value: string | null
+  ) => {
+    const materialId = consumptionRules[index]?.materialId;
+    setConsumptionRules(
+      consumptionRules.map((r, i) => (i === index || (materialId && r.materialId === materialId) ? { ...r, [field]: value } : r))
+    );
   };
 
   const removeConsumptionRule = (index: number) => {
@@ -1562,6 +1584,12 @@ export function ItemForm({
                     <TableHead>{tForm('colMaterial')}</TableHead>
                     <TableHead>Colour</TableHead>
                     <TableHead>Size</TableHead>
+                    {serviceTypes.length > 0 && (
+                      <>
+                        <TableHead>{tForm('colUnlockAfterStage')}</TableHead>
+                        <TableHead>{tForm('colConsumedAtStage')}</TableHead>
+                      </>
+                    )}
                     <TableHead>{tForm('colQtyRequired')}</TableHead>
                     <TableHead>{tForm('colWaste')}</TableHead>
                     <TableHead>{tForm('colNotes')}</TableHead>
@@ -1620,6 +1648,26 @@ export function ItemForm({
                           triggerClassName="max-w-[8rem] min-w-0"
                         />
                       </TableCell>
+                      {serviceTypes.length > 0 &&
+                        (['unlockAfterServiceTypeId', 'consumedByServiceTypeId'] as const).map((field) => (
+                          <TableCell key={field}>
+                            <SearchableCombobox
+                              options={[
+                                {
+                                  value: ALL_SCOPE,
+                                  label:
+                                    field === 'unlockAfterServiceTypeId'
+                                      ? tForm('tanpaBatasTahap')
+                                      : tForm('barangJadiDiterima'),
+                                },
+                                ...serviceTypes.map((s) => ({ value: s.id, label: s.name })),
+                              ]}
+                              value={rule[field] ?? ALL_SCOPE}
+                              onValueChange={(value) => updateStepPointer(index, field, value === ALL_SCOPE ? null : value)}
+                              triggerClassName="max-w-[10rem] min-w-0"
+                            />
+                          </TableCell>
+                        ))}
                       <TableCell>
                         <Input
                           type="text"

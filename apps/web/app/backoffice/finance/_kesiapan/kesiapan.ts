@@ -68,6 +68,8 @@ export const PERAN_OPSIONAL: readonly PostingRole[] = [
   // Selisih harga invoice yang DITERIMA atas barang yang sudah tidak ada di stok (P49): hanya
   // dibutuhkan begitu keputusan itu dipakai — dipetakan sebelum dipakai pertama kali.
   "PURCHASE_PRICE_VARIANCE",
+  // Nota debet kekurangan aksesori CMT: hanya dibutuhkan saat potongan pertama di tagihan vendor.
+  "CMT_MATERIAL_CLAIM",
 ];
 
 /** Peran cadangan: dipakai rincian biaya marketplace yang belum dipetakan. */
