@@ -17,7 +17,14 @@ import type { PostingRole } from "@/lib/constants/journal-roles";
  * Setiap peran posting muncul tepat sekali (`templat.test.ts`), dan tipe akunnya
  * selalu tipe yang diizinkan perannya (`POSTING_ROLE_ACCOUNT_TYPES`). Peran baru
  * di `POSTING_ROLES` harus ditambahkan di sini juga — tesnya gagal bila tidak.
+ * Pengecualiannya hanya `PERAN_TANPA_AKUN_TEMPLAT`.
  */
+
+/**
+ * Peran yang akunnya belum diputuskan pemilik/akuntan. Templat tidak menebaknya:
+ * perannya tetap kosong, dan jurnalnya menunggu sampai dipetakan di Pemetaan Akun.
+ */
+export const PERAN_TANPA_AKUN_TEMPLAT: readonly PostingRole[] = ["CMT_MATERIAL_CLAIM"];
 
 export type AkunTemplat = {
   kode: string;
