@@ -43,6 +43,10 @@ export default async function ItemDetailPage({
     reorderPoint: item.reorderPoint != null ? Number(item.reorderPoint) : undefined,
     overReceiveThreshold:
       item.overReceiveThreshold != null ? Number(item.overReceiveThreshold) : undefined,
+    overReceiveTolerancePercent:
+      item.overReceiveTolerancePercent != null
+        ? Number(item.overReceiveTolerancePercent)
+        : null,
     sellingPrice: item.sellingPrice != null ? Number(item.sellingPrice) : undefined,
     targetMarginPercent:
       item.targetMarginPercent != null ? Number(item.targetMarginPercent) : undefined,

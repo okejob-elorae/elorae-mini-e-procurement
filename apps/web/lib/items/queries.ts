@@ -106,6 +106,7 @@ export function buildItemsWhere(filters?: ListItemsFilters): Prisma.ItemWhereInp
 export const KOLOM_DECIMAL_ITEM = [
   'reorderPoint',
   'overReceiveThreshold',
+  'overReceiveTolerancePercent',
   'sellingPrice',
   "jubelioConfirmedPrice",
   "jubelioObservedPriceMax",

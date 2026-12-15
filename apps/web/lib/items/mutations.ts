@@ -87,6 +87,8 @@ export type ItemFormData = {
   variants?: Array<Record<string, string>>;
   reorderPoint?: number;
   overReceiveThreshold?: number;
+  /** ACCESSORIES only (#588): percent over-receive ceiling, 0–100. null = absolute threshold only. */
+  overReceiveTolerancePercent?: number | null;
   /** Harga jual — selalu diketik pengguna; sistem tidak pernah menghitung atau menimpanya. */
   sellingPrice?: number;
   /**
@@ -143,6 +145,14 @@ function validateItemPayload(p: ReturnType<typeof normalizeItemPayload>): assert
   if (p.overReceiveThreshold != null && (Number.isNaN(p.overReceiveThreshold) || p.overReceiveThreshold < 0)) {
     throw new Error('overReceiveThreshold: Must be 0 or greater');
   }
+  if (
+    p.overReceiveTolerancePercent != null &&
+    (Number.isNaN(p.overReceiveTolerancePercent) ||
+      p.overReceiveTolerancePercent < 0 ||
+      p.overReceiveTolerancePercent > 100)
+  ) {
+    throw new Error("overReceiveTolerancePercent: Must be 0 to 100");
+  }
   if (p.sellingPrice != null && (Number.isNaN(p.sellingPrice) || p.sellingPrice < 0)) {
     throw new Error('sellingPrice: Must be 0 or greater');
   }
@@ -188,6 +198,13 @@ export function normalizeItemPayload(data: unknown): ItemFormData {
   const reorderPointNum = parseThresholdDefaultZero(raw.reorderPoint);
   const sellingPrice = raw.sellingPrice;
   const overReceiveThresholdNum = parseThresholdDefaultZero(raw.overReceiveThreshold);
+  const tolRaw = raw.overReceiveTolerancePercent;
+  const overReceiveTolerancePercent =
+    tolRaw === undefined
+      ? undefined
+      : tolRaw === null || tolRaw === ""
+        ? null
+        : Number(tolRaw);
   const categoryIdRaw = raw.categoryId;
 
   const sellingPriceNum =
@@ -216,6 +233,12 @@ export function normalizeItemPayload(data: unknown): ItemFormData {
     variants: variants && variants.length > 0 ? variants : undefined,
     reorderPoint: reorderPointNum,
     overReceiveThreshold: overReceiveThresholdNum,
+    overReceiveTolerancePercent:
+      overReceiveTolerancePercent === undefined
+        ? undefined
+        : overReceiveTolerancePercent == null || Number.isNaN(overReceiveTolerancePercent)
+          ? null
+          : overReceiveTolerancePercent,
     sellingPrice:
       sellingPriceNum !== undefined && !Number.isNaN(sellingPriceNum) && sellingPriceNum >= 0
         ? sellingPriceNum
@@ -255,6 +278,7 @@ function serializeSingleItem(item: {
   variants?: unknown;
   reorderPoint?: unknown;
   overReceiveThreshold?: unknown;
+  overReceiveTolerancePercent?: unknown;
   sellingPrice?: unknown;
   createdAt?: Date;
   updatedAt?: Date;
@@ -274,6 +298,8 @@ function serializeSingleItem(item: {
     reorderPoint: item.reorderPoint != null ? Number(item.reorderPoint) : null,
     overReceiveThreshold:
       item.overReceiveThreshold != null ? Number(item.overReceiveThreshold) : null,
+    overReceiveTolerancePercent:
+      item.overReceiveTolerancePercent != null ? Number(item.overReceiveTolerancePercent) : null,
     sellingPrice: item.sellingPrice != null ? Number(item.sellingPrice) : null,
     createdAt: item.createdAt instanceof Date ? item.createdAt.toISOString() : item.createdAt,
     updatedAt: item.updatedAt instanceof Date ? item.updatedAt.toISOString() : item.updatedAt,
@@ -342,6 +368,7 @@ export async function createItem(data: ItemFormData, opsi: { olehUserId?: string
         variants: normalizedVariants.length ? normalizedVariants : [],
         reorderPoint: rest.reorderPoint ?? null,
         overReceiveThreshold: rest.overReceiveThreshold ?? null,
+        overReceiveTolerancePercent: rest.overReceiveTolerancePercent ?? null,
         sellingPrice: rest.sellingPrice ?? null,
         // Kolom wajib: `null` dari isian sudah menjadi 0 di `normalizeItemPayload`.
         commissionPerPcs: rest.commissionPerPcs ?? undefined,
@@ -475,6 +502,8 @@ export async function updateItem(
       variants: normalizedVariants.length ? normalizedVariants : [],
       reorderPoint: rest.reorderPoint ?? null,
       overReceiveThreshold: rest.overReceiveThreshold ?? null,
+      // undefined = payload tidak membawa isiannya: nilai lama dipertahankan.
+      overReceiveTolerancePercent: rest.overReceiveTolerancePercent,
       sellingPrice: rest.sellingPrice ?? null,
       commissionPerPcs: rest.commissionPerPcs ?? undefined,
       ...(priceRuleBasis ? { priceRuleBasis } : {}),

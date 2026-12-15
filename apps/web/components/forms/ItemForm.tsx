@@ -184,6 +184,7 @@ interface ItemFormProps {
     variants?: Array<Record<string, string>>;
     reorderPoint?: number;
     overReceiveThreshold?: number;
+    overReceiveTolerancePercent?: number | null;
     sellingPrice?: number;
     targetMarginPercent?: number;
     /** Dasar `targetMarginPercent` (P4); persen lama tanpa dasar = markup. */
@@ -429,6 +430,7 @@ export function ItemForm({
       variants: normalizedVariants,
       reorderPoint: initialData?.reorderPoint ?? 0,
       overReceiveThreshold: initialData?.overReceiveThreshold ?? 0,
+      overReceiveTolerancePercent: initialData?.overReceiveTolerancePercent ?? null,
       sellingPrice: initialData?.sellingPrice,
     },
   });
@@ -886,6 +888,10 @@ export function ItemForm({
         ...infoProduk,
         ...isianRekomendasi,
         pantoneTcx: itemType === ItemType.FINISHED_GOOD ? null : pantone?.tcx ?? null,
+        overReceiveTolerancePercent:
+          itemType === ItemType.ACCESSORIES
+            ? (dataWithSku.overReceiveTolerancePercent ?? null)
+            : null,
       },
       itemType === ItemType.FINISHED_GOOD ? stripConsumptionRuleRows(consumptionRules) : undefined
     );
@@ -1070,6 +1076,37 @@ export function ItemForm({
                 </p>
               )}
             </div>
+            {itemType === ItemType.ACCESSORIES ? (
+              <div className="space-y-2">
+                <Label htmlFor="overReceiveTolerancePercent">{tForm("overReceiveTolerance")}</Label>
+                <Input
+                  id="overReceiveTolerancePercent"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="100"
+                  {...register("overReceiveTolerancePercent", {
+                    setValueAs: (v) => {
+                      if (v === "" || v == null) return null;
+                      const n = typeof v === "number" ? v : Number(v);
+                      return Number.isNaN(n) ? null : n;
+                    },
+                  })}
+                  placeholder="0"
+                  aria-invalid={!!errors.overReceiveTolerancePercent}
+                  className={
+                    errors.overReceiveTolerancePercent
+                      ? "border-destructive focus-visible:ring-destructive/20"
+                      : ""
+                  }
+                />
+                {errors.overReceiveTolerancePercent && (
+                  <p className="text-sm text-destructive" role="alert">
+                    {errors.overReceiveTolerancePercent.message}
+                  </p>
+                )}
+              </div>
+            ) : null}
           </div>
 
           {itemType !== ItemType.FINISHED_GOOD && (

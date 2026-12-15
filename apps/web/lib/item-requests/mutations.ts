@@ -1,6 +1,7 @@
 import { prisma, type Prisma } from "@elorae/db";
 import { generateDocNumber } from "@/lib/docNumber";
 import { createPurchaseOrder } from "@/lib/purchase-orders/mutations";
+import { hargaPo2dp, temukanBarisGanda } from "@/lib/purchase-orders/baris-ganda";
 import { getWoShortages, woMasihButuhBahan, type WoShortage } from "./shortage";
 import { deriveRequestStatus } from "./status";
 
@@ -325,11 +326,9 @@ function resolveConvertQty(lineId: string, requestQty: number, qtys?: Record<str
   if (!(raw > 0) || !Number.isFinite(raw)) {
     throw new ItemRequestError("Qty PO harus lebih dari 0");
   }
-  const qty = Math.min(Math.round(raw * 100) / 100, requestQty);
+  // #588: PO qty may exceed the request; no ceiling. Partial buy still splits below.
+  const qty = Math.round(raw * 100) / 100;
   if (!(qty > 0)) throw new ItemRequestError("Qty PO harus lebih dari 0");
-  if (raw > requestQty + 1e-9) {
-    throw new ItemRequestError(`Qty PO tidak boleh melebihi qty request (${requestQty})`);
-  }
   return qty;
 }
 
@@ -365,6 +364,7 @@ export async function convertLinesToPo(input: ConvertInput, userId: string) {
           variantSku: true,
           qty: true,
           uomId: true,
+          item: { select: { sku: true } },
           request: { select: { docNumber: true, sourceWo: { select: { docNumber: true, status: true } } } },
         },
         orderBy: { createdAt: "asc" },
@@ -382,11 +382,30 @@ export async function convertLinesToPo(input: ConvertInput, userId: string) {
         line: l,
         qty: resolveConvertQty(l.id, Number(l.qty), input.qtys),
       }));
+      // #593: same SKU at the same price is refused, never merged silently; a different price is
+      // allowed here and confirmed when the PO is submitted.
+      const { hargaSama } = temukanBarisGanda(
+        poQtys.map(({ line: l }, idx) => ({
+          itemId: l.itemId,
+          variantSku: l.variantSku,
+          price: input.prices[l.id] ?? 0,
+          baris: idx + 1,
+          label: l.variantSku?.trim() || l.item.sku,
+        })),
+      );
+      if (hargaSama.length > 0) {
+        const p = hargaSama[0]!;
+        const dok = [...new Set([p.barisA, p.barisB].map((b) => poQtys[b - 1]!.line.request.docNumber))].join(" dan ");
+        throw new ItemRequestError(
+          `SKU ${p.label} terpilih dua kali dengan harga sama (${dok}). Buat PO-nya terpisah, atau pilih satu baris dan naikkan qty-nya.`,
+        );
+      }
       const po = await createPurchaseOrder(
         {
           supplierId: input.supplierId,
           etaDate: input.etaDate ?? undefined,
           notes: `Dari ${[...new Set(lines.map((l) => l.request.docNumber))].join(", ")}`,
+          ppnMode: "INCLUSIVE",
           items: poQtys.map(({ line: l, qty }) => ({
             itemId: l.itemId,
             variantSku: l.variantSku || undefined,
@@ -412,7 +431,8 @@ export async function convertLinesToPo(input: ConvertInput, userId: string) {
           (i) =>
             i.itemId === line.itemId &&
             (i.variantSku ?? "") === (line.variantSku ?? "") &&
-            Number(i.qty) === qty,
+            Number(i.qty) === qty &&
+            hargaPo2dp(Number(i.price)) === hargaPo2dp(input.prices[line.id] ?? 0),
         );
         const poItem = at >= 0 ? unused.splice(at, 1)[0] : null;
         await tx.itemRequestLine.update({

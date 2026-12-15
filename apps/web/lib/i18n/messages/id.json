@@ -2918,7 +2918,9 @@
       "UNKNOWN_VARIANT": "SKU varian \"{detail}\" tidak terdaftar pada barang ini di Master Produk.",
       "VARIANT_NOT_ALLOWED": "Barang {detail} tidak memiliki varian. Kosongkan kolom SKU Varian.",
       "UNKNOWN_UOM": "Satuan \"{detail}\" tidak ditemukan atau tidak aktif di Master Satuan.",
-      "INCONSISTENT_PO_HEADER": "Berbeda dengan baris {detail} untuk Grup PO yang sama."
+      "INCONSISTENT_PO_HEADER": "Berbeda dengan baris {detail} untuk Grup PO yang sama.",
+      "PPN_CAMPUR": "Satu Grup PO tidak boleh mencampur Termasuk PPN dan Belum termasuk PPN. Samakan dulu, atau pecah jadi dua PO.",
+      "SKU_GANDA_HARGA_SAMA": "SKU yang sama dengan harga yang sama muncul lebih dari sekali ({detail}). Gabungkan barisnya atau bedakan harganya."
     }
   },
   "workOrders": {
@@ -4948,7 +4950,10 @@
         "TAHAP_TIDAK_ADA": "Tahap produksi yang dipilih sudah tidak ada. Lepas tahap, lalu simpan lagi.",
         "TERMIN_TIDAK_SAH": "Termin pembayaran harus bilangan bulat dari 0 sampai 365 hari.",
         "TERMIN_SUDAH_LUNAS": "PO ini sudah dibayar, jadi termin pembayarannya tidak bisa diubah lagi.",
-        "SUDAH_DITAGIH": "PO ini sudah ditagih lewat Vendor Billing. Batalkan tagihannya dulu sebelum mengubah PO."
+        "SUDAH_DITAGIH": "PO ini sudah ditagih lewat Vendor Billing. Batalkan tagihannya dulu sebelum mengubah PO.",
+        "PPN_CAMPUR": "Baris PPN tidak seragam. Pilih satu mode PPN untuk seluruh PO.",
+        "PPN_MODE_WAJIB": "Pilih mode PPN sebelum menyimpan.",
+        "SKU_GANDA_HARGA_SAMA": "SKU {sku} muncul di baris {a} dan {b} dengan harga sama. Gabungkan atau ubah harganya."
       }
     },
     "riwayat": {
@@ -5002,7 +5007,20 @@
       "simpanPerubahan": "Simpan perubahan",
       "simpanDiPerangkat": "Simpan di perangkat",
       "menyimpan": "Menyimpan...",
-      "errVarian": "Pilih varian untuk setiap barang yang punya varian."
+      "errVarian": "Pilih varian untuk setiap barang yang punya varian.",
+      "modePpn": "Mode PPN",
+      "modeInclusive": "Termasuk PPN",
+      "modeExclusive": "Belum termasuk PPN",
+      "modeNone": "Tanpa PPN",
+      "dpp": "Dasar pengenaan pajak (DPP)",
+      "errPpnCampur": "Baris PPN tidak seragam. Pilih satu mode PPN untuk seluruh PO.",
+      "errPpnModeWajib": "Pilih mode PPN sebelum menyimpan.",
+      "errSkuGandaHargaSama": "SKU {sku} muncul di baris {a} dan {b} dengan harga sama. Gabungkan atau ubah harganya.",
+      "warnSkuGandaHargaBeda": "SKU yang sama muncul di lebih dari satu baris dengan harga berbeda. Boleh disimpan; saat diajukan perlu konfirmasi.",
+      "konfirmasiSkuGandaJudul": "SKU sama dengan harga berbeda",
+      "konfirmasiSkuGandaIsi": "PO ini punya baris SKU yang sama dengan harga berbeda. Ajukan tetap?",
+      "skuGandaHargaBedaBaris": "{sku}: baris {a} dan {b}",
+      "konfirmasiSkuGandaLanjut": "Ajukan dengan konfirmasi"
     },
     "tahap": {
       "label": "Tahap produksi",
@@ -14111,7 +14129,7 @@
     "createPo": "Buat PO ({count})",
     "createPoDetail": "Buat PO",
     "convertTitle": "Buat purchase order",
-    "convertSubtitle": "Satu PO DRAFT untuk baris yang dipilih. Qty PO boleh diubah, maksimal qty request.",
+    "convertSubtitle": "Satu PO draf untuk baris yang dipilih. Qty PO boleh diubah, termasuk di atas qty request.",
     "supplier": "Supplier",
     "pickSupplier": "Pilih supplier",
     "eta": "ETA",
@@ -14149,7 +14167,8 @@
     "woRequestDialogSuggested": "Saran",
     "woRequestDialogCancel": "Batal",
     "woRequestDialogConfirmCreate": "Buat request",
-    "woRequestDialogConfirmUpdate": "Perbarui request"
+    "woRequestDialogConfirmUpdate": "Perbarui request",
+    "diAtasPermintaan": "Di atas permintaan (+{lebih})"
   },
   "vendorBills": {
     "title": "Vendor Billing",
@@ -25239,7 +25258,8 @@
     "colUnlockAfter": "Boleh keluar setelah tahap",
     "colConsumedBy": "Dipakai di tahap",
     "unlockNone": "Tanpa batas tahap",
-    "consumeFg": "Barang jadi diterima"
+    "consumeFg": "Barang jadi diterima",
+    "overReceiveTolerance": "Toleransi lebih terima (%)"
   },
   "itemList": {
     "filterCategory": "Saring kategori",

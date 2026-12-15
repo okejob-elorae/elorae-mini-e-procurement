@@ -76,6 +76,8 @@ export const PO_IMPORT_ERROR_CODES = [
   "VARIANT_NOT_ALLOWED",
   "UNKNOWN_UOM",
   "INCONSISTENT_PO_HEADER",
+  "PPN_CAMPUR",
+  "SKU_GANDA_HARGA_SAMA",
 ] as const;
 
 export type PoImportErrorCode = (typeof PO_IMPORT_ERROR_CODES)[number];
@@ -147,6 +149,7 @@ export type PoImportPlannedOrder = {
   paymentDueDate: string | null;
   notes: string | undefined;
   terms: string | undefined;
+  ppnMode: "INCLUSIVE" | "EXCLUSIVE" | "NONE";
   items: PoImportPlannedLine[];
 };
 

@@ -23,3 +23,21 @@ export function overReceiveBy(
     .plus(new Decimal(lineQty))
     .minus(new Decimal(ordered));
 }
+
+/**
+ * Allowed excess on a PO line (#588). Callers: createGRN over-receive check.
+ * Larger of absolute overReceiveThreshold and ordered × percent / 100.
+ * Null percent = today's absolute-only behaviour.
+ */
+export function overReceiveAllowance(
+  ordered: number | string,
+  absoluteThreshold?: number | string | null,
+  percent?: number | string | null,
+): Decimal {
+  const abs = new Decimal(absoluteThreshold ?? 0);
+  if (percent == null || percent === "") return abs;
+  const pct = new Decimal(percent);
+  if (!pct.isFinite() || pct.lt(0)) return abs;
+  const fromPct = new Decimal(ordered).mul(pct).div(100);
+  return Decimal.max(abs, fromPct);
+}

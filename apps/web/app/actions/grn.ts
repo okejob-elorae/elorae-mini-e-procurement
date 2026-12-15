@@ -26,7 +26,7 @@ import { recomputePaymentDueDate } from "@/lib/purchase-orders/payment-due";
 import { toReceiptRefusal, type ReceiptRefusal, type ReceiptRefusalCode } from "@/lib/inventory/receipt-refusal";
 import { ReceiptLineError } from "@/lib/inventory/receipt-errors";
 import { grnSchema as baseGrnSchema } from "@/lib/grn/schema";
-import { overReceiveBy, sumRollLengths } from "@/lib/grn/over-receive";
+import { overReceiveAllowance, overReceiveBy, sumRollLengths } from "@/lib/grn/over-receive";
 import { runSerializable } from "@/lib/db/tx-retry";
 import { prosesBarisGrn } from "@/lib/grn/grn-proses";
 import { grnBelumDiproses, keadaanKonfirmasiTanpaPo, SYARAT_GRN_MENUNGGU_KONFIRMASI, type KeadaanKonfirmasiTanpaPo } from "@/lib/grn/grn-tanpa-po";
@@ -303,7 +303,12 @@ async function createGRNInner(data: z.infer<typeof grnSchema>, claimedUserId?: s
       validated.items.map(async (item, idxBaris) => {
         const itemRow = await tx.item.findUnique({
           where: { id: item.itemId },
-          select: { type: true, uomId: true, overReceiveThreshold: true },
+          select: {
+            type: true,
+            uomId: true,
+            overReceiveThreshold: true,
+            overReceiveTolerancePercent: true,
+          },
         });
         if (!itemRow) {
           throw new ReceiptLineError("ITEM_NOT_FOUND", item.itemId, `Item not found: ${item.itemId}`);
@@ -335,6 +340,10 @@ async function createGRNInner(data: z.infer<typeof grnSchema>, claimedUserId?: s
           itemType: itemRow.type,
           uomId: item.uomId || itemRow.uomId,
           overReceiveThreshold: itemRow.overReceiveThreshold != null ? Number(itemRow.overReceiveThreshold) : null,
+          overReceiveTolerancePercent:
+            itemRow.overReceiveTolerancePercent != null
+              ? Number(itemRow.overReceiveTolerancePercent)
+              : null,
           rolls,
           totalCost: lineTotal.toNumber(),
         };
@@ -361,8 +370,12 @@ async function createGRNInner(data: z.infer<typeof grnSchema>, claimedUserId?: s
           item.qty,
           poItem.qty.toString()
         );
-        const threshold = Number(item.overReceiveThreshold ?? 0);
-        if (overBy.gt(threshold)) {
+        const allowance = overReceiveAllowance(
+          poItem.qty.toString(),
+          item.overReceiveThreshold,
+          item.overReceiveTolerancePercent,
+        );
+        if (overBy.gt(allowance)) {
           requiresOwnerApproval = true;
           break;
         }

@@ -1473,6 +1473,7 @@ model Item {
   isActive         Boolean           @default(true)
   reorderPoint     Decimal?          @db.Decimal(10,2)
   overReceiveThreshold Decimal?      @db.Decimal(10,2)
+  overReceiveTolerancePercent Decimal? @db.Decimal(5,2)
   sellingPrice     Decimal?          @db.Decimal(14,2)
   jubelioConfirmedPrice      Decimal?          @db.Decimal(14,2)
   jubelioConfirmedAt         DateTime?
@@ -1651,6 +1652,7 @@ model PurchaseOrder {
   updatedAt   DateTime        @updatedAt
   itemRequestLines ItemRequestLine[]
   ppnRatePercent          Decimal?        @db.Decimal(5,2)
+  ppnMode                 PoPpnMode?
   closedAt                DateTime?
   closedById              String?
   closeReason             String?         @db.Text
@@ -1678,12 +1680,14 @@ model POItem {
   receivedQty Decimal       @default(0) @db.Decimal(10,2)
   uomId       String
   notes       String?
+  lineNo      Int?
   createdAt   DateTime      @default(now())
   requestLine ItemRequestLine?
   vendorBillLines VendorBillLine[]
   @@index([poId])
   @@index([itemId])
   @@index([poId, itemId, variantSku])
+  @@index([poId, lineNo])
 }
 
 model POStatusHistory {
@@ -2723,6 +2727,12 @@ enum POStatus {
   CLOSED
   OVER
   CANCELLED
+}
+
+enum PoPpnMode {
+  INCLUSIVE
+  EXCLUSIVE
+  NONE
 }
 
 enum SyncStatus {

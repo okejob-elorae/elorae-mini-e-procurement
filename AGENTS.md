@@ -320,6 +320,10 @@ One line per known trap, and each line is a TRIGGER: **the situation you are in 
 
 **Purchasing**
 
+- Writing a PO's PPN? One header `ppnMode`; stamp every line from it; null = legacy; NONE never yields input PPN/DPP split. → `docs/landmines/purchasing.md`
+- Same SKU lines on a PO? Same key+price refused; different price needs submit confirmation; write `lineNo`; order `lineNo, createdAt, id`. → `docs/landmines/purchasing.md`
+- Converting Item Request → PO above request qty? Allowed; over-order leaves remainder 0; never create past DRAFT without `purchase_orders:approve`. → `docs/landmines/purchasing.md`
+- Accessory over-receive? Allowance = max(absolute threshold, ordered × percent) via `overReceiveAllowance`. → `docs/landmines/purchasing.md`
 - Writing a PO's terms or its GRNs (receipt, decline, void)? With `paymentTermsDays` set the due date is DERIVED — `recomputePaymentDueDate` in the same tx, never client input. → `docs/landmines/purchasing.md`
 - Touching the PO payment reminder sweep? Dedup reads EVERY `PO_PAYMENT_DUE` row, keyed on `poId` + `dueDate` (max `thresholdDays` announced) — never add a `take`/floor or drop `dueDate`; marker before the cron-only awaited fan-out. → `docs/landmines/purchasing.md`
 - Reading whether a vendor bill is paid, or voiding one? `paidAmount`/`status` count only OLD Vendor Billing payments (none since 2026-11-01, `VENDOR_PAYMENTS_CLOSED`) — read through `withSupplierPaid` (settled VALUE per GRN line/WO step, bills in invoice-DATE order — `urutkanInvoice` is the single switch); a void is refused only by a live old payment or `stepsOverpaidByVoid`. → `docs/landmines/purchasing.md`

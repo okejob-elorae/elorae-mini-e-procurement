@@ -2918,7 +2918,9 @@
       "UNKNOWN_VARIANT": "Variant SKU \"{detail}\" is not defined on this item in Master Items.",
       "VARIANT_NOT_ALLOWED": "Item {detail} has no variants. Leave Variant SKU blank.",
       "UNKNOWN_UOM": "UOM \"{detail}\" was not found or is inactive in Master UOM.",
-      "INCONSISTENT_PO_HEADER": "Differs from row {detail} for the same PO Group."
+      "INCONSISTENT_PO_HEADER": "Differs from row {detail} for the same PO Group.",
+      "PPN_CAMPUR": "One PO Group cannot mix VAT-included and VAT-excluded lines. Make them the same, or split into two POs.",
+      "SKU_GANDA_HARGA_SAMA": "The same SKU at the same price appears more than once ({detail}). Merge the lines or use different prices."
     }
   },
   "workOrders": {
@@ -4948,7 +4950,10 @@
         "TAHAP_TIDAK_ADA": "The selected production stage no longer exists. Remove the stage, then save again.",
         "TERMIN_TIDAK_SAH": "Payment terms must be a whole number of days from 0 to 365.",
         "TERMIN_SUDAH_LUNAS": "This purchase order has been paid, so its payment terms can no longer be changed.",
-        "SUDAH_DITAGIH": "This purchase order has already been billed in Vendor Bills. Void the bill before editing the purchase order."
+        "SUDAH_DITAGIH": "This purchase order has already been billed in Vendor Bills. Void the bill before editing the purchase order.",
+        "PPN_CAMPUR": "VAT flags differ across lines. Pick one VAT mode for the whole PO.",
+        "PPN_MODE_WAJIB": "Pick a VAT mode before saving.",
+        "SKU_GANDA_HARGA_SAMA": "SKU {sku} appears on lines {a} and {b} at the same price. Merge them or change a price."
       }
     },
     "riwayat": {
@@ -5002,7 +5007,20 @@
       "simpanPerubahan": "Save changes",
       "simpanDiPerangkat": "Save on this device",
       "menyimpan": "Saving...",
-      "errVarian": "Select a variant for every item that has variants."
+      "errVarian": "Select a variant for every item that has variants.",
+      "modePpn": "VAT mode",
+      "modeInclusive": "VAT included",
+      "modeExclusive": "VAT excluded",
+      "modeNone": "No VAT",
+      "dpp": "Taxable base (DPP)",
+      "errPpnCampur": "VAT flags differ across lines. Pick one VAT mode for the whole PO.",
+      "errPpnModeWajib": "Pick a VAT mode before saving.",
+      "errSkuGandaHargaSama": "SKU {sku} appears on lines {a} and {b} at the same price. Merge them or change a price.",
+      "warnSkuGandaHargaBeda": "The same SKU appears on more than one line at different prices. Saving is allowed; submitting will need confirmation.",
+      "konfirmasiSkuGandaJudul": "Same SKU, different prices",
+      "konfirmasiSkuGandaIsi": "This PO has duplicate SKU lines with different prices. Submit anyway?",
+      "skuGandaHargaBedaBaris": "{sku}: lines {a} and {b}",
+      "konfirmasiSkuGandaLanjut": "Submit with confirmation"
     },
     "tahap": {
       "label": "Production stage",
@@ -14111,7 +14129,7 @@
     "createPo": "Create PO ({count})",
     "createPoDetail": "Create PO",
     "convertTitle": "Create purchase order",
-    "convertSubtitle": "One DRAFT PO for the selected lines. PO qty may be changed, up to the request qty.",
+    "convertSubtitle": "One DRAFT PO for the selected lines. PO qty may be changed, including above the request qty.",
     "supplier": "Supplier",
     "pickSupplier": "Pick a supplier",
     "eta": "ETA",
@@ -14149,7 +14167,8 @@
     "woRequestDialogSuggested": "Suggested",
     "woRequestDialogCancel": "Cancel",
     "woRequestDialogConfirmCreate": "Create request",
-    "woRequestDialogConfirmUpdate": "Update request"
+    "woRequestDialogConfirmUpdate": "Update request",
+    "diAtasPermintaan": "Above request (+{lebih})"
   },
   "vendorBills": {
     "title": "Vendor Bills",
@@ -25239,7 +25258,8 @@
     "colUnlockAfter": "May issue after stage",
     "colConsumedBy": "Consumed at stage",
     "unlockNone": "No stage gate",
-    "consumeFg": "Finished goods received"
+    "consumeFg": "Finished goods received",
+    "overReceiveTolerance": "Over-receive tolerance (%)"
   },
   "itemList": {
     "filterCategory": "Filter category",

@@ -234,6 +234,7 @@ export async function getPOById(id: string) {
       // Tahap produksi PO ini ("Buat PO" dari ruang kerja tahap).
       planStage: { select: { id: true, name: true, planCategory: { select: { code: true, name: true } } } },
       items: {
+        orderBy: [{ lineNo: "asc" }, { createdAt: "asc" }, { id: "asc" }],
         include: {
           item: {
             select: {

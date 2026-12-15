@@ -39,6 +39,12 @@ export function createItemSchema(t: ValidationTranslate = defaultT) {
     variants: z.array(z.record(z.string(), z.string())).optional(),
     reorderPoint: numberDefaultZero(),
     overReceiveThreshold: numberDefaultZero(),
+    overReceiveTolerancePercent: z
+      .number()
+      .min(0)
+      .max(100)
+      .nullable()
+      .optional(),
     sellingPrice: z.number().min(0).optional(),
     targetMarginPercent: z.number().min(0).optional(),
     additionalCost: z.number().min(0).optional(),
@@ -93,6 +99,8 @@ export function createPoSchema(t: ValidationTranslate = defaultT) {
      * disentuh (edit mempertahankan tautan lama), `null` = dilepas.
      */
     planStageId: z.string().min(1).nullable().optional(),
+    /** Header PPN (#594). Omit → derive from uniform lines; mixed without mode refused. */
+    ppnMode: z.enum(["INCLUSIVE", "EXCLUSIVE", "NONE"]).nullable().optional(),
     items: z.array(poItem).min(1, t('minOneItem')),
   });
 }

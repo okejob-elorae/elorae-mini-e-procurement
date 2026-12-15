@@ -212,7 +212,23 @@ export function PurchaseOrdersPageClient({
       return;
     }
     try {
-      await submitPO(id, session.user.id);
+      const hasil = await submitPO(id, session.user.id);
+      if (hasil && "ok" in hasil && hasil.ok === false) {
+        if (hasil.code === "SKU_GANDA_BUTUH_KONFIRMASI") {
+          toast.message(tPO("form.konfirmasiSkuGandaIsi"));
+          window.location.assign(`/backoffice/purchase-orders/${id}`);
+          return;
+        }
+        if (hasil.code === "SKU_GANDA_HARGA_SAMA") {
+          const p = hasil.pasangan[0];
+          toast.error(
+            p
+              ? tPO("form.errSkuGandaHargaSama", { a: p.barisA, b: p.barisB, sku: p.label })
+              : tToasts("failedToSubmitPO"),
+          );
+          return;
+        }
+      }
       toast.success(tToasts('poSubmittedSuccessfully'));
       tandai(id);
       fetchPOs();

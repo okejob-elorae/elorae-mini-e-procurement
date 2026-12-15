@@ -10,7 +10,12 @@ import { assertActor } from "@/lib/auth/assert-actor";
 import { z } from 'zod';
 import { notifyPOCreated, notifyPOStatusUpdated, notifyPOPaymentToggled } from '@/lib/notifications/events';
 import { getActorName } from "@/lib/notifications/actor-name";
-import { createPurchaseOrder, type POFormData } from '@/lib/purchase-orders/mutations';
+import {
+  createPurchaseOrder,
+  PoWriterError,
+  resolvePpnModeForWrite,
+  type POFormData,
+} from '@/lib/purchase-orders/mutations';
 import { pastikanTahapAda, tahapKiriman, TahapTidakAdaError } from '@/lib/purchase-orders/tahap';
 import { listPOs, getPOById as getPOByIdQuery } from '@/lib/purchase-orders/queries';
 import { assertLinesVariantSkusMatchItemDefinitions } from '@/lib/items/validate-variant-lines';
@@ -41,7 +46,16 @@ import { tandaiJurnalTertundaSelesai, type SumberNotifikasiJurnal } from '@/lib/
 import { runSerializable } from '@/lib/db/tx-retry';
 import { tanggalBayarSah } from '@/app/backoffice/supplier-payments/tanggal-bayar';
 import { keadaanPemilikGrn } from '@/app/backoffice/inventory/grn/[id]/rincian-grn';
-import { hitungTotalPo } from '@/lib/purchase-orders/ppn';
+import {
+  hitungTotalPo,
+  ppnIncludedDariMode,
+  type PoPpnModeValue,
+} from '@/lib/purchase-orders/ppn';
+import {
+  hargaSamaBaru,
+  temukanBarisGanda,
+  type PasanganGanda,
+} from '@/lib/purchase-orders/baris-ganda';
 import {
   PESAN_TOLAK_TUTUP_PO,
   tutupPurchaseOrder,
@@ -72,7 +86,9 @@ function poReceiptLineKey(itemId: string, variantSku?: string | null) {
 export type CreatePOResult =
   | { ok: true; id: string; docNumber: string }
   /** `planStageId` menunjuk tahap produksi yang sudah tidak ada. */
-  | { ok: false; code: 'TAHAP_TIDAK_ADA' };
+  | { ok: false; code: 'TAHAP_TIDAK_ADA' }
+  | { ok: false; code: 'PPN_CAMPUR' }
+  | { ok: false; code: 'SKU_GANDA_HARGA_SAMA'; pasangan: PasanganGanda[] };
 
 export async function createPO(data: POFormData, claimedUserId?: string): Promise<CreatePOResult> {
   const session = await auth();
@@ -86,6 +102,12 @@ export async function createPO(data: POFormData, claimedUserId?: string): Promis
     po = await createPurchaseOrder(data, userId);
   } catch (error) {
     if (error instanceof TahapTidakAdaError) return { ok: false, code: 'TAHAP_TIDAK_ADA' };
+    if (error instanceof PoWriterError) {
+      if (error.code === 'PPN_CAMPUR') return { ok: false, code: 'PPN_CAMPUR' };
+      if (error.code === 'SKU_GANDA_HARGA_SAMA') {
+        return { ok: false, code: 'SKU_GANDA_HARGA_SAMA', pasangan: error.pasangan ?? [] };
+      }
+    }
     if (error instanceof z.ZodError) {
       throw new Error(error.issues[0]?.message ?? 'Invalid purchase order data');
     }
@@ -117,7 +139,10 @@ export type KodeTolakEditPo =
   /** PO sudah dibayar: terminnya tidak bisa diubah lagi. */
   | 'TERMIN_SUDAH_LUNAS'
   /** PO sudah ditagih lewat Vendor Billing: batalkan tagihannya dulu sebelum mengubah PO. */
-  | 'SUDAH_DITAGIH';
+  | 'SUDAH_DITAGIH'
+  /** Legacy mixed lines need an explicit header PPN mode before save. */
+  | 'PPN_CAMPUR'
+  | 'PPN_MODE_WAJIB';
 
 export type UpdatePOResult =
   | { ok: true; id: string }
@@ -127,7 +152,8 @@ export type UpdatePOResult =
   /** Baris dengan barang sudah diterima dihapus atau qty-nya di bawah `diterima`. */
   | { ok: false; code: 'QTY_DI_BAWAH_DITERIMA'; barang: string; diterima: number }
   /** `kunciPesan` = kunci `security.*` dari pemeriksa PIN (mis. `pinIncorrect`). */
-  | { ok: false; code: 'PIN_DITOLAK'; kunciPesan: string };
+  | { ok: false; code: 'PIN_DITOLAK'; kunciPesan: string }
+  | { ok: false; code: 'SKU_GANDA_HARGA_SAMA'; pasangan: PasanganGanda[] };
 
 type TolakEditPo = Exclude<Extract<UpdatePOResult, { ok: false }>, { code: 'TANPA_AKSES' | 'GAGAL' | 'PIN_DITOLAK' }>;
 
@@ -235,7 +261,14 @@ async function tulisEditPo(
     await tx.$queryRaw`SELECT \`id\` FROM \`PurchaseOrder\` WHERE \`id\` = ${id} FOR UPDATE`;
     const existing = await tx.purchaseOrder.findUnique({
       where: { id },
-      select: { status: true, ppnRatePercent: true, planStageId: true, paidAt: true, paymentTermsDays: true },
+      select: {
+        status: true,
+        ppnRatePercent: true,
+        ppnMode: true,
+        planStageId: true,
+        paidAt: true,
+        paymentTermsDays: true,
+      },
     });
     if (!existing) throw new EditPoDitolak({ ok: false, code: 'TIDAK_DITEMUKAN' });
     if (STATUS_TIDAK_BISA_DIEDIT.has(existing.status)) throw new EditPoDitolak({ ok: false, code: 'PO_TERTUTUP' });
@@ -276,7 +309,13 @@ async function tulisEditPo(
 
     const oldItems = await tx.pOItem.findMany({
       where: { poId: id },
-      select: { itemId: true, variantSku: true, receivedQty: true, item: { select: { nameId: true, sku: true } } },
+      select: {
+        itemId: true,
+        variantSku: true,
+        price: true,
+        receivedQty: true,
+        item: { select: { nameId: true, sku: true } },
+      },
     });
     const receivedByLine = new Map<string, number>();
     const namaByLine = new Map<string, string>();
@@ -305,16 +344,57 @@ async function tulisEditPo(
         }
       }
     }
+
+    let ppnMode: PoPpnModeValue | null;
+    if (data.ppnMode != null) {
+      ppnMode = data.ppnMode;
+    } else if (existing.ppnMode != null) {
+      ppnMode = existing.ppnMode;
+    } else {
+      try {
+        ppnMode = resolvePpnModeForWrite(undefined, data.items);
+      } catch (error) {
+        if (error instanceof PoWriterError && error.code === 'PPN_CAMPUR') {
+          throw new EditPoDitolak({ ok: false, code: 'PPN_MODE_WAJIB' });
+        }
+        throw error;
+      }
+    }
+
+    const itemsStamped = data.items.map((item) => ({
+      ...item,
+      ppnIncluded: ppnMode == null ? item.ppnIncluded : ppnIncludedDariMode(ppnMode),
+    }));
+
+    const baruGanda = hargaSamaBaru(
+      oldItems.map((o, idx) => ({
+        itemId: o.itemId,
+        variantSku: o.variantSku,
+        price: Number(o.price),
+        baris: idx + 1,
+        label: o.item?.sku,
+      })),
+      itemsStamped.map((i, idx) => ({
+        itemId: i.itemId,
+        variantSku: i.variantSku,
+        price: i.price,
+        baris: idx + 1,
+      })),
+    );
+    if (baruGanda.length > 0) {
+      throw new EditPoDitolak({ ok: false, code: 'SKU_GANDA_HARGA_SAMA', pasangan: baruGanda });
+    }
+
     // Tarif PPN yang tersimpan di PO, bukan tarif Pengaturan hari ini; PO lama
     // (tarif kosong) tetap tanpa PPN — nilainya tidak berubah karena diedit.
     const tarifPo = existing.ppnRatePercent == null ? null : Number(existing.ppnRatePercent);
-    const total = hitungTotalPo(data.items, tarifPo);
+    const total = hitungTotalPo(itemsStamped, tarifPo, { ppnMode });
 
     await unlinkPoItems(tx, id);
     await tx.pOItem.deleteMany({ where: { poId: id } });
 
     const remainingRecv = new Map(receivedByLine);
-    const itemCreates = data.items.map((item) => {
+    const itemCreates = itemsStamped.map((item, idx) => {
       const k = poReceiptLineKey(item.itemId, item.variantSku ?? null);
       const avail = remainingRecv.get(k) ?? 0;
       const receivedQty = preserveReceived ? Math.min(avail, item.qty) : 0;
@@ -328,6 +408,7 @@ async function tulisEditPo(
         uomId: item.uomId,
         notes: item.notes ?? null,
         receivedQty,
+        lineNo: idx + 1,
       };
     });
 
@@ -372,6 +453,7 @@ async function tulisEditPo(
         totalAmount: total.subtotal,
         taxAmount: total.taxAmount,
         grandTotal: total.grandTotal,
+        ppnMode,
         ...(existing.status === "DRAFT"
           ? {
               chainSnapshot: leadTimePatch.chainSnapshot ?? undefined,
@@ -435,13 +517,19 @@ export async function setPOPaymentTerms(
   return result;
 }
 
+export type SubmitPOResult =
+  | { ok: true; id: string; status: string }
+  | { ok: false; code: 'SKU_GANDA_BUTUH_KONFIRMASI'; pasangan: PasanganGanda[] }
+  | { ok: false; code: 'SKU_GANDA_HARGA_SAMA'; pasangan: PasanganGanda[] };
+
 export async function changePOStatus(
   id: string,
   newStatus: 'SUBMITTED' | 'CANCELLED' | 'CLOSED',
   claimedUserId?: string,
   notes?: string,
-  pin?: string
-) {
+  pin?: string,
+  opts?: { konfirmasiSkuGandaHargaBeda?: boolean },
+): Promise<{ id: string; status: string } | SubmitPOResult> {
   const session = await auth();
   if (!session?.user?.id) throw new Error('Unauthorized');
   const userId = session.user.id;
@@ -487,10 +575,17 @@ export async function changePOStatus(
 
   // Penjaga DRAFT dan tulisnya satu transaksi serializable: "kirim" yang membaca
   // DRAFT lalu kalah cepat dari pembatalan tidak boleh menghidupkan PO batal.
-  const { existing, po } = await runSerializable(async (tx) => {
+  const hasil = await runSerializable(async (tx) => {
     const existing = await tx.purchaseOrder.findUnique({
       where: { id },
-      select: { status: true, docNumber: true },
+      select: {
+        status: true,
+        docNumber: true,
+        items: {
+          orderBy: [{ lineNo: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+          select: { itemId: true, variantSku: true, price: true, item: { select: { sku: true } } },
+        },
+      },
     });
     if (!existing) throw new Error('PO not found');
     // PO tertutup (lengkap atau "Tutup PO") tidak boleh dibuka lagi lewat "kirim".
@@ -498,9 +593,33 @@ export async function changePOStatus(
       throw new Error('Hanya PO draf yang bisa dikirim ke pemasok.');
     }
 
+    if (newStatus === 'SUBMITTED') {
+      const baris = existing.items.map((i, idx) => ({
+        itemId: i.itemId,
+        variantSku: i.variantSku,
+        price: Number(i.price),
+        baris: idx + 1,
+        label: i.variantSku?.trim() || i.item?.sku,
+      }));
+      const { hargaSama, hargaBeda } = temukanBarisGanda(baris);
+      if (hargaSama.length > 0) {
+        return { tolak: { ok: false as const, code: 'SKU_GANDA_HARGA_SAMA' as const, pasangan: hargaSama } };
+      }
+      if (hargaBeda.length > 0 && !opts?.konfirmasiSkuGandaHargaBeda) {
+        return {
+          tolak: { ok: false as const, code: 'SKU_GANDA_BUTUH_KONFIRMASI' as const, pasangan: hargaBeda },
+        };
+      }
+    }
+
+    const historyNotes =
+      newStatus === 'SUBMITTED' && opts?.konfirmasiSkuGandaHargaBeda
+        ? `${notes || 'PO Submitted to supplier'} · SKU_GANDA_HARGA_BEDA dikonfirmasi`
+        : notes || `Status changed to ${newStatus}`;
+
     const po = await tx.purchaseOrder.update({
       where: { id },
-      data: { status: newStatus }
+      data: { status: newStatus },
     });
 
     await tx.pOStatusHistory.create({
@@ -508,11 +627,17 @@ export async function changePOStatus(
         poId: id,
         status: newStatus,
         changedById: userId,
-        notes: notes || `Status changed to ${newStatus}`
-      }
+        notes: historyNotes,
+      },
     });
     return { existing, po };
   });
+
+  if ('tolak' in hasil && hasil.tolak) return hasil.tolak;
+  const { existing, po } = hasil as {
+    existing: { status: string; docNumber: string };
+    po: { id: string; status: string };
+  };
 
   getActorName(userId)
     .then((triggeredByName) =>
@@ -571,9 +696,13 @@ export async function tutupPO(id: string, alasan: string): Promise<TutupPOResult
   return hasil;
 }
 
-export async function submitPO(id: string, claimedUserId?: string) {
+export async function submitPO(
+  id: string,
+  claimedUserId?: string,
+  opts?: { konfirmasiSkuGandaHargaBeda?: boolean },
+) {
   // Pelakunya dibaca `changePOStatus` dari sesi; `claimedUserId` hanya diperiksa di sana.
-  return changePOStatus(id, 'SUBMITTED', claimedUserId, 'PO Submitted to supplier');
+  return changePOStatus(id, 'SUBMITTED', claimedUserId, 'PO Submitted to supplier', undefined, opts);
 }
 
 export async function cancelPO(id: string, claimedUserId?: string, reason?: string, pin?: string) {
