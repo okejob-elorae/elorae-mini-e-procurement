@@ -2073,8 +2073,7 @@
     "kpiDueOverdue": "Past due date",
     "kpiDueOverdueCtx": "{count} invoices without a payment promise or a receipt awaiting its check",
     "agingTitleSemua": "Age of all receivables from due date · {count} invoices",
-    "nilaiPoBaris": "PO value {nilai}",
-    "grnOverReceivePending": "Over-receipts awaiting owner approval"
+    "nilaiPoBaris": "PO value {nilai}"
   },
   "deliveryShipments": {
     "title": "Deliveries",
@@ -3863,6 +3862,7 @@
       "terimaBarang": "Receive goods",
       "kartuStok": "Stock card",
       "cetakLaporan": "Print report",
+      "grnKosongMenungguPersetujuan": "No over-receipt is waiting for the owner.",
       "grnKosongMenungguKonfirmasi": "No goods receipt without a PO is waiting for admin confirmation.",
       "awaitingOwnerApprovalHeld": "Awaiting approval — not yet in stock"
     },
@@ -15044,6 +15044,7 @@
     "receiptsWithoutInvoice": "Receipts with no supplier invoice, not yet requested",
     "invoiceRequestsOverdue": "Supplier invoices requested over 7 days ago, not yet received",
     "vendorBillPriceDifferences": "Invoice price differences awaiting a decision",
+    "grnOverReceivePending": "Over-receipts awaiting owner approval",
     "grnNoPoPending": "Goods receipts without a PO awaiting admin confirmation",
     "spgSalariesUnset": "SPG base salary not set for a month to be paid"
   },

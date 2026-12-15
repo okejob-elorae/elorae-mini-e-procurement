@@ -2073,8 +2073,7 @@
     "kpiDueOverdue": "Lewat jatuh tempo",
     "kpiDueOverdueCtx": "{count} faktur tanpa kontrabon dan tanpa BKM yang menunggu cek",
     "agingTitleSemua": "Umur semua piutang dari jatuh tempo · {count} faktur",
-    "nilaiPoBaris": "Nilai PO {nilai}",
-    "grnOverReceivePending": "Penerimaan lebih menunggu persetujuan pemilik"
+    "nilaiPoBaris": "Nilai PO {nilai}"
   },
   "deliveryShipments": {
     "title": "Pengiriman",
@@ -3863,6 +3862,7 @@
       "terimaBarang": "Terima barang",
       "kartuStok": "Kartu stok",
       "cetakLaporan": "Cetak laporan",
+      "grnKosongMenungguPersetujuan": "Tidak ada penerimaan lebih yang menunggu persetujuan pemilik.",
       "grnKosongMenungguKonfirmasi": "Tidak ada GRN tanpa PO yang menunggu konfirmasi admin.",
       "awaitingOwnerApprovalHeld": "Menunggu persetujuan, belum masuk stok"
     },
@@ -15044,6 +15044,7 @@
     "receiptsWithoutInvoice": "Penerimaan belum ada invoice-nya, belum diminta",
     "invoiceRequestsOverdue": "Invoice pemasok diminta lebih dari 7 hari, belum diterima",
     "vendorBillPriceDifferences": "Selisih harga invoice menunggu keputusan",
+    "grnOverReceivePending": "Penerimaan lebih menunggu persetujuan pemilik",
     "grnNoPoPending": "Penerimaan tanpa PO menunggu konfirmasi admin",
     "spgSalariesUnset": "Gaji pokok SPG belum diatur untuk bulan yang akan dibayar"
   },

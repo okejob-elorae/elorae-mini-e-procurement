@@ -52,7 +52,7 @@ import {
 import { KeputusanPemilikGrn } from '@/components/grn/KeputusanPemilikGrn';
 import { JurnalGrnPanel } from '@/components/grn/JurnalGrnPanel';
 import { TAUTAN_DOKUMEN } from '@/app/backoffice/purchase-orders/tautan-dokumen';
-import { konfirmasiGrnDariUrl, tabInventori, type TabInventori } from './tab-inventori';
+import { konfirmasiGrnDariUrl, persetujuanGrnDariUrl, tabInventori, type TabInventori } from './tab-inventori';
 import { hasPermission, PERMISSIONS } from '@/lib/rbac';
 import { getInventorySnapshot, getStockAdjustments } from '@/app/actions/inventory';
 import {
@@ -259,6 +259,10 @@ export function InventoryPageClient({
   const [grnKonfirmasi, setGrnKonfirmasi] = useState<"menunggu" | null>(() =>
     konfirmasiGrnDariUrl(searchParams.get("konfirmasi")),
   );
+  // `?persetujuan=menunggu` (Beranda/lonceng): GRN terima-lebih yang ditahan (#597), perilaku sama.
+  const [grnPersetujuan, setGrnPersetujuan] = useState<"menunggu" | null>(() =>
+    persetujuanGrnDariUrl(searchParams.get("persetujuan")),
+  );
   const [adjPage, setAdjPage] = useState(1);
   const [adjPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [adjTotalCount, setAdjTotalCount] = useState(initialAdjTotalCount);
@@ -359,6 +363,7 @@ export function InventoryPageClient({
     const saringGrn = {
       ...(grnSearchDebounced ? { cari: grnSearchDebounced } : {}),
       ...(grnKonfirmasi ? { konfirmasiTanpaPo: grnKonfirmasi } : {}),
+      ...(grnPersetujuan ? { persetujuanDitahan: grnPersetujuan } : {}),
     };
     getGRNs(Object.keys(saringGrn).length > 0 ? saringGrn : undefined, { page: grnPage, pageSize: grnPageSize })
       .then((grnData) => {
@@ -378,7 +383,7 @@ export function InventoryPageClient({
       .finally(() => {
         if (nomor === grnPermintaanRef.current) setGrnLoading(false);
       });
-  }, [grnPage, grnPageSize, grnSearchDebounced, grnKonfirmasi, grnMuatUlang, tToasts]);
+  }, [grnPage, grnPageSize, grnSearchDebounced, grnKonfirmasi, grnPersetujuan, grnMuatUlang, tToasts]);
 
   useEffect(() => {
     const k = grnSearchQuery.trim();
@@ -500,9 +505,11 @@ export function InventoryPageClient({
   // Hapus saringan "menunggu konfirmasi" (URL ikut diganti, seperti saringan status stok).
   const hapusSaringKonfirmasiGrn = () => {
     setGrnKonfirmasi(null);
+    setGrnPersetujuan(null);
     setGrnPage(1);
     const params = new URLSearchParams(window.location.search);
     params.delete("konfirmasi");
+    params.delete("persetujuan");
     const qs = params.toString();
     window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
   };
@@ -694,10 +701,10 @@ export function InventoryPageClient({
               className="pl-9"
             />
           </div>
-          {grnKonfirmasi && (
+          {(grnKonfirmasi || grnPersetujuan) && (
             <div className="flex items-center gap-2">
               <Badge variant="secondary">
-                {tWall("showingFilter", { status: tTanpaPo("lencanaMenunggu") })}
+                {tWall("showingFilter", { status: grnPersetujuan ? tp("awaitingOwnerApprovalHeld") : tTanpaPo("lencanaMenunggu") })}
                 {" "}({grnTotalCount})
               </Badge>
               <Button
@@ -735,6 +742,8 @@ export function InventoryPageClient({
                               ? tp('grnKosongCari', { cari: grnSearchDebounced })
                               : grnKonfirmasi
                                 ? tp('grnKosongMenungguKonfirmasi')
+                                : grnPersetujuan
+                                ? tp('grnKosongMenungguPersetujuan')
                                 : tp('grnKosong')}
                         </TableCell>
                       </TableRow>
