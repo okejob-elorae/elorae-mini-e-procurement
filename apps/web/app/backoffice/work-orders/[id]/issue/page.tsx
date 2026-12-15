@@ -344,7 +344,8 @@ export default function WorkOrderIssuePage() {
           })),
           // Always explicit: empty list means no rolls for this type.
           rollBreakdown: rollsForType,
-          ...(penerima ? { supplierId: penerima } : {}),
+          // Penerima hanya untuk aksesori (custody per pemasok); kain tetap ke vendor utama WO.
+          ...(penerima && issueType === 'ACCESSORIES' ? { supplierId: penerima } : {}),
           idempotencyKey: typedIssueIdempotencyKey(kunciIsian, issueType),
         });
         if (!hasil.ok) {

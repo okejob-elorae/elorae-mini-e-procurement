@@ -149,10 +149,10 @@ export function KartuCustodyWo(props: {
                     <TableCell className="text-right">{r.issuedAck}</TableCell>
                     <TableCell className="text-right">{r.issuedUnack}</TableCell>
                     <TableCell className="text-right">{r.returned}</TableCell>
-                    <TableCell className="text-right">{r.allowed.toFixed(2)}</TableCell>
+                    <TableCell className="text-right">{r.allowed.toLocaleString("id-ID", { maximumFractionDigits: 2 })}</TableCell>
                     <TableCell className="text-right">{r.waived}</TableCell>
                     <TableCell className="text-right">
-                      {r.chargeableQty.toFixed(2)}
+                      {r.chargeableQty.toLocaleString("id-ID", { maximumFractionDigits: 2 })}
                       {r.overProduction ? ` (${t("overProduction")})` : ""}
                     </TableCell>
                     <TableCell className="text-right">{formatRupiah(r.chargeableRp)}</TableCell>

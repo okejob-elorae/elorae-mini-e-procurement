@@ -3277,7 +3277,7 @@
       "materialsIssuedPartial": "Bahan dikeluarkan sebagian ({docs}). Qty disesuaikan ke stok yang ada; Request Item ikut diselaraskan.",
       "materialsIssuedPartialFail": "Sebagian sudah keluar ({docs}), lalu gagal: {detail}. Periksa dokumen yang sudah ada sebelum mencoba lagi.",
       "sisaJatah": "Sisa jatah",
-      "penerima": "Penerima",
+      "penerima": "Penerima aksesori",
       "pilihPenerima": "Pilih pemasok penerima"
     },
     "kebutuhanTotalRencana": "Kebutuhan total (rencana)",

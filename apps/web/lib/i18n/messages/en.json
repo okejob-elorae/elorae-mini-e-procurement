@@ -3277,7 +3277,7 @@
       "materialsIssuedPartial": "Materials partly issued ({docs}). Qty capped to on-hand stock; the Item Request was synced.",
       "materialsIssuedPartialFail": "Some materials already issued ({docs}), then failed: {detail}. Check those documents before retrying.",
       "sisaJatah": "Allowance left",
-      "penerima": "Receiver",
+      "penerima": "Accessory receiver",
       "pilihPenerima": "Choose the receiving supplier"
     },
     "kebutuhanTotalRencana": "Total requirement (planned)",
