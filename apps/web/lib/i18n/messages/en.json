@@ -2073,7 +2073,8 @@
     "kpiDueOverdue": "Past due date",
     "kpiDueOverdueCtx": "{count} invoices without a payment promise or a receipt awaiting its check",
     "agingTitleSemua": "Age of all receivables from due date · {count} invoices",
-    "nilaiPoBaris": "PO value {nilai}"
+    "nilaiPoBaris": "PO value {nilai}",
+    "grnOverReceivePending": "Over-receipts awaiting owner approval"
   },
   "deliveryShipments": {
     "title": "Deliveries",
@@ -3846,7 +3847,8 @@
       "terimaBarang": "Receive goods",
       "kartuStok": "Stock card",
       "cetakLaporan": "Print report",
-      "grnKosongMenungguKonfirmasi": "No goods receipt without a PO is waiting for admin confirmation."
+      "grnKosongMenungguKonfirmasi": "No goods receipt without a PO is waiting for admin confirmation.",
+      "awaitingOwnerApprovalHeld": "Awaiting approval — not yet in stock"
     },
     "adjNew": {
       "title": "Stock Adjustment",
@@ -3992,7 +3994,9 @@
       "isiSisa": "Fill remainder ({sisa})",
       "melebihiSisa": "Exceeds the PO remainder ({sisa}). An over-receipt waits for the owner's approval.",
       "judulHalaman": "Create goods receipt (GRN)",
-      "judulKartu": "Goods receipt (GRN)"
+      "judulKartu": "Goods receipt (GRN)",
+      "angkaPoMenunggu": "Ordered {dipesan} · already received {sudah} · awaiting approval {menunggu} · remaining {sisa} {satuan}",
+      "hargaPerBarisPo": "This SKU has several PO lines — each line uses that line's own price when booked."
     },
     "stockMoveKind": {
       "GRN": "Goods receipt (GRN)",
@@ -4056,7 +4060,10 @@
       "jurnal": "Journal and returns",
       "returPemasok": "Supplier returns from this GRN",
       "ppnMasukan": "Input VAT {ppn} · payable to supplier {hutang}",
-      "returKePemasok": "Return to supplier"
+      "returKePemasok": "Return to supplier",
+      "bannerDitahan": "Awaiting approval — not yet in stock",
+      "bannerDitahanIsi": "This receipt exceeds the tolerance. The goods, photos, and PO reference are saved, but stock, payables, and journals are not written until the owner decides.",
+      "alasanTolak": "Reason: {alasan}"
     },
     "grnPemilik": {
       "setujui": "Approve",
@@ -4076,8 +4083,24 @@
         "STOK_KURANG": "Cannot decline: there is not enough stock left (the goods may have been issued).",
         "DATA_TIDAK_KONSISTEN": "This GRN's or PO's data do not match, so the receipt cannot be reversed. Contact the admin.",
         "GAGAL": "The decision could not be saved. Try again.",
-        "SUDAH_DITAGIH": "Cannot decline: a vendor bill names this receipt. Void that bill first."
-      }
+        "SUDAH_DITAGIH": "Cannot decline: a vendor bill names this receipt. Void that bill first.",
+        "PO_DIBATALKAN": "The PO was cancelled while this receipt waited. Decision refused.",
+        "PO_DITUTUP": "The PO was closed while this receipt waited. Decision refused.",
+        "ALASAN_WAJIB": "A decline reason is required.",
+        "BUKAN_DITAHAN": "This GRN is not a held over-receipt.",
+        "KEPUTUSAN_TIDAK_SAH": "Unknown decision.",
+        "PO_TIDAK_DITEMUKAN": "PO not found.",
+        "KELEBIHAN_NOL": "No excess against remaining PO qty right now — cannot create an excess return"
+      },
+      "setujuiSemua": "Approve all",
+      "setujuiRetur": "Approve and return excess",
+      "setujuReturJudul": "Approve {doc} and draft a return for the excess?",
+      "setujuIsiDitahan": "The full quantity enters stock and becomes payable. Nothing has moved until this decision.",
+      "setujuReturIsi": "The full quantity enters stock, then a draft vendor return is created for the excess. Stock only leaves when that return is processed.",
+      "tolakIsiDitahan": "The receipt is declined with no stock movement. The reason is recorded.",
+      "disetujuiReturToast": "Approved; a draft return for the excess was created.",
+      "kelebihanRinci": "Excess: {detail}",
+      "alasanLabel": "Decline reason"
     },
     "grnTanpaPo": {
       "catatanForm": "A receipt without a PO only enters stock and becomes a payable once an admin confirms it.",
@@ -4936,7 +4959,9 @@
       "statusBerubah": "Status changed to {status}",
       "ditutup": "Closed before complete: {alasan}",
       "returDiproses": "Vendor return {retur} processed (work order {wo})",
-      "grnLengkap": "Fully received"
+      "grnLengkap": "Fully received",
+      "skuGandaHargaBeda": "Same SKU at different prices confirmed when submitted to supplier",
+      "dikirimKePemasok": "PO submitted to supplier"
     },
     "terimaBarang": "Receive goods",
     "penerimaan": {
@@ -4987,7 +5012,8 @@
       "konfirmasiSkuGandaJudul": "Same SKU, different prices",
       "konfirmasiSkuGandaIsi": "This PO has duplicate SKU lines with different prices. Submit anyway?",
       "skuGandaHargaBedaBaris": "{sku}: lines {a} and {b}",
-      "konfirmasiSkuGandaLanjut": "Submit with confirmation"
+      "konfirmasiSkuGandaLanjut": "Submit with confirmation",
+      "pilihModePpn": "Choose a VAT mode"
     },
     "tahap": {
       "label": "Production stage",
@@ -5080,7 +5106,8 @@
       "batal": "Cancel",
       "cetak": "Print"
     },
-    "judulHalaman": "Purchase orders"
+    "judulHalaman": "Purchase orders",
+    "receivedMenunggu": "{diterima} / {dipesan} · awaiting approval {menunggu}"
   },
   "workOrdersList": {
     "noWorkOrdersFound": "No work orders found"
@@ -17147,7 +17174,10 @@
       "RETURN_CHARGE_REFUNDED": "Return charge over-deduction refunded",
       "GRN_NO_PO_DECLINED": "Receipt without a PO declined",
       "ITEM_CATEGORY_CHANGED": "Item category changed",
-      "ITEM_SPG_COMMISSION_CHANGED": "Item SPG commission per piece changed"
+      "ITEM_SPG_COMMISSION_CHANGED": "Item SPG commission per piece changed",
+      "GRN_OVER_RECEIVE_APPROVED": "Over-receipt approved",
+      "GRN_OVER_RECEIVE_APPROVED_RETURN": "Over-receipt approved with excess return",
+      "GRN_OVER_RECEIVE_DECLINED": "Over-receipt declined"
     },
     "entities": {
       "ChainTemplate": "Chain template",

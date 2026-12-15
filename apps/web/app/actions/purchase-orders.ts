@@ -18,6 +18,7 @@ import {
 } from '@/lib/purchase-orders/mutations';
 import { pastikanTahapAda, tahapKiriman, TahapTidakAdaError } from '@/lib/purchase-orders/tahap';
 import { listPOs, getPOById as getPOByIdQuery } from '@/lib/purchase-orders/queries';
+import { qtyHeldPadaPo, heldUntukKunci } from '@/lib/grn/held-qty';
 import { assertLinesVariantSkusMatchItemDefinitions } from '@/lib/items/validate-variant-lines';
 import { resolvePoLeadTimeFields } from '@/lib/leadtime/po-snapshot';
 import { parsePaymentTermsDays, resolveManualPaymentDueDate } from "@/lib/purchase-orders/payment-terms";
@@ -614,8 +615,8 @@ export async function changePOStatus(
 
     const historyNotes =
       newStatus === 'SUBMITTED' && opts?.konfirmasiSkuGandaHargaBeda
-        ? `${notes || 'PO Submitted to supplier'} · SKU_GANDA_HARGA_BEDA dikonfirmasi`
-        : notes || `Status changed to ${newStatus}`;
+        ? 'Same-SKU different prices confirmed'
+        : notes || (newStatus === 'SUBMITTED' ? 'PO Submitted to supplier' : `Status changed to ${newStatus}`);
 
     const po = await tx.purchaseOrder.update({
       where: { id },
@@ -811,15 +812,27 @@ export async function getPOById(id: string) {
   void _rekening;
   // Keadaan terima-lebih tiap GRN untuk kartu "Penerimaan barang": GRN yang
   // ditolak pemilik sudah dibalik dan tidak boleh tampil seperti penerimaan biasa.
-  const keadaanGrn = po.grns.length
-    ? await prisma.gRN.findMany({
-        where: { id: { in: po.grns.map((g) => g.id) } },
-        select: { id: true, requiresOwnerApproval: true, ownerApprovedAt: true, ownerDeclinedAt: true },
-      })
-    : [];
+  const [keadaanGrn, heldByKey] = await Promise.all([
+    po.grns.length
+      ? prisma.gRN.findMany({
+          where: { id: { in: po.grns.map((g) => g.id) } },
+          select: { id: true, requiresOwnerApproval: true, ownerApprovedAt: true, ownerDeclinedAt: true },
+        })
+      : Promise.resolve([] as Array<{
+          id: string;
+          requiresOwnerApproval: boolean;
+          ownerApprovedAt: Date | null;
+          ownerDeclinedAt: Date | null;
+        }>),
+    qtyHeldPadaPo(prisma, id),
+  ]);
   const perGrn = new Map(keadaanGrn.map((g) => [g.id, keadaanPemilikGrn(g)]));
   const grns = po.grns.map((g) => ({ ...g, keadaanPemilik: perGrn.get(g.id) ?? null }));
-  return { ...po, grns, supplier };
+  const items = po.items.map((item) => ({
+    ...item,
+    heldQtyMenunggu: heldUntukKunci(heldByKey, item.itemId, item.variantSku).toNumber(),
+  }));
+  return { ...po, items, grns, supplier };
 }
 
 /** Pemasok untuk pemilih di formulir dokumen lama dan saringan (bukan PO baru). */

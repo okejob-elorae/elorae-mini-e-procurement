@@ -26,11 +26,27 @@ import { recomputePaymentDueDate } from "@/lib/purchase-orders/payment-due";
 import { toReceiptRefusal, type ReceiptRefusal, type ReceiptRefusalCode } from "@/lib/inventory/receipt-refusal";
 import { ReceiptLineError } from "@/lib/inventory/receipt-errors";
 import { grnSchema as baseGrnSchema } from "@/lib/grn/schema";
-import { overReceiveAllowance, overReceiveBy, sumRollLengths } from "@/lib/grn/over-receive";
+import { sumRollLengths } from "@/lib/grn/over-receive";
+import { qtyHeldPadaPo } from "@/lib/grn/held-qty";
+import { bangunBarisTerimaDariPo } from "@/lib/grn/bangun-baris-terima";
+import { statusPoDariBaris } from "@/lib/grn/status-po";
 import { runSerializable } from "@/lib/db/tx-retry";
-import { prosesBarisGrn } from "@/lib/grn/grn-proses";
-import { grnBelumDiproses, keadaanKonfirmasiTanpaPo, SYARAT_GRN_MENUNGGU_KONFIRMASI, type KeadaanKonfirmasiTanpaPo } from "@/lib/grn/grn-tanpa-po";
+import { prosesBarisGrn, type BarisDasarGrn } from "@/lib/grn/grn-proses";
+import {
+  grnBelumDiproses,
+  keadaanKonfirmasiTanpaPo,
+  SYARAT_GRN_DITAHAN,
+  SYARAT_GRN_MENUNGGU_KONFIRMASI,
+  type KeadaanKonfirmasiTanpaPo,
+} from "@/lib/grn/grn-tanpa-po";
 import { GRN_NO_PO_PENDING, putuskanGrnTanpaPo, susunKabarGrnTanpaPo, type KodeGalatGrnTanpaPo } from "@/lib/grn/grn-tanpa-po-writer";
+import {
+  bacaKelebihanGrnDitahan,
+  GRN_OVER_RECEIVE_PENDING,
+  putuskanGrnDitahan,
+  susunKabarGrnDitahan,
+  type KodeGalatGrnDitahan,
+} from "@/lib/grn/grn-tahan-writer";
 import { antrekanPushStok } from "@/lib/jubelio/antre-push-stok";
 import { alasanTolakPenerimaanPo } from "@/lib/purchase-orders/penerimaan";
 import { syaratCariGrn } from "@/lib/inventory/cari-grn";
@@ -69,7 +85,7 @@ export type HasilCreateGRN = {
   grnDate: Date;
   createdAt: Date;
   ulang: boolean;
-  /** GRN tanpa PO: tersimpan, tetapi belum masuk stok dan belum menjadi utang sampai dikonfirmasi admin (P51a). */
+  /** GRN tanpa PO atau over-receipt di-hold: tersimpan, belum masuk stok sampai dikonfirmasi (#597 / P51a). */
   menungguKonfirmasi: boolean;
 };
 
@@ -87,6 +103,7 @@ const KOLOM_HASIL_GRN = {
   createdAt: true,
   requiresNoPoConfirmation: true,
   noPoConfirmedAt: true,
+  heldForApproval: true,
 } as const;
 
 type BarisHasilGrn = {
@@ -103,11 +120,17 @@ type BarisHasilGrn = {
   createdAt: Date;
   requiresNoPoConfirmation: boolean;
   noPoConfirmedAt: Date | null;
+  heldForApproval: boolean;
 };
 
 function hasilGrn(grn: BarisHasilGrn, ulang: boolean): HasilCreateGRN {
-  const { requiresNoPoConfirmation, noPoConfirmedAt, ...isi } = grn;
-  return { ...isi, totalAmount: Number(grn.totalAmount), ulang, menungguKonfirmasi: grnBelumDiproses({ requiresNoPoConfirmation, noPoConfirmedAt }) };
+  const { requiresNoPoConfirmation, noPoConfirmedAt, heldForApproval, ...isi } = grn;
+  return {
+    ...isi,
+    totalAmount: Number(grn.totalAmount),
+    ulang,
+    menungguKonfirmasi: grnBelumDiproses({ requiresNoPoConfirmation, noPoConfirmedAt, heldForApproval }),
+  };
 }
 
 /** GRN yang sudah tercatat dengan kunci kiriman ini (di luar atau di dalam transaksi). */
@@ -119,16 +142,12 @@ async function grnDenganKunci(
   return lama ? hasilGrn(lama, true) : null;
 }
 
-function grnPoLineKey(itemId: string, variantSku?: string | null) {
-  const v = variantSku?.trim() ?? '';
-  return `${itemId}\t${v}`;
-}
-
 type StoredGrnLine = {
   itemId?: string;
   variantSku?: string | null;
   qty?: unknown;
   unitCost?: unknown;
+  poItemId?: string | null;
 };
 
 function parseGrnStoredLines(raw: unknown): StoredGrnLine[] {
@@ -226,10 +245,10 @@ async function createGRNInner(data: z.infer<typeof grnSchema>, claimedUserId?: s
   await assertLinesVariantSkusMatchItemDefinitions(prisma.item, validated.items);
 
   const tanpaPo = !validated.poId;
-  // Lonceng "GRN tanpa PO menunggu konfirmasi" yang ditulis percobaan transaksi INI (diulang dari nol tiap percobaan).
-  let kabarTanpaPo: { id: string; category: string; title: string; message: string; metadata: unknown } | null = null;
+  // Lonceng menunggu (tanpa PO atau hold terima-lebih) — diulang dari nol tiap percobaan transaksi.
+  let kabarMenunggu: { id: string; category: string; title: string; message: string; metadata: unknown } | null = null;
   const terima = () => runSerializable(async (tx): Promise<HasilCreateGRN> => {
-    kabarTanpaPo = null;
+    kabarMenunggu = null;
     // Lagi, di dalam transaksi: percobaan ulang sesudah konflik melihat GRN pemenangnya.
     if (kunci) {
       const lama = await grnDenganKunci(tx, kunci);
@@ -294,12 +313,20 @@ async function createGRNInner(data: z.infer<typeof grnSchema>, claimedUserId?: s
       tanggal: now,
     });
 
-    // Pass 1: resolve item metadata and derive quantities/costs without touching InventoryValue.
-    // calculateMovingAverage needs the GRN's own id as the ledger ref, so it can only run once
-    // the GRN row exists — see the cost pass below, after tx.gRN.create.
-    // Unit cost per line as an exact Decimal (PO price + capitalised PPN share), for the cost pass.
-    const unitCostPerLine: Decimal[] = [];
-    const baseItems = await Promise.all(
+    // Pass 1: item metadata + form qty. With a PO, FIFO-split onto PO lines (#593) before costs.
+    type FormMeta = {
+      itemId: string;
+      variantKey: string | null;
+      variantSku: string | null;
+      qty: number;
+      formUnitCost: number;
+      itemType: string;
+      uomId: string;
+      overReceiveThreshold: number | null;
+      overReceiveTolerancePercent: number | null;
+      rolls: Array<{ rollRef?: string; length: number; notes?: string | null }>;
+    };
+    const formMeta: FormMeta[] = await Promise.all(
       validated.items.map(async (item, idxBaris) => {
         const itemRow = await tx.item.findUnique({
           where: { id: item.itemId },
@@ -313,73 +340,97 @@ async function createGRNInner(data: z.infer<typeof grnSchema>, claimedUserId?: s
         if (!itemRow) {
           throw new ReceiptLineError("ITEM_NOT_FOUND", item.itemId, `Item not found: ${item.itemId}`);
         }
-        const isFabric = itemRow.type === 'FABRIC';
+        const isFabric = itemRow.type === "FABRIC";
         const rolls = item.rolls ?? [];
-        const derivedQty = isFabric && rolls.length > 0
-          ? sumRollLengths(rolls.map((roll) => roll.length))
-          : item.qty;
-        const qty = new Decimal(derivedQty);
-        const ppnBaris = new Decimal(ppnModal[idxBaris] ?? 0);
-        const lineTotal = qty.mul(item.unitCost).plus(ppnBaris);
-        // Harga per unit di kartu stok = harga PO + bagian PPN yang dikapitalisasi.
-        const unitCost = ppnBaris.gt(0) && qty.gt(0) ? lineTotal.div(qty) : new Decimal(item.unitCost);
-        totalAmount = totalAmount.plus(lineTotal);
-
-        unitCostPerLine[idxBaris] = unitCost;
+        const derivedQty =
+          isFabric && rolls.length > 0
+            ? sumRollLengths(rolls.map((roll) => roll.length))
+            : item.qty;
+        void idxBaris;
         return {
           itemId: item.itemId,
-          // Raw (untrimmed) key used for the cost calc / stock movement; kept separate from the
-          // trimmed `variantSku` snapshot field below, matching the original behavior.
           variantKey: item.variantSku ?? null,
           variantSku: item.variantSku?.trim() || null,
           qty: derivedQty,
-          unitCost: unitCost.toNumber(),
-          // Harga PO dan PPN yang ikut dikapitalisasi (bukan PKP) — supaya harga per unit di atas terjelaskan.
-          hargaPo: ppnBaris.gt(0) ? item.unitCost : undefined,
-          ppnDikapitalisasi: ppnBaris.gt(0) ? ppnBaris.toNumber() : undefined,
+          formUnitCost: item.unitCost,
           itemType: itemRow.type,
           uomId: item.uomId || itemRow.uomId,
-          overReceiveThreshold: itemRow.overReceiveThreshold != null ? Number(itemRow.overReceiveThreshold) : null,
+          overReceiveThreshold:
+            itemRow.overReceiveThreshold != null ? Number(itemRow.overReceiveThreshold) : null,
           overReceiveTolerancePercent:
             itemRow.overReceiveTolerancePercent != null
               ? Number(itemRow.overReceiveTolerancePercent)
               : null,
           rolls,
-          totalCost: lineTotal.toNumber(),
         };
-      })
+      }),
     );
 
     let requiresOwnerApproval = false;
+    let heldForApproval = false;
+    let baseItems: BarisDasarGrn[] = [];
+    const unitCostPerLine: Decimal[] = [];
+    let qtyNaikPerPoItem = new Map<string, Decimal>();
+
     if (validated.poId) {
       const poItems = await tx.pOItem.findMany({
         where: { poId: validated.poId },
-        select: { itemId: true, variantSku: true, qty: true, receivedQty: true },
+        select: {
+          id: true,
+          itemId: true,
+          variantSku: true,
+          qty: true,
+          receivedQty: true,
+          price: true,
+          lineNo: true,
+          createdAt: true,
+        },
+        orderBy: [{ lineNo: "asc" }, { createdAt: "asc" }, { id: "asc" }],
       });
-      const poMap = new Map(
-        poItems.map((poItem) => [
-          grnPoLineKey(poItem.itemId, poItem.variantSku),
-          poItem,
-        ])
-      );
-      for (const item of baseItems) {
-        const poItem = poMap.get(grnPoLineKey(item.itemId, item.variantSku));
-        if (!poItem) continue;
-        const overBy = overReceiveBy(
-          poItem.receivedQty.toString(),
-          item.qty,
-          poItem.qty.toString()
-        );
-        const allowance = overReceiveAllowance(
-          poItem.qty.toString(),
-          item.overReceiveThreshold,
-          item.overReceiveTolerancePercent,
-        );
-        if (overBy.gt(allowance)) {
-          requiresOwnerApproval = true;
-          break;
-        }
+      const heldByKey = await qtyHeldPadaPo(tx, validated.poId);
+      const bangun = await bangunBarisTerimaDariPo(tx, {
+        poId: validated.poId,
+        formLines: formMeta,
+        poItems,
+        tanggal: now,
+        heldByKey,
+        cekTerimaLebih: true,
+      });
+      requiresOwnerApproval = bangun.requiresOwnerApproval;
+      heldForApproval = requiresOwnerApproval;
+      baseItems = bangun.baseItems;
+      totalAmount = bangun.totalAmount;
+      for (let i = 0; i < bangun.unitCostPerLine.length; i++) {
+        unitCostPerLine[i] = bangun.unitCostPerLine[i]!;
       }
+      qtyNaikPerPoItem = bangun.qtyNaikPerPoItem;
+    } else {
+      // No PO: one stored line per form line (capitalised PPN from earlier pass).
+      totalAmount = new Decimal(0);
+      baseItems = formMeta.map((form, idxBaris) => {
+        const qty = new Decimal(form.qty);
+        const ppnBaris = new Decimal(ppnModal[idxBaris] ?? 0);
+        const lineTotal = qty.mul(form.formUnitCost).plus(ppnBaris);
+        const unitCost = ppnBaris.gt(0) && qty.gt(0) ? lineTotal.div(qty) : new Decimal(form.formUnitCost);
+        totalAmount = totalAmount.plus(lineTotal);
+        unitCostPerLine[idxBaris] = unitCost;
+        return {
+          itemId: form.itemId,
+          variantKey: form.variantKey,
+          variantSku: form.variantSku,
+          qty: form.qty,
+          unitCost: unitCost.toNumber(),
+          hargaPo: ppnBaris.gt(0) ? form.formUnitCost : undefined,
+          ppnDikapitalisasi: ppnBaris.gt(0) ? ppnBaris.toNumber() : undefined,
+          itemType: form.itemType,
+          uomId: form.uomId,
+          overReceiveThreshold: form.overReceiveThreshold,
+          overReceiveTolerancePercent: form.overReceiveTolerancePercent,
+          poItemId: null,
+          rolls: form.rolls,
+          totalCost: lineTotal.toNumber(),
+        };
+      });
     }
 
     // PPN masukan (hanya PKP, baris PO "Exclude PPN") dihitung SEKALI di sini dan
@@ -400,8 +451,8 @@ async function createGRNInner(data: z.infer<typeof grnSchema>, claimedUserId?: s
         totalAmount: totalAmount.toNumber(),
         ppnAmount: ppnMasukan.ppn,
         requiresOwnerApproval,
+        heldForApproval,
         photoUrls: validated.photoUrls ? JSON.stringify(validated.photoUrls) : null,
-        // Placeholder — patched below with the cost-calc results once grn.id exists to ref.
         items: JSON.stringify(baseItems),
         notes: validated.notes ?? null,
         idempotencyKey: kunci,
@@ -409,13 +460,17 @@ async function createGRNInner(data: z.infer<typeof grnSchema>, claimedUserId?: s
       },
     });
 
-    if (tanpaPo) {
-      // Tanpa PO: tersimpan menunggu konfirmasi admin — tidak ada gerak stok, roll, atau harga rata-rata.
-      const pemasok = await tx.supplier.findUnique({ where: { id: validated.supplierId }, select: { name: true } });
-      const teks = susunKabarGrnTanpaPo({ docNumber, namaPemasok: pemasok?.name ?? "" });
-      kabarTanpaPo = await tx.adminNotification.create({
+    if (tanpaPo || heldForApproval) {
+      const pemasok = await tx.supplier.findUnique({
+        where: { id: validated.supplierId },
+        select: { name: true },
+      });
+      const teks = tanpaPo
+        ? susunKabarGrnTanpaPo({ docNumber, namaPemasok: pemasok?.name ?? "" })
+        : susunKabarGrnDitahan({ docNumber, namaPemasok: pemasok?.name ?? "" });
+      kabarMenunggu = await tx.adminNotification.create({
         data: {
-          category: GRN_NO_PO_PENDING,
+          category: tanpaPo ? GRN_NO_PO_PENDING : GRN_OVER_RECEIVE_PENDING,
           severity: "WARNING",
           title: teks.title,
           message: teks.message,
@@ -423,13 +478,12 @@ async function createGRNInner(data: z.infer<typeof grnSchema>, claimedUserId?: s
         },
         select: { id: true, category: true, title: true, message: true, metadata: true },
       });
-      revalidatePath('/backoffice/inventory');
+      revalidatePath("/backoffice/inventory");
       return hasilGrn(grn, false);
     }
 
-    // Pass 2: the moving-average cost calc now that grn.id is a real ledger ref, the items patch and
-    // the fabric rolls — shared with the admin's confirmation of a GRN without a PO (`prosesBarisGrn`).
-    const { processedItems, itemsJson } = await prosesBarisGrn(tx, {
+    // Pass 2: moving-average + rolls — shared with no-PO confirm and held approve (`prosesBarisGrn`).
+    const { itemsJson } = await prosesBarisGrn(tx, {
       grn: { id: grn.id, docNumber },
       baseItems,
       unitCostPerLine,
@@ -438,82 +492,47 @@ async function createGRNInner(data: z.infer<typeof grnSchema>, claimedUserId?: s
     });
 
     if (validated.poId) {
-      for (let i = 0; i < validated.items.length; i++) {
-        const item = validated.items[i];
-        const proc = processedItems[i];
-        const incQty = proc ? Number(proc.qty) : Number(item.qty);
-        const variantSku = item.variantSku?.trim() || null;
-        await tx.pOItem.updateMany({
-          where: {
-            poId: validated.poId!,
-            itemId: item.itemId,
-            variantSku,
-          },
-          data: {
-            receivedQty: { increment: incQty },
-          },
+      // Plain FIFO qty per PO line (not stored-line/roll split) so straddling rolls still close both lines.
+      for (const [poItemId, qty] of qtyNaikPerPoItem) {
+        if (qty.lte(0)) continue;
+        await tx.pOItem.update({
+          where: { id: poItemId },
+          data: { receivedQty: { increment: qty.toNumber() } },
         });
       }
 
-      const poItems = await tx.pOItem.findMany({
-        where: { poId: validated.poId },
+      const poItems = await tx.pOItem.findMany({ where: { poId: validated.poId } });
+      const newStatus = statusPoDariBaris(poItems);
+      await tx.purchaseOrder.update({
+        where: { id: validated.poId },
+        data: { status: newStatus },
+      });
+      await tx.pOStatusHistory.create({
+        data: {
+          poId: validated.poId,
+          status: newStatus,
+          changedById: userId,
+          notes: `GRN issued: ${grn.docNumber}`,
+        },
       });
 
-      const allFullyReceived = poItems.every((poItem) =>
-        new Decimal(poItem.receivedQty.toString()).gte(poItem.qty.toString())
-      );
-      const anyOverReceived = poItems.some((poItem) =>
-        new Decimal(poItem.receivedQty.toString()).gt(poItem.qty.toString())
-      );
-      const anyReceived = poItems.some((poItem) =>
-        new Decimal(poItem.receivedQty.toString()).gt(0)
-      );
-
-      let newStatus: 'SUBMITTED' | 'PARTIAL' | 'CLOSED' | 'OVER' = 'SUBMITTED';
-      if (allFullyReceived) newStatus = anyOverReceived ? 'OVER' : 'CLOSED';
-      else if (anyReceived) newStatus = 'PARTIAL';
-
-      // Defer PO status transition to CLOSED/OVER until GRN is owner-approved when over-receive
-      const shouldUpdatePOStatus = !requiresOwnerApproval;
-      if (shouldUpdatePOStatus) {
+      const poForLead = await tx.purchaseOrder.findUnique({
+        where: { id: validated.poId },
+        select: { id: true, createdAt: true, actualLeadDays: true },
+      });
+      if (poForLead && poForLead.actualLeadDays == null) {
         await tx.purchaseOrder.update({
           where: { id: validated.poId },
-          data: { status: newStatus },
-        });
-
-        await tx.pOStatusHistory.create({
           data: {
-            poId: validated.poId,
-            status: newStatus,
-            changedById: userId,
-            notes: `GRN issued: ${grn.docNumber}`,
+            actualLeadDays: computeActualLeadDays(poForLead.createdAt, grn.grnDate),
           },
         });
-      }
-
-      // Lead time actual capture — first GRN only
-      if (validated.poId) {
-        const poForLead = await tx.purchaseOrder.findUnique({
-          where: { id: validated.poId },
-          select: { id: true, createdAt: true, actualLeadDays: true },
-        });
-        if (poForLead && poForLead.actualLeadDays == null) {
-          await tx.purchaseOrder.update({
-            where: { id: validated.poId },
-            data: {
-              actualLeadDays: computeActualLeadDays(
-                poForLead.createdAt,
-                grn.grnDate
-              ),
-            },
-          });
-        }
       }
 
       await recomputePaymentDueDate(tx, validated.poId);
     }
 
-    revalidatePath('/backoffice/inventory');
+    revalidatePath("/backoffice/inventory");
     return hasilGrn({ ...grn, items: itemsJson }, false);
   });
 
@@ -528,13 +547,14 @@ async function createGRNInner(data: z.infer<typeof grnSchema>, claimedUserId?: s
   }
   // Ulangan: barang tidak masuk lagi — notifikasi, push stok, dan jurnal tidak dikirim lagi.
   if (result.ulang) return result;
-  if (kabarTanpaPo) void fanOutAdminNotification(kabarTanpaPo);
+  if (kabarMenunggu) void fanOutAdminNotification(kabarMenunggu);
 
   getActorName(userId)
     .then((triggeredByName) => notifyGRNCreated(result.id, result.docNumber, triggeredByName))
     .catch(() => {});
 
-  if (result.poId) {
+  // Held / no-PO waiting receipts have not moved stock — no material-arrived bell yet.
+  if (result.poId && !result.menungguKonfirmasi) {
     void notifyMaterialArrivedForPo(result.poId, result.docNumber).catch((err) => {
       console.warn('[leadtime] MATERIAL_ARRIVED notify failed', err);
     });
@@ -664,6 +684,8 @@ export async function getGRNs(
     cari?: string;
     /** "menunggu" = hanya GRN tanpa PO yang menunggu konfirmasi admin (target Beranda dan lonceng). */
     konfirmasiTanpaPo?: "menunggu";
+    /** "menunggu" = held over-receipt awaiting owner (#597). */
+    persetujuanDitahan?: "menunggu";
   },
   opts?: { page: number; pageSize: number }
 ) {
@@ -675,6 +697,7 @@ export async function getGRNs(
   const dan: unknown[] = [];
   if (cari) dan.push(cari);
   if (filters?.konfirmasiTanpaPo === "menunggu") dan.push(SYARAT_GRN_MENUNGGU_KONFIRMASI);
+  if (filters?.persetujuanDitahan === "menunggu") dan.push(SYARAT_GRN_DITAHAN);
   if (dan.length > 0) where.AND = dan;
   if (filters?.dateFrom || filters?.dateTo) {
     where.grnDate = {};
@@ -889,21 +912,6 @@ async function wajibPemilik(tindakan: 'approve' | 'decline', claimedUserId?: str
   return session.user.id;
 }
 
-type GrnPoStatus = 'SUBMITTED' | 'PARTIAL' | 'CLOSED' | 'OVER';
-
-function statusPoDariBaris(poItems: Array<{ qty: unknown; receivedQty: unknown }>): GrnPoStatus {
-  const allFullyReceived = poItems.every((poItem) =>
-    new Decimal(String(poItem.receivedQty)).gte(String(poItem.qty))
-  );
-  const anyOverReceived = poItems.some((poItem) =>
-    new Decimal(String(poItem.receivedQty)).gt(String(poItem.qty))
-  );
-  const anyReceived = poItems.some((poItem) => new Decimal(String(poItem.receivedQty)).gt(0));
-  if (allFullyReceived) return anyOverReceived ? 'OVER' : 'CLOSED';
-  if (anyReceived) return 'PARTIAL';
-  return 'SUBMITTED';
-}
-
 /**
  * Pemilik menyetujui GRN terima-lebih. Pengguna dari sesi; `claimedUserId`, kalau dikirim, harus sama (lihat `wajibPemilik`).
  * Penjaga keadaan + pembaruan + status PO berjalan dalam satu transaksi
@@ -919,6 +927,8 @@ export async function approveGRNByOwner(id: string, claimedUserId?: string) {
     if (cur.ownerDeclinedAt != null) throw new Error(PESAN_PEMILIK_GRN.SUDAH_DITOLAK);
     if (cur.ownerApprovedAt != null) throw new Error(PESAN_PEMILIK_GRN.SUDAH_DISETUJUI);
     if (!cur.requiresOwnerApproval) throw new Error(PESAN_PEMILIK_GRN.TIDAK_MENUNGGU);
+    // Held over-receipts (#597) post via putuskanGrnDitahan — never this legacy path.
+    if (cur.heldForApproval) throw new Error(PESAN_PEMILIK_GRN.TIDAK_MENUNGGU);
 
     const updated = await tx.gRN.update({
       where: { id },
@@ -983,6 +993,8 @@ export async function declineGRNByOwner(id: string, claimedUserId?: string) {
     if (!grn.requiresOwnerApproval || grn.ownerApprovedAt != null) {
       throw new Error(PESAN_PEMILIK_GRN.TIDAK_MENUNGGU);
     }
+    // Held over-receipts (#597) decline with no stock reverse via putuskanGrnDitahan.
+    if (grn.heldForApproval) throw new Error(PESAN_PEMILIK_GRN.TIDAK_MENUNGGU);
 
     // Invoices name receipts (GRN_ITEM lines): a GRN a live bill names cannot be declined until that bill is voided.
     const ditagih = await tx.vendorBillLine.count({ where: { grnId: id, bill: { status: { not: "VOID" } } } });
@@ -1045,27 +1057,42 @@ export async function declineGRNByOwner(id: string, claimedUserId?: string) {
       for (const line of lines) {
         const itemId = line.itemId;
         if (!itemId) continue;
-        const qty = typeof line.qty === 'number' ? line.qty : Number(line.qty);
-        if (!Number.isFinite(qty) || qty <= 0) continue;
+        let sisa = typeof line.qty === "number" ? line.qty : Number(line.qty);
+        if (!Number.isFinite(sisa) || sisa <= 0) continue;
         const variantKey = line.variantSku?.trim() ? line.variantSku.trim() : null;
 
-        const poItem = await tx.pOItem.findFirst({
-          where: {
-            poId: grn.poId,
-            itemId,
-            variantSku: variantKey,
-          },
+        // Prefer poItemId when it still exists; else take back from matching key LIFO (last line first).
+        if (line.poItemId) {
+          const poItem = await tx.pOItem.findUnique({ where: { id: line.poItemId } });
+          if (poItem) {
+            const cur = Number(poItem.receivedQty);
+            const ambil = Math.min(cur, sisa);
+            await tx.pOItem.update({
+              where: { id: poItem.id },
+              data: { receivedQty: cur - ambil },
+            });
+            sisa -= ambil;
+            if (sisa <= 0) continue;
+          }
+        }
+        const matching = await tx.pOItem.findMany({
+          where: { poId: grn.poId, itemId, variantSku: variantKey },
+          orderBy: [{ lineNo: "desc" }, { createdAt: "desc" }, { id: "desc" }],
         });
-        if (!poItem) continue;
-        const cur = Number(poItem.receivedQty);
-        const next = cur - qty;
-        if (next < 0) {
+        for (const poItem of matching) {
+          if (sisa <= 0) break;
+          const cur = Number(poItem.receivedQty);
+          if (cur <= 0) continue;
+          const ambil = Math.min(cur, sisa);
+          await tx.pOItem.update({
+            where: { id: poItem.id },
+            data: { receivedQty: cur - ambil },
+          });
+          sisa -= ambil;
+        }
+        if (sisa > 0) {
           throw new Error(PESAN_PEMILIK_GRN.QTY_PO_NEGATIF);
         }
-        await tx.pOItem.update({
-          where: { id: poItem.id },
-          data: { receivedQty: next },
-        });
       }
 
       const poItems = await tx.pOItem.findMany({ where: { poId: grn.poId } });
@@ -1154,9 +1181,18 @@ export async function getGrnJournalState(grnId: string): Promise<{
       where: { sourceType_sourceId: { sourceType: "GRN_REVERSAL", sourceId: grnId } },
       select: { id: true },
     }),
-    prisma.gRN.findUnique({ where: { id: grnId }, select: { totalAmount: true, ownerDeclinedAt: true, requiresNoPoConfirmation: true, noPoConfirmedAt: true } }),
+    prisma.gRN.findUnique({
+      where: { id: grnId },
+      select: {
+        totalAmount: true,
+        ownerDeclinedAt: true,
+        requiresNoPoConfirmation: true,
+        noPoConfirmedAt: true,
+        heldForApproval: true,
+      },
+    }),
   ]);
-  // A GRN without a PO still awaiting the admin's confirmation is not a payable yet: nothing to post (P51a).
+  // No-PO waiting or held over-receipt (#597): nothing to post yet.
   const hasValue = grn != null && Math.abs(Number(grn.totalAmount)) >= 0.01 && !grnBelumDiproses(grn);
   const declined = grn?.ownerDeclinedAt != null;
   return {
@@ -1250,30 +1286,82 @@ export async function putuskanGrnTanpaPoAction(id: string, keputusan: "KONFIRMAS
   return { ok: true, docNumber: r.docNumber };
 }
 
-export type PutuskanGRNPemilikResult = { ok: true } | { ok: false; code: KodeTolakPemilikGrn };
+/** Excess labels for owner confirm dialogs (list + detail). */
+export async function bacaKelebihanGrnDitahanAction(
+  grnId: string,
+): Promise<Array<{ label: string; qty: number }>> {
+  await requireGrnRead([PERMISSIONS.VENDOR_RETURNS_VIEW]);
+  const rows = await bacaKelebihanGrnDitahan(grnId);
+  return rows.map((r) => ({ label: r.label, qty: r.qty }));
+}
+
+export type PutuskanGRNPemilikResult =
+  | { ok: true; vendorReturnId?: string }
+  | { ok: false; code: KodeTolakPemilikGrn | KodeGalatGrnDitahan };
 
 /**
- * Setuju/tolak terima-lebih untuk layar, dengan penolakan sebagai KODE
- * (`inventory.grnPemilik.err.<kode>`): di build produksi Next menyamarkan
- * pesan lemparan aksi server, jadi layar dulu hanya bisa berkata "gagal".
- * Penjaga dan penulisnya tetap `approveGRNByOwner` / `declineGRNByOwner`.
+ * Setuju/tolak terima-lebih untuk layar, dengan penolakan sebagai KODE.
+ * Held over-receipts (#597) go through `putuskanGrnDitahan` (post on approve);
+ * legacy posted-pending rows keep `approveGRNByOwner` / `declineGRNByOwner`.
  */
 export async function putuskanGRNPemilik(
   id: string,
-  keputusan: 'setuju' | 'tolak'
+  keputusan: "setuju" | "setuju_retur" | "tolak",
+  opts?: { alasan?: string },
 ): Promise<PutuskanGRNPemilikResult> {
   const session = await auth();
   const perms = session?.user?.permissions ?? [];
-  if (!session?.user?.id || !hasPermission(perms, PERMISSIONS.INVENTORY_MANAGE) || !perms.includes('*')) {
-    return { ok: false, code: 'TANPA_AKSES' };
+  if (!session?.user?.id || !hasPermission(perms, PERMISSIONS.INVENTORY_MANAGE) || !perms.includes("*")) {
+    return { ok: false, code: "TANPA_AKSES" };
+  }
+  const userId = session.user.id;
+  const cur = await prisma.gRN.findUnique({
+    where: { id },
+    select: { heldForApproval: true, ownerApprovedAt: true, ownerDeclinedAt: true },
+  });
+  if (!cur) return { ok: false, code: "TIDAK_DITEMUKAN" };
+
+  if (cur.heldForApproval) {
+    const map: Record<"setuju" | "setuju_retur" | "tolak", "SETUJUI" | "SETUJUI_RETUR" | "TOLAK"> = {
+      setuju: "SETUJUI",
+      setuju_retur: "SETUJUI_RETUR",
+      tolak: "TOLAK",
+    };
+    try {
+      const r = await putuskanGrnDitahan({
+        grnId: id,
+        keputusan: map[keputusan],
+        alasan: opts?.alasan,
+        olehUserId: userId,
+      });
+      if (!r.ok) return { ok: false, code: r.kode };
+      if (keputusan !== "tolak") {
+        await antrekanPushStok(r.barang, { sumber: "GRN", ref: r.docNumber, userId });
+        await postJurnalPenerimaanAman(id, userId);
+        void notifyMaterialArrivedForPo(r.poId, r.docNumber).catch((err) => {
+          console.warn("[leadtime] MATERIAL_ARRIVED notify failed", err);
+        });
+      }
+      revalidatePath("/backoffice/inventory");
+      revalidatePath(`/backoffice/inventory/grn/${id}`);
+      if (r.poId) revalidatePath(`/backoffice/purchase-orders/${r.poId}`);
+      return { ok: true, ...(r.vendorReturnId ? { vendorReturnId: r.vendorReturnId } : {}) };
+    } catch (e) {
+      console.error("[putuskanGRNPemilik held]", e);
+      return { ok: false, code: "GAGAL" };
+    }
+  }
+
+  if (keputusan === "setuju_retur") {
+    return { ok: false, code: "TIDAK_MENUNGGU" };
   }
   try {
-    if (keputusan === 'setuju') await approveGRNByOwner(id);
+    if (keputusan === "setuju") await approveGRNByOwner(id);
     else await declineGRNByOwner(id);
     return { ok: true };
   } catch (e) {
     const code = kodeTolakPemilikGrn(e);
-    if (code === 'GAGAL') console.error('[putuskanGRNPemilik]', e);
+    if (code === "GAGAL") console.error("[putuskanGRNPemilik]", e);
     return { ok: false, code };
   }
 }
@@ -1299,6 +1387,11 @@ export type RincianGRN = {
   };
   /** GRN tanpa PO: menunggu konfirmasi admin, atau sudah dikonfirmasi (oleh, kapan); null = GRN biasa. */
   konfirmasiTanpaPo: { keadaan: KeadaanKonfirmasiTanpaPo; waktu: string | null; oleh: string | null };
+  /** Held over-receipt (#597): saved but not posted. */
+  heldForApproval: boolean;
+  ownerDeclineReason: string | null;
+  /** Excess vs posted remaining — for owner confirm dialogs. */
+  kelebihan: Array<{ label: string; qty: number }>;
   rolls: Awaited<ReturnType<typeof getRollsByGrnId>>;
   returPemasok: Array<{ id: string; docNumber: string; status: string }>;
 };
@@ -1374,6 +1467,9 @@ export async function getRincianGRN(id: string): Promise<RincianGRN | null> {
       waktu: grn.noPoConfirmedAt?.toISOString() ?? null,
       oleh: pengonfirmasi ? pengonfirmasi.name || pengonfirmasi.email || null : null,
     },
+    heldForApproval: grn.heldForApproval === true,
+    ownerDeclineReason: grn.ownerDeclineReason ?? null,
+    kelebihan: grn.heldForApproval ? await bacaKelebihanGrnDitahan(id) : [],
     rolls,
     returPemasok: grn.vendorReturns,
   };

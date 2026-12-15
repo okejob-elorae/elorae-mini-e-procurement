@@ -63,7 +63,7 @@ export async function catatKreditReturPo(
       docNumber: true,
       supplierId: true,
       ppnRatePercent: true,
-      items: { select: { itemId: true, variantSku: true, price: true, ppnIncluded: true } },
+      items: { select: { itemId: true, variantSku: true, price: true, ppnIncluded: true, qty: true } },
     },
   });
   if (!po) return { poId: null, kredit: 0, sebab: "TANPA_PO" };

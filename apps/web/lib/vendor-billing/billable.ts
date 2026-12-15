@@ -376,6 +376,8 @@ export async function listBillableSources(
         items: true,
         requiresOwnerApproval: true,
         ownerApprovedAt: true,
+        ownerDeclinedAt: true,
+        heldForApproval: true,
         requiresNoPoConfirmation: true,
         noPoConfirmedAt: true,
         po: { select: { docNumber: true, paidAt: true, items: { select: { id: true, itemId: true, variantSku: true, price: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] } } },
@@ -430,8 +432,13 @@ export async function listBillableSources(
 
   const grnItems: BillableGrnItem[] = [];
   for (const g of grns) {
-    const ownerPending = g.requiresOwnerApproval && g.ownerApprovedAt == null;
-    const terhalang: BillableGrnItem["terhalang"] = grnBelumDiproses(g) ? "MENUNGGU_KONFIRMASI" : ownerPending ? "MENUNGGU_PEMILIK" : null;
+    const ownerPending = g.requiresOwnerApproval && g.ownerApprovedAt == null && g.ownerDeclinedAt == null;
+    // Held over-receipt (#597) is belum diproses but waits on the owner, not no-PO confirm.
+    const terhalang: BillableGrnItem["terhalang"] = g.heldForApproval || ownerPending
+      ? "MENUNGGU_PEMILIK"
+      : grnBelumDiproses(g)
+        ? "MENUNGGU_KONFIRMASI"
+        : null;
     const perKey = new Map<string, { itemId: string; variantSku: string | null; qty: number; dasar: number; masukan: boolean; modal: boolean }>();
     for (const l of lines.get(g.id) ?? []) {
       const cur = perKey.get(l.key) ?? { itemId: l.itemId, variantSku: l.variantSku, qty: 0, dasar: 0, masukan: false, modal: false };

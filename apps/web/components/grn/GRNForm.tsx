@@ -125,6 +125,10 @@ interface LineRow {
   poOrderedQty?: number | null;
   /** Already received qty for this line from previous GRNs (from PO line receivedQty). */
   poAlreadyReceivedQty?: number | null;
+  /** Qty on held over-receipts awaiting owner, same SKU key. */
+  poHeldQty?: number | null;
+  /** Same SKU appears on several PO lines — each books at its own price. */
+  hargaPerBarisPo?: boolean;
 }
 
 interface GRNFormProps {
@@ -313,23 +317,36 @@ export function GRNForm({ suppliers, onSuccess, poIdAwal = '' }: GRNFormProps) {
           setLines((prev) => segarkanAngkaPo(prev, angkaPo));
           return;
         }
-        const rows: LineRow[] = (po.items || [])
-          .filter((line) => line.item != null)
-          .map((line, i) => ({
-          id: `po-${i}`,
-          itemId: line.itemId,
-          itemType: line.item!.type ?? '',
-          sku: line.item!.sku,
-          nameId: line.item!.nameId,
-          uomId: line.uomId || line.item!.uom?.id || '',
-          uomCode: line.item!.uom?.code ?? '',
-          variantSku: line.variantSku?.trim() || undefined,
-          qty: 0,
-          unitCost: Number(line.price),
-          rollValues: [],
-          poOrderedQty: Number(line.qty),
-          poAlreadyReceivedQty: line.receivedQty != null ? Number(line.receivedQty) : null,
-        }));
+        const rawLines = (po.items || []).filter((line) => line.item != null);
+        const keyCount = new Map<string, number>();
+        for (const line of rawLines) {
+          const k = `${line.itemId}\t${(line.variantSku ?? "").trim()}`;
+          keyCount.set(k, (keyCount.get(k) ?? 0) + 1);
+        }
+        const rows: LineRow[] = rawLines.map((line, i) => {
+          const k = `${line.itemId}\t${(line.variantSku ?? "").trim()}`;
+          const held =
+            "heldQtyMenunggu" in line && line.heldQtyMenunggu != null
+              ? Number(line.heldQtyMenunggu)
+              : 0;
+          return {
+            id: `po-${i}`,
+            itemId: line.itemId,
+            itemType: line.item!.type ?? "",
+            sku: line.item!.sku,
+            nameId: line.item!.nameId,
+            uomId: line.uomId || line.item!.uom?.id || "",
+            uomCode: line.item!.uom?.code ?? "",
+            variantSku: line.variantSku?.trim() || undefined,
+            qty: 0,
+            unitCost: Number(line.price),
+            rollValues: [],
+            poOrderedQty: Number(line.qty),
+            poAlreadyReceivedQty: line.receivedQty != null ? Number(line.receivedQty) : null,
+            poHeldQty: held > 0 ? held : null,
+            hargaPerBarisPo: (keyCount.get(k) ?? 0) > 1,
+          };
+        });
         if (rows.length > 0) setLines(rows);
       } catch {
         if (!dariDraf && !usang) toast.error(t('loadPoFailed'));
@@ -1116,13 +1133,24 @@ export function GRNForm({ suppliers, onSuccess, poIdAwal = '' }: GRNFormProps) {
                           {/* Angka PO baris ini: gudang tidak perlu membuka rincian PO di tab lain. */}
                           {sisa != null && (
                             <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-                              {t('angkaPo', {
-                                dipesan: Number(row.poOrderedQty ?? 0).toLocaleString('id-ID'),
-                                sudah: Number(row.poAlreadyReceivedQty ?? 0).toLocaleString('id-ID'),
-                                sisa: sisa.toLocaleString('id-ID'),
-                                satuan,
-                              })}
+                              {Number(row.poHeldQty) > 0
+                                ? t('angkaPoMenunggu', {
+                                    dipesan: Number(row.poOrderedQty ?? 0).toLocaleString('id-ID'),
+                                    sudah: Number(row.poAlreadyReceivedQty ?? 0).toLocaleString('id-ID'),
+                                    menunggu: Number(row.poHeldQty).toLocaleString('id-ID'),
+                                    sisa: sisa.toLocaleString('id-ID'),
+                                    satuan,
+                                  })
+                                : t('angkaPo', {
+                                    dipesan: Number(row.poOrderedQty ?? 0).toLocaleString('id-ID'),
+                                    sudah: Number(row.poAlreadyReceivedQty ?? 0).toLocaleString('id-ID'),
+                                    sisa: sisa.toLocaleString('id-ID'),
+                                    satuan,
+                                  })}
                             </p>
+                          )}
+                          {row.hargaPerBarisPo && (
+                            <p className="mt-1 text-xs text-muted-foreground">{t('hargaPerBarisPo')}</p>
                           )}
                         </TableCell>
                         <TableCell className="min-w-[10rem] max-w-[14rem] align-top">
@@ -1191,16 +1219,22 @@ export function GRNForm({ suppliers, onSuccess, poIdAwal = '' }: GRNFormProps) {
                           )}
                         </TableCell>
                         <TableCell className="align-top">
-                          <Input
-                            type="number"
-                            min={0}
-                            step="0.01"
-                            inputMode="decimal"
-                            className="min-h-[44px] w-full min-w-[7rem] text-right tabular-nums"
-                            aria-label={t('hargaUntuk', { barang: row.sku || t('barisBaru') })}
-                            value={row.unitCost || ''}
-                            onChange={(e) => setLineUnitCost(row.id, parseFloat(e.target.value) || 0)}
-                          />
+                          {row.hargaPerBarisPo ? (
+                            <p className="min-h-[44px] pt-2 text-right tabular-nums">
+                              Rp {Number(row.unitCost || 0).toLocaleString('id-ID')}
+                            </p>
+                          ) : (
+                            <Input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              inputMode="decimal"
+                              className="min-h-[44px] w-full min-w-[7rem] text-right tabular-nums"
+                              aria-label={t('hargaUntuk', { barang: row.sku || t('barisBaru') })}
+                              value={row.unitCost || ''}
+                              onChange={(e) => setLineUnitCost(row.id, parseFloat(e.target.value) || 0)}
+                            />
+                          )}
                         </TableCell>
                         <TableCell className="align-top pt-4 text-right tabular-nums">
                           Rp {((row.qty || 0) * (row.unitCost || 0)).toLocaleString('id-ID')}

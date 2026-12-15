@@ -858,7 +858,7 @@ export function POForm({
                 }}
               >
                 <SelectTrigger id="ppnMode" className="w-full">
-                  <SelectValue placeholder={tf("modePpn")} />
+                  <SelectValue placeholder={tf("pilihModePpn")} />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="INCLUSIVE">{tf("modeInclusive")}</SelectItem>

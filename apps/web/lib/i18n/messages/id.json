@@ -2073,7 +2073,8 @@
     "kpiDueOverdue": "Lewat jatuh tempo",
     "kpiDueOverdueCtx": "{count} faktur tanpa kontrabon dan tanpa BKM yang menunggu cek",
     "agingTitleSemua": "Umur semua piutang dari jatuh tempo · {count} faktur",
-    "nilaiPoBaris": "Nilai PO {nilai}"
+    "nilaiPoBaris": "Nilai PO {nilai}",
+    "grnOverReceivePending": "Penerimaan lebih menunggu persetujuan pemilik"
   },
   "deliveryShipments": {
     "title": "Pengiriman",
@@ -3846,7 +3847,8 @@
       "terimaBarang": "Terima barang",
       "kartuStok": "Kartu stok",
       "cetakLaporan": "Cetak laporan",
-      "grnKosongMenungguKonfirmasi": "Tidak ada GRN tanpa PO yang menunggu konfirmasi admin."
+      "grnKosongMenungguKonfirmasi": "Tidak ada GRN tanpa PO yang menunggu konfirmasi admin.",
+      "awaitingOwnerApprovalHeld": "Menunggu persetujuan, belum masuk stok"
     },
     "adjNew": {
       "title": "Penyesuaian Stok",
@@ -3992,7 +3994,9 @@
       "isiSisa": "Isi sisa ({sisa})",
       "melebihiSisa": "Melebihi sisa PO ({sisa}). Penerimaan lebih menunggu persetujuan pemilik.",
       "judulHalaman": "Buat penerimaan barang (GRN)",
-      "judulKartu": "Penerimaan barang (GRN)"
+      "judulKartu": "Penerimaan barang (GRN)",
+      "angkaPoMenunggu": "Dipesan {dipesan} · sudah diterima {sudah} · menunggu persetujuan {menunggu} · sisa {sisa} {satuan}",
+      "hargaPerBarisPo": "SKU ini punya beberapa baris PO — tiap baris memakai harga barisnya sendiri saat dicatat."
     },
     "stockMoveKind": {
       "GRN": "Penerimaan barang (GRN)",
@@ -4056,7 +4060,10 @@
       "jurnal": "Jurnal dan retur",
       "returPemasok": "Retur ke pemasok dari GRN ini",
       "ppnMasukan": "PPN masukan {ppn} · utang ke pemasok {utang}",
-      "returKePemasok": "Retur ke pemasok"
+      "returKePemasok": "Retur ke pemasok",
+      "bannerDitahan": "Menunggu persetujuan, belum masuk stok",
+      "bannerDitahanIsi": "Penerimaan melebihi toleransi. Barang, foto, dan acuan PO tersimpan, tetapi stok, utang, dan jurnal belum ditulis sampai pemilik memutuskan.",
+      "alasanTolak": "Alasan: {alasan}"
     },
     "grnPemilik": {
       "setujui": "Setujui",
@@ -4076,8 +4083,24 @@
         "STOK_KURANG": "Tidak bisa ditolak: stok di gudang sudah tidak cukup (barangnya mungkin sudah keluar).",
         "DATA_TIDAK_KONSISTEN": "Data GRN atau PO ini tidak cocok, jadi penerimaan tidak bisa dibalik. Hubungi admin.",
         "GAGAL": "Keputusan gagal disimpan. Coba lagi.",
-        "SUDAH_DITAGIH": "Tidak bisa ditolak: sudah ada tagihan vendor yang menyebut penerimaan ini. Batalkan tagihannya dulu."
-      }
+        "SUDAH_DITAGIH": "Tidak bisa ditolak: sudah ada tagihan vendor yang menyebut penerimaan ini. Batalkan tagihannya dulu.",
+        "PO_DIBATALKAN": "PO sudah dibatalkan sementara penerimaan menunggu. Keputusan ditolak.",
+        "PO_DITUTUP": "PO sudah ditutup sementara penerimaan menunggu. Keputusan ditolak.",
+        "ALASAN_WAJIB": "Alasan penolakan wajib diisi.",
+        "BUKAN_DITAHAN": "GRN ini bukan penerimaan yang ditahan.",
+        "KEPUTUSAN_TIDAK_SAH": "Keputusan tidak dikenal.",
+        "PO_TIDAK_DITEMUKAN": "PO tidak ditemukan.",
+        "KELEBIHAN_NOL": "Tidak ada kelebihan dibanding sisa PO saat ini — tidak bisa membuat retur kelebihan"
+      },
+      "setujuiSemua": "Setujui semua",
+      "setujuiRetur": "Setujui dan retur kelebihan",
+      "setujuReturJudul": "Setujui {doc} dan buat draf retur kelebihan?",
+      "setujuIsiDitahan": "Seluruh qty masuk stok dan menjadi utang. Belum ada stok yang bergerak sampai keputusan ini.",
+      "setujuReturIsi": "Seluruh qty masuk stok, lalu draf retur kelebihan dibuat. Stok retur baru keluar setelah retur diproses.",
+      "tolakIsiDitahan": "Penerimaan ditolak tanpa menggerakkan stok. Alasan dicatat.",
+      "disetujuiReturToast": "Disetujui; draf retur kelebihan dibuat.",
+      "kelebihanRinci": "Kelebihan: {detail}",
+      "alasanLabel": "Alasan penolakan"
     },
     "grnTanpaPo": {
       "catatanForm": "Penerimaan tanpa PO baru masuk stok dan menjadi utang setelah dikonfirmasi admin.",
@@ -4936,7 +4959,9 @@
       "statusBerubah": "Status menjadi {status}",
       "ditutup": "Ditutup sebelum lengkap: {alasan}",
       "returDiproses": "Retur pemasok {retur} diproses (perintah kerja {wo})",
-      "grnLengkap": "Semua barang diterima"
+      "grnLengkap": "Semua barang diterima",
+      "skuGandaHargaBeda": "SKU sama dengan harga berbeda dikonfirmasi saat dikirim ke pemasok",
+      "dikirimKePemasok": "PO dikirim ke pemasok"
     },
     "terimaBarang": "Terima barang",
     "penerimaan": {
@@ -4987,7 +5012,8 @@
       "konfirmasiSkuGandaJudul": "SKU sama dengan harga berbeda",
       "konfirmasiSkuGandaIsi": "PO ini punya baris SKU yang sama dengan harga berbeda. Ajukan tetap?",
       "skuGandaHargaBedaBaris": "{sku}: baris {a} dan {b}",
-      "konfirmasiSkuGandaLanjut": "Ajukan dengan konfirmasi"
+      "konfirmasiSkuGandaLanjut": "Ajukan dengan konfirmasi",
+      "pilihModePpn": "Pilih mode PPN"
     },
     "tahap": {
       "label": "Tahap produksi",
@@ -5080,7 +5106,8 @@
       "batal": "Batal",
       "cetak": "Cetak"
     },
-    "judulHalaman": "Pesanan pembelian"
+    "judulHalaman": "Pesanan pembelian",
+    "receivedMenunggu": "{diterima} / {dipesan} · menunggu persetujuan {menunggu}"
   },
   "workOrdersList": {
     "noWorkOrdersFound": "Tidak ada work order ditemukan"
@@ -17147,7 +17174,10 @@
       "RETURN_CHARGE_REFUNDED": "Kelebihan potongan beban retur dikembalikan",
       "GRN_NO_PO_DECLINED": "Penerimaan tanpa PO ditolak",
       "ITEM_CATEGORY_CHANGED": "Kategori barang diubah",
-      "ITEM_SPG_COMMISSION_CHANGED": "Komisi SPG per pcs barang diubah"
+      "ITEM_SPG_COMMISSION_CHANGED": "Komisi SPG per pcs barang diubah",
+      "GRN_OVER_RECEIVE_APPROVED": "Penerimaan lebih disetujui",
+      "GRN_OVER_RECEIVE_APPROVED_RETURN": "Penerimaan lebih disetujui dengan retur kelebihan",
+      "GRN_OVER_RECEIVE_DECLINED": "Penerimaan lebih ditolak"
     },
     "entities": {
       "ChainTemplate": "Templat rantai proses",

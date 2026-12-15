@@ -104,6 +104,7 @@ interface GRN {
   grnDate: string;
   totalAmount: string;
   requiresOwnerApproval?: boolean;
+  heldForApproval?: boolean;
   ownerApprovedAt?: string | Date | null;
   ownerDeclinedAt?: string | Date | null;
   supplier: {
@@ -794,13 +795,16 @@ export function InventoryPageClient({
                             ) : grn.requiresOwnerApproval && !grn.ownerApprovedAt ? (
                               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:flex-wrap">
                                 <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400 w-fit">
-                                  {tp('awaitingOwnerApproval')}
+                                  {grn.heldForApproval
+                                    ? tp('awaitingOwnerApprovalHeld')
+                                    : tp('awaitingOwnerApproval')}
                                 </Badge>
                                 {/* Pemilik = admin sistem (izin `*`), sama dengan penjaga server. */}
                                 {session?.user?.permissions?.includes('*') && (
                                   <KeputusanPemilikGrn
                                     grnId={grn.id}
                                     docNumber={grn.docNumber}
+                                    held={grn.heldForApproval === true}
                                     onSelesai={async () => {
                                       setGrnMuatUlang((n) => n + 1);
                                       await fetchData();

@@ -1741,6 +1741,8 @@ model GRN {
   ownerDeclinedAt DateTime?
   ownerDeclinedById String?
   ownerDeclinedBy User?    @relation("GRNOwnerDeclined", fields: [ownerDeclinedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  ownerDeclineReason String? @db.Text
+  heldForApproval Boolean @default(false)
   syncStatus    SyncStatus @default(SYNCED)
   localId       String?
   createdAt     DateTime  @default(now())
@@ -1759,6 +1761,7 @@ model GRN {
   @@index([ownerApprovedById])
   @@index([ownerDeclinedById])
   @@index([requiresNoPoConfirmation, noPoConfirmedAt])
+  @@index([heldForApproval])
 }
 
 model FabricRoll {

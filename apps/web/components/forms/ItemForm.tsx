@@ -133,6 +133,7 @@ interface Item {
   sku: string;
   nameId: string;
   nameEn: string;
+  type?: string;
   uom: {
     id: string;
     code: string;
@@ -551,8 +552,19 @@ export function ItemForm({
     rows.map((row) => {
       const next = { ...row };
       delete next.qtyInput;
+      const materialType = materials.find((m) => m.id === row.materialId)?.type;
+      const accessory = materialType === ItemType.ACCESSORIES || materialType === "ACCESSORIES";
+      if (!accessory) {
+        next.unlockAfterServiceTypeId = null;
+        next.consumedByServiceTypeId = null;
+      }
       return next as ConsumptionRuleData;
     });
+
+  const bahanAksesoris = (materialId: string) => {
+    const t = materials.find((m) => m.id === materialId)?.type;
+    return t === ItemType.ACCESSORIES || t === "ACCESSORIES";
+  };
 
   /**
    * Every attribute change goes through here, so the table rows are
@@ -1686,7 +1698,8 @@ export function ItemForm({
                         />
                       </TableCell>
                       {serviceTypes.length > 0 &&
-                        (['unlockAfterServiceTypeId', 'consumedByServiceTypeId'] as const).map((field) => (
+                        (bahanAksesoris(rule.materialId)
+                          ? (['unlockAfterServiceTypeId', 'consumedByServiceTypeId'] as const).map((field) => (
                           <TableCell key={field}>
                             <SearchableCombobox
                               options={[
@@ -1704,7 +1717,13 @@ export function ItemForm({
                               triggerClassName="max-w-[10rem] min-w-0"
                             />
                           </TableCell>
-                        ))}
+                        ))
+                          : (
+                            <>
+                              <TableCell className="text-muted-foreground">—</TableCell>
+                              <TableCell className="text-muted-foreground">—</TableCell>
+                            </>
+                          ))}
                       <TableCell>
                         <Input
                           type="text"

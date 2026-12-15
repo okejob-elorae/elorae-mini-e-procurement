@@ -183,7 +183,8 @@ const poListInclude = {
   },
   _count: {
     select: {
-      grns: true,
+      // Receipts the owner rejected are not counted: they do not block cancelling the PO.
+      grns: { where: { ownerDeclinedAt: null } },
     },
   },
 } as const;

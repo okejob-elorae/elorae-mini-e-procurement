@@ -1027,7 +1027,13 @@ export default function PODetailPage() {
                         Rp {(Number(item.qty) * Number(item.price)).toLocaleString('id-ID')}
                       </TableCell>
                       <TableCell>
-                        {Number(item.receivedQty).toLocaleString('id-ID')} / {Number(item.qty).toLocaleString('id-ID')}
+                        {Number(item.heldQtyMenunggu) > 0
+                          ? tPO('receivedMenunggu', {
+                              diterima: Number(item.receivedQty).toLocaleString('id-ID'),
+                              dipesan: Number(item.qty).toLocaleString('id-ID'),
+                              menunggu: Number(item.heldQtyMenunggu).toLocaleString('id-ID'),
+                            })
+                          : `${Number(item.receivedQty).toLocaleString('id-ID')} / ${Number(item.qty).toLocaleString('id-ID')}`}
                       </TableCell>
                     </TableRow>
                   ))}

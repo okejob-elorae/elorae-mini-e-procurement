@@ -516,6 +516,7 @@ describe("getNotificationHref — kategori kantor putaran 4", () => {
     ["VENDOR_BILL_PRICE_DIFFERENCE", { billId: "vb-1" }, "/backoffice/vendor-bills/vb-1"],
     ["SUPPLIER_INVOICE_OVERDUE", { supplierId: "sp-1" }, "/backoffice/vendor-bills/belum-ditagih?tab=permintaan&status=terlambat&pemasok=sp-1"],
     ["GRN_NO_PO_PENDING", { grnId: "g-1", supplierId: "sp-1", docNumber: "GRN/1" }, "/backoffice/inventory/grn/g-1"],
+    ["GRN_OVER_RECEIVE_PENDING", { grnId: "g-2", supplierId: "sp-1", docNumber: "GRN/2" }, "/backoffice/inventory/grn/g-2"],
     ["RETUR_SELISIH", { storeReturnId: "nrt-1", chargeId: "c-1", storeId: "s-1" }, "/backoffice/retur-toko/nrt-1"],
     ["SPG_SCHEDULE_SUBMITTED", { userId: "u-1", storeId: "s-1", bulan: "2026-11" }, "/backoffice/jadwal-spg?tab=bulanan"],
     ["SPG_ATTENDANCE_NEEDED", { userId: "u-1", bulan: "2026-11" }, "/backoffice/komisi-spg/catatan-hadir?perlu=masukkan"],
@@ -535,6 +536,7 @@ describe("getNotificationHref — kategori kantor putaran 4", () => {
     ["VENDOR_BILL_PRICE_DIFFERENCE", "/backoffice/vendor-bills/selisih-harga?status=MENUNGGU"],
     ["SUPPLIER_INVOICE_OVERDUE", "/backoffice/vendor-bills/belum-ditagih?tab=permintaan&status=terlambat"],
     ["GRN_NO_PO_PENDING", "/backoffice/inventory?tab=grn&konfirmasi=menunggu"],
+    ["GRN_OVER_RECEIVE_PENDING", "/backoffice/inventory?tab=grn&persetujuan=menunggu"],
     ["RETUR_SELISIH", "/backoffice/retur-toko?langkah=keputusan"],
     ["JUBELIO_PRICE_DIFFERS", "/backoffice/jubelio/harga?jenis=BEDA"],
   ])("%s tanpa id → daftarnya", (jenis, href) => {
@@ -572,6 +574,7 @@ describe("getNotificationHref — kategori kantor putaran 4", () => {
     "VENDOR_BILL_PRICE_DIFFERENCE",
     "SUPPLIER_INVOICE_OVERDUE",
     "GRN_NO_PO_PENDING",
+    "GRN_OVER_RECEIVE_PENDING",
     "RETUR_SELISIH",
     "SPG_SCHEDULE_SUBMITTED",
     "SPG_ATTENDANCE_NEEDED",

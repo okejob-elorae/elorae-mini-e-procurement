@@ -8,9 +8,9 @@ import { hitungKreditRetur } from "./kredit-retur";
  */
 
 const BARIS_PO = [
-  { itemId: "kaos", variantSku: null, price: 85_000, ppnIncluded: false },
-  { itemId: "celana", variantSku: "CLN-M", price: 50_000, ppnIncluded: true },
-  { itemId: "celana", variantSku: "CLN-L", price: 55_000, ppnIncluded: true },
+  { itemId: "kaos", variantSku: null, price: 85_000, ppnIncluded: false, qty: 10 },
+  { itemId: "celana", variantSku: "CLN-M", price: 50_000, ppnIncluded: true, qty: 10 },
+  { itemId: "celana", variantSku: "CLN-L", price: 55_000, ppnIncluded: true, qty: 10 },
 ];
 
 describe("hitungKreditRetur", () => {
@@ -59,8 +59,8 @@ describe("hitungKreditRetur", () => {
 
   it("varian tak disebut tetapi semua varian berharga sama: dipakai", () => {
     const po = [
-      { itemId: "kain", variantSku: "KN-HITAM", price: 40_000, ppnIncluded: false },
-      { itemId: "kain", variantSku: "KN-PUTIH", price: 40_000, ppnIncluded: false },
+      { itemId: "kain", variantSku: "KN-HITAM", price: 40_000, ppnIncluded: false, qty: 10 },
+      { itemId: "kain", variantSku: "KN-PUTIH", price: 40_000, ppnIncluded: false, qty: 10 },
     ];
     // 2,5 m × 40.000 = 100.000; 11% = 11.000.
     const hasil = hitungKreditRetur(po, 11, [{ itemId: "kain", variantSku: null, qty: "2.5" }]);
@@ -71,6 +71,17 @@ describe("hitungKreditRetur", () => {
     const hasil = hitungKreditRetur(BARIS_PO, null, [{ itemId: "kaos", variantSku: null, qty: 2 }]);
     expect(hasil.kredit).toBe(170_000);
     expect(hasil.ppn).toBe(0);
+  });
+
+  it("exact match harga beda: rata tertimbang qty", () => {
+    const po = [
+      { itemId: "kaos", variantSku: null, price: 100, ppnIncluded: true, qty: 60 },
+      { itemId: "kaos", variantSku: null, price: 200, ppnIncluded: true, qty: 40 },
+    ];
+    const hasil = hitungKreditRetur(po, null, [{ itemId: "kaos", variantSku: null, qty: 10 }]);
+    expect(hasil.rincian[0]!.harga).toBe(140);
+    expect(hasil.kredit).toBe(1400);
+    expect(hasil.tanpaPadanan).toEqual([]);
   });
 
   it("qty nol atau tidak sah tidak dihitung", () => {
