@@ -3021,6 +3021,13 @@
     },
     "ratio": {
       "label": "Rasio varian % (total = 100%)",
+      "labelRatio": "Rasio ukuran (mis. 1:2:2:1)",
+      "modeRatio": "Rasio",
+      "modePercent": "Persen",
+      "colorPcs": "Jumlah pcs warna",
+      "totalPcs": "Total pcs WO",
+      "hitungPcsDariKain": "Hitung pcs dari kain",
+      "subtotalPcs": "{pcs} pcs",
       "sum": "Total:",
       "stock": "<a>{available} tersedia</a> · {onHand} di gudang",
       "stockUnavailable": "Stok tidak tersedia",
@@ -3029,7 +3036,9 @@
       "pickColor": "Pilih minimal satu warna.",
       "subtotal": "{percent}% dari WO ini",
       "noColor": "Tanpa warna",
-      "otherVariants": "Varian lain"
+      "otherVariants": "Varian lain",
+      "sizePcs": "{pcs} pcs",
+      "fabricQtyNamed": "Qty {name}"
     },
     "pageTitle": "Perintah Kerja",
     "pageDescription": "Perintah produksi ke penjahit atau CMT. Dari sini bahan dikeluarkan, hasil jadi diterima, dan HPP terbentuk.",
@@ -3304,6 +3313,10 @@
     "terbit": {
       "judul": "Terbitkan {docNumber}?",
       "deskripsi": "Sesudah diterbitkan, isian perintah kerja tidak bisa diubah lagi dan bahan bisa dikeluarkan ke CMT.",
+      "memuatKain": "Memeriksa kecukupan kain…",
+      "kainKurangJudul": "Kain belum cukup — terbitkan ditahan:",
+      "kainKurangBaris": "{kain} ({warna}): butuh {need}, kurang {shortfall}",
+      "aksesorisHint": "Kekurangan aksesoris tidak menahan terbit; Request Item dibuat otomatis sesudah terbit.",
       "jangan": "Belum",
       "ya": "Ya, terbitkan",
       "berhasil": "{docNumber} diterbitkan",
@@ -3368,7 +3381,9 @@
     "formulir": {
       "judulBaru": "Perintah kerja baru",
       "judulUbah": "Ubah perintah kerja",
-      "labelVendor": "Vendor (penjahit)",
+      "labelVendor": "Vendor ringkas (opsional)",
+      "labelVendorHint": "Ringkasan saja; pemasok tiap langkah jasa adalah sumber detail.",
+      "vendorOtomatis": "(otomatis dari tahap)",
       "labelBarangJadi": "Barang jadi",
       "labelModeHasil": "Mode hasil",
       "labelTanggalTarget": "Tanggal target",
@@ -3384,7 +3399,7 @@
       "rollKurang": "Total roll ({roll}) kurang dari kebutuhan bahan ({kebutuhan}).",
       "catatanRoll": "Catatan roll {ref}",
       "alasan": {
-        "VENDOR": "Pilih vendor (penjahit) dulu.",
+        "VENDOR": "Pilih vendor di header atau di minimal satu langkah jasa.",
         "BARANG_JADI": "Pilih barang jadi dulu.",
         "TANPA_VARIAN": "Barang jadi ini belum punya varian. Pilih mode hasil Umum (pcs), atau isi variannya di data barang.",
         "RASIO": "Total rasio varian harus 100%.",
@@ -3397,7 +3412,8 @@
         "BAHAN_KURANG_SATU_PCS": "Jumlah bahan belum cukup untuk satu pcs.",
         "STOK": "Stok bahan tidak mencukupi untuk rencana ini.",
         "ROLL": "Total roll masih kurang dari kebutuhan bahan.",
-        "JASA": "Isi minimal satu baris jasa (jenis + pemasok)."
+        "JASA": "Isi minimal satu baris jasa (jenis + pemasok).",
+        "PCS_WARNA": "Pilih warna lalu isi jumlah pcs-nya, atau hitung dari kain."
       }
     },
     "terimaBarangJadi": "Terima barang jadi",
@@ -24536,6 +24552,7 @@
     "ALASAN_TERLALU_PANJANG": "Alasan pembatalan terlalu panjang (maksimal 190 huruf).",
     "CACAT_MELEBIHI_SETORAN": "Jumlah cacat tidak boleh lebih dari jumlah disetor.",
     "STOK_BELUM_CUKUP": "Stok bahan belum cukup untuk menerbitkan perintah kerja ini. Periksa kekurangan bahannya di rincian perintah kerja.",
+    "KAIN_BELUM_CUKUP": "Kain belum cukup untuk menerbitkan perintah kerja ini. Periksa qty roll yang dialokasikan dan stok kain per warna.",
     "HARGA_KELUAR_TIDAK_DIKETAHUI": "Bahan tidak bisa dikembalikan karena harga saat bahan keluar tidak diketahui: kartu stok tidak menyimpan nilainya dan dokumen pengeluaran bahan juga tidak mencantumkan harga.",
     "HEADROOM_AKSESORIS": "{barang}: qty melebihi jatah dari hasil tahap (BOM × qty lolos) untuk WO ini, kurang {kurang}.",
     "WO_CUSTODY_BELUM_TUTUP": "Tutup custody aksesoris dulu (konfirmasi semua pengeluaran dan jelaskan residual) sebelum menyelesaikan atau membatalkan WO.",

@@ -491,7 +491,13 @@ export default function WorkOrderDetailPage() {
               <TombolBantuan judul={String(wo.docNumber ?? '')} />
             </div>
             <p className="text-muted-foreground">
-              {String((wo as any).vendor?.name ?? '')} · {String((wo as any).finishedGood?.nameId ?? '—')}
+              {(((wo as { vendors?: Array<{ name: string }> }).vendors?.length
+                ? (wo as { vendors: Array<{ name: string }> }).vendors
+                : [(wo as { vendor?: { name?: string } | null }).vendor].filter(Boolean)) as Array<{ name?: string }>)
+                .map((v) => v?.name)
+                .filter(Boolean)
+                .join(" · ") || "—"}{" "}
+              · {String((wo as { finishedGood?: { nameId?: string | null } | null }).finishedGood?.nameId ?? "—")}
             </p>
           </div>
         </div>
@@ -774,7 +780,9 @@ export default function WorkOrderDetailPage() {
                 win.document.write(
                   buildNotaKainHtml({
                     docNumber: String(wo.docNumber ?? ""),
-                    vendorName: (wo.vendor as { name?: string | null } | null)?.name,
+                    vendorName: (((wo as { vendors?: Array<{ name: string }> }).vendors?.length
+                      ? (wo as { vendors: Array<{ name: string }> }).vendors.map((v) => v.name).join(" · ")
+                      : (wo.vendor as { name?: string | null } | null)?.name) ?? undefined),
                     fgName: (wo.finishedGood as { nameId?: string | null } | null)?.nameId,
                     labelKonsumsi: tWO("kebutuhanTotalRencana"),
                     // Rol per bahan (#437): nama bahan ikut di depan ref rolnya.

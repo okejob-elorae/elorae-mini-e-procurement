@@ -402,4 +402,114 @@ d("terbitkan WO & keluarkan bahan (test bed only)", () => {
       expect(await stok(kancingId)).toEqual([0]);
     });
   });
+
+  describe("fabric gate #576 (Terbitkan + keluarkan kain DRAFT)", () => {
+    beforeAll(async () => {
+      await prisma.consumptionRule.create({
+        data: { finishedGoodId: fgId, materialId: kainId, qtyRequired: 1, wastePercent: 0, isActive: true },
+      });
+      await prisma.consumptionRule.create({
+        data: { finishedGoodId: fgId, materialId: kancingId, qtyRequired: 1, wastePercent: 0, isActive: true },
+      });
+    });
+
+    // Roll uji cukup panjang, supaya yang diuji stok kain, bukan alokasi roll.
+    beforeEach(async () => {
+      await prisma.fabricRoll.update({ where: { id: seededId(rollId) }, data: { initialLength: 500, remainingLength: 500 } });
+    });
+
+    afterAll(async () => {
+      await prisma.consumptionRule.deleteMany({ where: { finishedGoodId: seededId(fgId) } });
+      const reqs = await prisma.itemRequest.findMany({
+        where: { sourceWoId: { in: seededIds(woIds) } },
+        select: { id: true },
+      });
+      if (reqs.length > 0) {
+        await prisma.itemRequestLine.deleteMany({ where: { requestId: { in: reqs.map((r) => r.id) } } });
+        await prisma.itemRequest.deleteMany({ where: { id: { in: reqs.map((r) => r.id) } } });
+      }
+    });
+
+    async function buatWoDenganRencana(status: "DRAFT" | "ISSUED" = "DRAFT", plannedQty = 100) {
+      urut += 1;
+      const wo = await prisma.workOrder.create({
+        data: {
+          docNumber: `WO-TK-FG-${token}-${urut}`,
+          vendorId,
+          finishedGoodId: fgId,
+          consumptionMaterialId: kainId,
+          plannedQty,
+          rollBreakdown: [{ itemId: kainId, rollRef: kodeRoll, qty: plannedQty }],
+          consumptionPlan: [
+            { itemId: kainId, itemName: "Kain uji", itemType: "FABRIC", uomId, uomCode: "PCS", qtyRequired: 1, wastePercent: 0, plannedQty, issuedQty: 0 },
+            { itemId: kancingId, itemName: "Kancing uji", itemType: "ACCESSORIES", uomId, uomCode: "PCS", qtyRequired: 1, wastePercent: 0, plannedQty, issuedQty: 0 },
+          ],
+          createdById: userId,
+          status,
+          issuedAt: status === "DRAFT" ? null : new Date(),
+        },
+        select: { id: true },
+      });
+      woIds.push(wo.id);
+      return wo.id;
+    }
+
+    it("kain pendek menolak Terbitkan; aksesoris pendek tetap terbit dan membuat satu baris Request Item", async () => {
+      await prisma.inventoryValue.updateMany({ where: { itemId: seededId(kainId) }, data: { qtyOnHand: 100 } });
+      woId = await buatWoDenganRencana("DRAFT", 150);
+      expect(await terbitkanWorkOrder(woId)).toMatchObject({ ok: false, code: "KAIN_BELUM_CUKUP" });
+      expect((await keadaanWo(woId)).status).toBe("DRAFT");
+
+      await prisma.inventoryValue.updateMany({ where: { itemId: seededId(kainId) }, data: { qtyOnHand: 200 } });
+      await prisma.inventoryValue.updateMany({ where: { itemId: seededId(kancingId) }, data: { qtyOnHand: 10 } });
+      woId = await buatWoDenganRencana("DRAFT", 100);
+      expect(await terbitkanWorkOrder(woId)).toEqual({ ok: true });
+      const ir1 = await prisma.itemRequest.findMany({
+        where: { sourceWoId: seededId(woId), status: "OPEN" },
+        include: { lines: { where: { status: "OPEN" } } },
+      });
+      expect(ir1).toHaveLength(1);
+      expect(ir1[0].lines.filter((l) => l.itemId === kancingId)).toHaveLength(1);
+
+      expect(await terbitkanWorkOrder(woId)).toEqual({ ok: false, code: "WO_SUDAH_TERBIT" });
+      const { syncRequestForWo } = await import("@/lib/item-requests/mutations");
+      await prisma.$transaction(async (tx) => { await syncRequestForWo(tx, woId); });
+      const ir2 = await prisma.itemRequest.findMany({
+        where: { sourceWoId: seededId(woId), status: "OPEN" },
+        include: { lines: { where: { status: "OPEN", itemId: seededId(kancingId) } } },
+      });
+      expect(ir2).toHaveLength(1);
+      expect(ir2[0].lines).toHaveLength(1);
+    });
+
+    it("kain yang sudah keluar ke WO ini dihitung: DRAFT yang kainnya sudah keluar tetap bisa diterbitkan", async () => {
+      await prisma.inventoryValue.updateMany({ where: { itemId: seededId(kainId) }, data: { qtyOnHand: 50 } });
+      await prisma.inventoryValue.updateMany({ where: { itemId: seededId(kancingId) }, data: { qtyOnHand: 100 } });
+      woId = await buatWoDenganRencana("DRAFT", 50);
+      expect(await keluarkanBahan(kain(woId, 30, 30))).toMatchObject({ ok: true });
+      expect(await stok(kainId)).toEqual([20]);
+      expect(await terbitkanWorkOrder(woId)).toEqual({ ok: true });
+    });
+
+    it("kain punya roll tetapi WO belum memilih roll → Terbitkan ditolak walau stoknya cukup", async () => {
+      woId = await buatWoDenganRencana("DRAFT", 50);
+      await prisma.workOrder.update({ where: { id: seededId(woId) }, data: { rollBreakdown: [] } });
+      expect(await terbitkanWorkOrder(woId)).toMatchObject({ ok: false, code: "KAIN_BELUM_CUKUP", kain: [{ reason: "rolls", shortfall: 50 }] });
+    });
+
+    it("DRAFT: kain pendek menolak keluarkan FABRIC; aksesoris yang ada stoknya tetap boleh keluar", async () => {
+      await prisma.inventoryValue.updateMany({ where: { itemId: seededId(kainId) }, data: { qtyOnHand: 5 } });
+      await prisma.inventoryValue.updateMany({ where: { itemId: seededId(kancingId) }, data: { qtyOnHand: 100 } });
+      woId = await buatWoDenganRencana("DRAFT", 50);
+      const kainHasil = await keluarkanBahan(kain(woId, 10, 10));
+      expect(kainHasil).toMatchObject({ ok: false, code: "KAIN_BELUM_CUKUP" });
+      expect(kainHasil.ok === false && (Array.isArray(kainHasil.daftarKain) || kainHasil.kurang != null)).toBe(true);
+      expect(await stok(kainId)).toEqual([5]);
+
+      const aks = await keluarkanBahan(kancing(woId, 10));
+      expect(aks).toMatchObject({ ok: true });
+      expect(await stok(kancingId)).toEqual([90]);
+    });
+  });
+
 });

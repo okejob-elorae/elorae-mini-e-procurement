@@ -3021,6 +3021,13 @@
     },
     "ratio": {
       "label": "Variant ratio % (sum = 100%)",
+      "labelRatio": "Size ratio (e.g. 1:2:2:1)",
+      "modeRatio": "Ratio",
+      "modePercent": "Percent",
+      "colorPcs": "Colour pcs",
+      "totalPcs": "WO total pcs",
+      "hitungPcsDariKain": "Calculate pcs from fabric",
+      "subtotalPcs": "{pcs} pcs",
       "sum": "Sum:",
       "stock": "<a>{available} avail</a> · {onHand} on hand",
       "stockUnavailable": "Stock unavailable",
@@ -3029,7 +3036,9 @@
       "pickColor": "Pick at least one colour.",
       "subtotal": "{percent}% of this WO",
       "noColor": "No colour",
-      "otherVariants": "Other variants"
+      "otherVariants": "Other variants",
+      "sizePcs": "{pcs} pcs",
+      "fabricQtyNamed": "Qty {name}"
     },
     "pageTitle": "Work Orders",
     "pageDescription": "Production orders to tailors or CMT vendors. Materials are issued and finished goods received against these, forming cost of goods.",
@@ -3304,6 +3313,10 @@
     "terbit": {
       "judul": "Issue {docNumber}?",
       "deskripsi": "Once issued, the work order can no longer be edited and materials can be sent to the CMT.",
+      "memuatKain": "Checking fabric availability…",
+      "kainKurangJudul": "Fabric is short — issue is blocked:",
+      "kainKurangBaris": "{kain} ({warna}): need {need}, short {shortfall}",
+      "aksesorisHint": "Accessory shortages do not block issue; an Item Request is created after publishing.",
       "jangan": "Not yet",
       "ya": "Yes, issue",
       "berhasil": "{docNumber} issued",
@@ -3368,7 +3381,9 @@
     "formulir": {
       "judulBaru": "New work order",
       "judulUbah": "Edit work order",
-      "labelVendor": "Vendor (tailor)",
+      "labelVendor": "Summary vendor (optional)",
+      "labelVendorHint": "Summary only; each service step vendor is the detailed source.",
+      "vendorOtomatis": "(automatic from stage)",
       "labelBarangJadi": "Finished good",
       "labelModeHasil": "Output mode",
       "labelTanggalTarget": "Target date",
@@ -3384,7 +3399,7 @@
       "rollKurang": "Roll total ({roll}) is below the material requirement ({kebutuhan}).",
       "catatanRoll": "Note for roll {ref}",
       "alasan": {
-        "VENDOR": "Choose a vendor (tailor) first.",
+        "VENDOR": "Pick a vendor in the header or on at least one service step.",
         "BARANG_JADI": "Choose a finished good first.",
         "TANPA_VARIAN": "This finished good has no variants yet. Choose the General (pcs) output mode, or add variants in the item data.",
         "RASIO": "Variant ratios must total 100%.",
@@ -3397,7 +3412,8 @@
         "BAHAN_KURANG_SATU_PCS": "The material amount is not enough for one piece.",
         "STOK": "Not enough material in stock for this plan.",
         "ROLL": "The roll total is still below the material requirement.",
-        "JASA": "Add at least one service line (type + supplier)."
+        "JASA": "Add at least one service line (type + supplier).",
+        "PCS_WARNA": "Pick a colour and enter its pieces, or calculate from fabric."
       }
     },
     "terimaBarangJadi": "Receive finished goods",
@@ -24536,6 +24552,7 @@
     "ALASAN_TERLALU_PANJANG": "The cancellation reason is too long (190 characters max).",
     "CACAT_MELEBIHI_SETORAN": "Rejected quantity cannot exceed the quantity handed over.",
     "STOK_BELUM_CUKUP": "There is not enough material stock to issue this work order. Check the material shortages on the work order.",
+    "KAIN_BELUM_CUKUP": "There is not enough fabric to issue this work order. Check allocated roll qty and fabric stock per colour.",
     "HARGA_KELUAR_TIDAK_DIKETAHUI": "The material cannot be returned because its price at issue is unknown: the stock card does not hold its value and the material issue document does not show a price either.",
     "HEADROOM_AKSESORIS": "{barang}: qty exceeds the allowance from stage results (BOM × OK qty) for this work order by {kurang}.",
     "WO_CUSTODY_BELUM_TUTUP": "Close accessory custody first (acknowledge every issue and explain residuals) before completing or cancelling the work order.",

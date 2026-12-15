@@ -50,8 +50,6 @@ export type KeadaanFormulirWo = {
   /** Hasil hitungan sudah ada. */
   adaHasil: boolean;
   jumlahRencana: number;
-  stokKurang: boolean;
-  rollCukup: boolean;
   /** Minimal satu baris jasa dengan jenis + pemasok. */
   jasa: boolean;
 };
@@ -65,17 +63,19 @@ export type AlasanSimpanWo =
   | "BOM"
   | "BAHAN_UTAMA"
   | "JUMLAH_PCS"
+  | "PCS_WARNA"
   | "JUMLAH_BAHAN"
   | "MENGHITUNG"
   | "BAHAN_KURANG_SATU_PCS"
-  | "STOK"
-  | "ROLL"
   | "JASA";
 
 /**
  * Kekurangan PERTAMA menurut urutan isian formulir, atau null bila perintah
  * kerja boleh disimpan. Tombol simpan aktif tepat saat fungsi ini null, jadi
  * kalimat di bawah tombol tidak pernah berbeda dengan keadaan tombolnya.
+ *
+ * Stok / roll / satu ukuran kurang tidak menghalangi simpan DRAFT (#576) —
+ * formulir menampilkan peringatan; hard-block di Terbitkan / Keluarkan kain.
  */
 export function alasanSimpanWo(k: KeadaanFormulirWo): AlasanSimpanWo | null {
   if (!k.vendor) return "VENDOR";
@@ -83,6 +83,8 @@ export function alasanSimpanWo(k: KeadaanFormulirWo): AlasanSimpanWo | null {
   if (k.modeSku) {
     if (k.tanpaVarian) return "TANPA_VARIAN";
     if (k.pakaiRasio) {
+      // Tanpa pcs, rasionya juga 0%: yang kurang jumlahnya, bukan rasionya.
+      if (!(k.jumlahRencana > 0)) return "PCS_WARNA";
       if (Math.abs(k.totalRasio - 100) >= 0.01) return "RASIO";
     } else if (!k.varianTerpilih) {
       return "VARIAN";
@@ -91,11 +93,9 @@ export function alasanSimpanWo(k: KeadaanFormulirWo): AlasanSimpanWo | null {
   if (!k.adaBom) return "BOM";
   if (!k.bahanUtama) return "BAHAN_UTAMA";
   if (k.caraIsi === "pcs" && !(k.pcs > 0)) return "JUMLAH_PCS";
-  if (k.caraIsi === "bahan" && !(k.jumlahBahan > 0)) return "JUMLAH_BAHAN";
-  if (k.menghitung || !k.adaHasil) return "MENGHITUNG";
+  if (k.caraIsi === "bahan" && !(k.jumlahBahan > 0) && !k.pakaiRasio) return "JUMLAH_BAHAN";
+  if (k.menghitung || (!k.adaHasil && !k.pakaiRasio)) return "MENGHITUNG";
   if (!(k.jumlahRencana > 0)) return "BAHAN_KURANG_SATU_PCS";
-  if (k.stokKurang) return "STOK";
-  if (!k.rollCukup) return "ROLL";
   if (!k.jasa) return "JASA";
   return null;
 }

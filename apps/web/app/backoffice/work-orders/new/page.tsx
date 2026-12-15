@@ -49,6 +49,8 @@ import { ItemType } from '@/lib/constants/enums';
 import { itemHasSkuVariants } from '@/lib/items/variants';
 import { TombolBantuan } from '@/components/bantuan/TombolBantuan';
 import { alasanSimpanWo } from '@/lib/production/rencana-wo';
+import type { FabricRuleRow } from '@/lib/work-orders/color-ratio';
+import { headerLooksAutomatic, resolveWoHeaderVendorId } from '@/lib/work-orders/vendor-resolve';
 import { KeteranganSimpanWo } from '../KeteranganSimpanWo';
 import {
   WoJasaLines,
@@ -79,6 +81,11 @@ interface ConsumptionRuleOption {
   materialId: string;
   materialName: string;
   uomCode: string;
+  materialType: string;
+  colorId: string | null;
+  size: string | null;
+  qtyRequired: number;
+  wastePercent: number;
 }
 
 interface ConsumptionResult {
@@ -151,8 +158,36 @@ export default function NewWorkOrderPage() {
   const [steps, setSteps] = useState<WoJasaLineForm[]>([emptyJasaLine()]);
   const [serviceTypes, setServiceTypes] = useState<Array<{ id: string; name: string; code: string }>>([]);
   const [isLoadingTypes, setIsLoadingTypes] = useState(true);
+  const [colourPcsTotal, setColourPcsTotal] = useState(0);
+  const [vendorTouched, setVendorTouched] = useState(false);
+  const pakaiWarna = outputMode === "SKU" && finishedGoodVariants.length > 1;
+  // Multi-variant colour form owns planned qty (incl. 0); else bahan-utama hitungan.
+  const plannedNum = pakaiWarna ? colourPcsTotal : (consumptionResult?.plannedQty ?? 0);
+  const resolvedVendorId =
+    resolveWoHeaderVendorId(
+      vendorId,
+      steps.map((s, i) => ({ sequence: s.sequence || i + 1, supplierId: s.supplierId })),
+    ) ?? "";
+  const fabricRules: FabricRuleRow[] = consumptionRules.map((r) => ({
+    materialId: r.materialId,
+    materialName: r.materialName,
+    materialType: r.materialType,
+    colorId: r.colorId,
+    size: r.size,
+    qtyRequired: r.qtyRequired,
+    wastePercent: r.wastePercent,
+  }));
+  // One driver option per material: scoped BOM may hold several rules for one (#437).
+  const driverOptions = consumptionRules.filter(
+    (r, i, all) => all.findIndex((x) => x.materialId === r.materialId) === i,
+  );
 
-  const plannedNum = consumptionResult?.plannedQty ?? 0;
+  // Auto-fill empty header from first step vendor until the user edits the header (#604).
+  useEffect(() => {
+    if (vendorTouched) return;
+    if (!resolvedVendorId || resolvedVendorId === vendorId) return;
+    setVendorId(resolvedVendorId);
+  }, [resolvedVendorId, vendorId, vendorTouched]);
 
   // Barang jadi bervarian → bawaan "SKU (per varian)": stok hasil produksi
   // masuk per ukuran, bukan ke baris gabungan yang tidak terlihat per ukuran.
@@ -221,14 +256,23 @@ export default function NewWorkOrderPage() {
     getConsumptionRules(finishedGoodId)
       .then((rules) => {
         setConsumptionRules(
-          rules
-            // One option per material: a colour/size-scoped BOM may hold several rules for one (#437).
-            .filter((r: { materialId: string }, i: number, all: Array<{ materialId: string }>) => all.findIndex((x) => x.materialId === r.materialId) === i)
-            .map((r: { materialId: string; material: { nameId: string; uom: { code: string } } }) => ({
-              materialId: r.materialId,
-              materialName: r.material.nameId,
-              uomCode: r.material.uom.code,
-            }))
+          (rules as Array<{
+            materialId: string;
+            colorId?: string | null;
+            size?: string | null;
+            qtyRequired: unknown;
+            wastePercent: unknown;
+            material: { nameId: string; type?: string; uom: { code: string } };
+          }>).map((r) => ({
+            materialId: r.materialId,
+            materialName: r.material.nameId,
+            uomCode: r.material.uom.code,
+            materialType: r.material.type ?? "",
+            colorId: r.colorId ?? null,
+            size: r.size ?? null,
+            qtyRequired: Number(r.qtyRequired) || 0,
+            wastePercent: Number(r.wastePercent) || 0,
+          })),
         );
         setConsumptionMaterialId('');
         setConsumptionInput('');
@@ -409,11 +453,11 @@ export default function NewWorkOrderPage() {
   // Stok / roll kurang tidak menghalangi Create: WO tersimpan sebagai DRAFT (#576 / #586).
   // Alokasi roll tetap menampilkan short text + Suggest Fit toast; hard-block belongs at Issue.
   const alasan = alasanSimpanWo({
-    vendor: !!vendorId,
+    vendor: !!resolvedVendorId,
     barangJadi: !!finishedGoodId,
     modeSku: outputMode === 'SKU',
     tanpaVarian: noVariantsForSku,
-    pakaiRasio: finishedGoodVariants.length > 1,
+    pakaiRasio: pakaiWarna,
     totalRasio: variantRatios.length > 0 ? variantRatioSum : 0,
     varianTerpilih: selectedVariantSku.length > 0,
     adaBom: consumptionRules.length > 0,
@@ -421,12 +465,10 @@ export default function NewWorkOrderPage() {
     caraIsi: 'bahan',
     pcs: 0,
     jumlahBahan: Number(consumptionInput) || 0,
-    menghitung: isComputingConsumption,
-    adaHasil: consumptionResult != null,
+    menghitung: isComputingConsumption && !pakaiWarna,
+    adaHasil: pakaiWarna ? colourPcsTotal > 0 : consumptionResult != null,
     jumlahRencana: plannedNum,
-    stokKurang: false,
-    rollCukup: true,
-    jasa: jasaLinesValid(steps),
+    jasa: jasaLinesValid(steps, resolvedVendorId),
   });
   const canSubmit =
     !!session?.user?.id &&
@@ -441,11 +483,16 @@ export default function NewWorkOrderPage() {
     try {
       const wo = await createWorkOrder(
         {
-          vendorId,
+          vendorId: vendorTouched ? vendorId : "",
           finishedGoodId,
           outputMode,
           plannedQty: plannedNum,
-          expectedConsumption: consumptionInput.trim() ? Number(consumptionInput) : undefined,
+          // In the colour form the pieces are typed, so the main fabric's need is the plan's.
+          expectedConsumption: pakaiWarna
+            ? materialPlan.find((m) => m.itemId === consumptionMaterialId)?.plannedQty
+            : consumptionInput.trim()
+              ? Number(consumptionInput)
+              : undefined,
           consumptionMaterialId: consumptionMaterialId || undefined,
           targetDate: parseDateOnly(targetDate),
           poId: poId.trim() || undefined,
@@ -459,7 +506,7 @@ export default function NewWorkOrderPage() {
                   ? { variantSku: selectedVariantSku, attributes: selectedVariantAttributes ?? undefined }
                   : undefined
               : undefined,
-          steps: toWriterSteps(steps),
+          steps: toWriterSteps(steps, resolvedVendorId),
         },
         session.user.id
       );
@@ -499,12 +546,22 @@ export default function NewWorkOrderPage() {
                   options={tailors.map((t) => ({ value: t.id, label: `${t.name} (${t.code})` }))}
                   value={vendorId}
                   onValueChange={(v) => {
+                    if (!v) {
+                      setVendorTouched(false);
+                      setVendorId("");
+                      return;
+                    }
+                    setVendorTouched(true);
                     setSteps((prev) => syncJasaWithVendor(prev, vendorId, v));
                     setVendorId(v);
                   }}
                   placeholder={tF('selectVendor')}
                   disabled={isLoadingSuppliers}
                 />
+                <p className="text-xs text-muted-foreground">{tR('labelVendorHint')}</p>
+                {!vendorTouched && headerLooksAutomatic(vendorId, steps.map((s, i) => ({ sequence: s.sequence || i + 1, supplierId: s.supplierId }))) && (
+                  <p className="text-xs text-muted-foreground">{tR('vendorOtomatis')}</p>
+                )}
               </div>
               <div className="space-y-2">
                 <Label>{tR('labelBarangJadi')}</Label>
@@ -534,13 +591,16 @@ export default function NewWorkOrderPage() {
                   </SelectContent>
                 </Select>
               </div>
-              {outputMode === 'SKU' && finishedGoodVariants.length > 1 && (
+              {pakaiWarna && (
                 <ColorSizeRatio
+                  key={finishedGoodId}
                   finishedGoodId={finishedGoodId}
                   rows={variantRatios}
                   onRowsChange={setVariantRatios}
                   stock={variantStock}
                   stockState={variantStockState}
+                  fabricRules={fabricRules}
+                  onTotalPiecesChange={setColourPcsTotal}
                 />
               )}
               {outputMode === 'SKU' && finishedGoodVariants.length <= 1 && (
@@ -648,7 +708,7 @@ export default function NewWorkOrderPage() {
                     <div className="space-y-2">
                       <Label>{tWO('materialConsumptionDriver')}</Label>
                       <SearchableCombobox
-                        options={consumptionRules.map((r) => ({
+                        options={driverOptions.map((r) => ({
                           value: r.materialId,
                           label: `${r.materialName} (${r.uomCode})`,
                         }))}
@@ -662,6 +722,7 @@ export default function NewWorkOrderPage() {
                         placeholder={tWO('selectMaterial')}
                       />
                     </div>
+                    {!pakaiWarna && (
                     <div className="space-y-2">
                       <Label>{tWO('consumption')}</Label>
                       <div className="relative">
@@ -671,7 +732,7 @@ export default function NewWorkOrderPage() {
                           step="any"
                           value={consumptionInput}
                           onChange={(e) => setConsumptionInput(e.target.value)}
-                          placeholder={consumptionMaterialId ? consumptionRules.find((r) => r.materialId === consumptionMaterialId)?.uomCode : ''}
+                          placeholder={consumptionMaterialId ? driverOptions.find((r) => r.materialId === consumptionMaterialId)?.uomCode : ''}
                           disabled={!consumptionMaterialId}
                           className={isComputingConsumption ? 'pr-9' : ''}
                         />
@@ -682,7 +743,16 @@ export default function NewWorkOrderPage() {
                         )}
                       </div>
                     </div>
-                    {(isComputingConsumption || consumptionResult) && (
+                    )}
+                    {pakaiWarna && (
+                      <div className="sm:col-span-2 text-sm">
+                        <p>
+                          <span className="font-medium">{tWO('plannedQtyCalculated')}:</span>{" "}
+                          <span>{plannedNum} pcs</span>
+                        </p>
+                      </div>
+                    )}
+                    {!pakaiWarna && (isComputingConsumption || consumptionResult) && (
                       <div className="sm:col-span-2 space-y-1 text-sm">
                         <p className="flex items-center gap-2">
                           <span className="font-medium">{tWO('plannedQtyCalculated')}:</span>
