@@ -22,7 +22,8 @@ import type { PostingRole } from "@/lib/constants/journal-roles";
 
 /**
  * Peran yang akunnya belum diputuskan pemilik/akuntan. Templat tidak menebaknya:
- * perannya tetap kosong, dan jurnalnya menunggu sampai dipetakan di Pemetaan Akun.
+ * perannya tetap kosong, dan tagihan vendor yang memotong klaim itu ditolak sampai
+ * perannya dipetakan di Pemetaan Akun.
  */
 export const PERAN_TANPA_AKUN_TEMPLAT: readonly PostingRole[] = ["CMT_MATERIAL_CLAIM"];
 
