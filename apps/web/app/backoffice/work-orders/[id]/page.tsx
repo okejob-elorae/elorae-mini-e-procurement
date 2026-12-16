@@ -802,7 +802,7 @@ export default function WorkOrderDetailPage() {
               <div className="flex justify-end border-t pt-3">
                 <div className="flex w-full max-w-sm items-center justify-between gap-6 text-sm font-semibold">
                   <span>{tD("totalBiayaJasa")}</span>
-                  <span className="tabular-nums">{formatRupiah(totalBiayaJasa)}</span>
+                  <span className="tabular-nums">{stepsList.some((s) => s.totalCost != null) ? formatRupiah(totalBiayaJasa) : "-"}</span>
                 </div>
               </div>
             </CardContent>
