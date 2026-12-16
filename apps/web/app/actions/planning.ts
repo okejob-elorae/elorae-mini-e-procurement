@@ -54,6 +54,7 @@ import { formatDateOnlyJakarta } from "@/lib/date-only";
 import { hariIniWib } from "@/lib/tanggal-isian";
 import { ringkasJadwal, type RingkasanJadwal, type StatusLangkah } from "@/lib/production/jadwal";
 import { createWorkOrder } from "@/app/actions/production";
+import { KODE_JASA_JAHIT } from "@/lib/work-orders/vendor-resolve";
 import { generateMaterialPlan } from "@/lib/production/planning";
 import { qtySudahAdaPoPerKategori, totalSudahAdaPo } from "@/lib/production/sudah-ada-po";
 import { Decimal } from "decimal.js";
@@ -2142,14 +2143,8 @@ export async function generateWorkOrderFromCmtAllocation(cmtAllocationId: string
   );
 
   const notes = `Plan Kerja ${cmt.planCategory.planYear.year} · ${cmt.planCategory.code} · M${cmt.month} · ${cmt.variantSku}`;
-  const jasa =
-    (await prisma.serviceType.findUnique({ where: { code: "JAHIT" }, select: { id: true } })) ??
-    (await prisma.serviceType.findFirst({
-      where: { isActive: true },
-      orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
-      select: { id: true },
-    }));
-  if (!jasa) throw new Error("Jenis jasa belum di-seed");
+  const jasa = await prisma.serviceType.findUnique({ where: { code: KODE_JASA_JAHIT }, select: { id: true } });
+  if (!jasa) throw new Error("Jenis jasa Jahit/CMT belum ada");
   const result = await createWorkOrder(
     {
       vendorId: woPayload.vendorId,
@@ -2340,13 +2335,7 @@ export async function createWorkOrderFromStage(stageId: string): Promise<WoDariT
   if (!stageVariantSku) return { ok: false, code: "TAHAP_TANPA_VARIAN" };
 
   try {
-    const jasa =
-      (await prisma.serviceType.findUnique({ where: { code: "JAHIT" }, select: { id: true } })) ??
-      (await prisma.serviceType.findFirst({
-        where: { isActive: true },
-        orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
-        select: { id: true },
-      }));
+    const jasa = await prisma.serviceType.findUnique({ where: { code: KODE_JASA_JAHIT }, select: { id: true } });
     if (!jasa) return { ok: false, code: "GAGAL" };
     const result = await createWorkOrder(
       {

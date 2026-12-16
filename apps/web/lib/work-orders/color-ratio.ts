@@ -185,6 +185,7 @@ export type FabricRuleRow = {
   size: string | null;
   qtyRequired: number;
   wastePercent: number;
+  uomCode?: string;
 };
 
 /** Fabric per piece of one size of a colour, incl. waste: the BOM rules that cover it, added up. */
@@ -202,12 +203,12 @@ export function fabricsForColor(
   rules: FabricRuleRow[],
   colorKey: string,
   sizes: Array<{ size: string | null }>,
-): Array<{ key: string; label: string }> {
-  const out: Array<{ key: string; label: string }> = [];
+): Array<{ key: string; label: string; uomCode: string }> {
+  const out: Array<{ key: string; label: string; uomCode: string }> = [];
   for (const r of rules) {
     if (r.materialType !== "FABRIC" || out.some((f) => f.key === r.materialId)) continue;
     if (sizes.some((s) => fabricPerPiece(rules, r.materialId, colorKey, s.size).gt(0))) {
-      out.push({ key: r.materialId, label: r.materialName });
+      out.push({ key: r.materialId, label: r.materialName, uomCode: r.uomCode ?? "" });
     }
   }
   return out;

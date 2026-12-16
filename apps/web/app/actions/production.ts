@@ -22,7 +22,7 @@ import { lockWorkOrder, parseCustodyPlan, readWoReturns, toIssueRows, toStageEve
 import { MaterialPlanBlockedError } from '@/lib/production/scoped-bom';
 import { rollNeedsFromPlan, rollShortfalls, rollsForItem, withRollColors, withRollItemIds, type RollEntry } from '@/lib/production/roll-allocation';
 import { fabricShortfalls, type FabricShortfall } from '@/lib/work-orders/fabric-gate';
-import { distinctWoVendors, resolveWoHeaderVendorId } from '@/lib/work-orders/vendor-resolve';
+import { distinctWoVendors, pemasokJahit, resolveWoHeaderVendorId } from '@/lib/work-orders/vendor-resolve';
 import {
   bestFitRollAllocation,
   type RollAllocationResult,
@@ -301,7 +301,7 @@ const skuBreakdownRatioArraySchema = z
 const skuBreakdownSchema = z.union([skuBreakdownSingleSchema, skuBreakdownRatioArraySchema]);
 const woStepSchema = z.object({
   sequence: z.number().int().positive(),
-  /** Empty allowed: falls back to header vendor (#604). */
+  /** Each service names its own supplier. Sewing's supplier is the CMT. */
   supplierId: z.string(),
   serviceTypeId: idStr,
   stepName: z.string().optional(),
@@ -312,7 +312,7 @@ const woStepSchema = z.object({
 });
 const woSchema = z
   .object({
-    /** Optional summary (#604); server fills from first step supplier when empty. */
+    /** Stored CMT. The server overwrites this with the sewing step's supplier. */
     vendorId: z.string().optional().default(""),
     outputMode: z.enum(['GENERIC', 'SKU']),
     plannedQty: z.number().positive(),
@@ -344,20 +344,16 @@ const woSchema = z
       sequence: s.sequence || i + 1,
       supplierId: (s.supplierId || "").trim(),
     }));
-    const vendorId = resolveWoHeaderVendorId(data.vendorId, steps);
-    return { ...data, steps, vendorId: vendorId ?? "" };
+    return {
+      ...data,
+      steps,
+      vendorId: resolveWoHeaderVendorId(data.vendorId, steps) ?? "",
+    };
   })
-  .refine((data) => !!data.vendorId, {
-    message: "Pilih vendor di header atau di minimal satu langkah jasa",
-    path: ["vendorId"],
-  })
-  .transform((data) => ({
-    ...data,
-    steps: data.steps.map((s) => ({
-      ...s,
-      supplierId: s.supplierId || data.vendorId,
-    })),
-  }));
+  .refine((data) => data.steps.every((s) => s.supplierId.length > 0), {
+    message: "Setiap jasa harus punya pemasoknya sendiri",
+    path: ["steps"],
+  });
 
 export type WOFormData = z.infer<typeof woSchema>;
 
@@ -443,17 +439,17 @@ export async function createWorkOrder(
       if (data.outputMode === 'SKU' && data.skuBreakdown) {
         createData.skuBreakdown = JSON.stringify(data.skuBreakdown);
       }
-      const wo = await tx.workOrder.create({
-        data: createData as any,
-      });
-
       const typeIds = [...new Set(data.steps.map((s) => s.serviceTypeId))];
       const types = await tx.serviceType.findMany({
         where: { id: { in: typeIds }, isActive: true },
-        select: { id: true, name: true },
+        select: { id: true, name: true, code: true },
       });
       if (types.length !== typeIds.length) throw new Error("Jenis jasa tidak valid");
+      createData.vendorId = pemasokJahit(data.steps, types);
       const namaJenis = new Map(types.map((t) => [t.id, t.name]));
+      const wo = await tx.workOrder.create({
+        data: createData as any,
+      });
 
       await tx.workOrderStep.createMany({
         data: data.steps.map((step) => ({
@@ -606,6 +602,7 @@ export async function updateWorkOrder(woId: string, data: WOFormData, _userId?: 
         select: {
           status: true,
           docNumber: true,
+          vendorId: true,
           consumptionPlan: true,
           steps: { select: { id: true, sequence: true, supplierId: true, serviceTypeId: true } },
         },
@@ -644,9 +641,12 @@ export async function updateWorkOrder(woId: string, data: WOFormData, _userId?: 
       const typeIds = [...new Set(data.steps.map((s) => s.serviceTypeId))];
       const types = await tx.serviceType.findMany({
         where: { id: { in: typeIds } },
-        select: { id: true, name: true },
+        select: { id: true, name: true, code: true },
       });
       if (types.length !== typeIds.length) throw new Error("Jenis jasa tidak valid");
+      // Locked steps keep the stored CMT. Requiring Jahit here would refuse a draft whose
+      // first step is not sewing, and the form is not allowed to reorder those steps.
+      const vendorJahit = langkahTerkunci && langkahSama ? existing.vendorId : pemasokJahit(data.steps, types);
       const namaJenis = new Map(types.map((t) => [t.id, t.name]));
 
       if (langkahTerkunci) {
@@ -694,7 +694,7 @@ export async function updateWorkOrder(woId: string, data: WOFormData, _userId?: 
       );
 
       const updateData: Record<string, unknown> = {
-        vendorId: data.vendorId,
+        vendorId: vendorJahit,
         finishedGoodId: data.finishedGoodId,
         consumptionMaterialId: data.consumptionMaterialId ?? null,
         outputMode: data.outputMode,
@@ -2513,6 +2513,11 @@ export async function getWorkOrderById(id: string) {
   });
   if (!raw) return null;
   const serialized = serializeWorkOrder(raw as Parameters<typeof serializeWorkOrder>[0]) as Record<string, unknown>;
+  const [jumlahTahap, jumlahIsuLangkah] = await Promise.all([
+    prisma.workOrderStageEvent.count({ where: { woId: id } }),
+    prisma.materialIssue.count({ where: { woId: id, stepId: { not: null } } }),
+  ]);
+  serialized.langkahTerkunci = jumlahTahap > 0 || jumlahIsuLangkah > 0;
 
   const receiptRows = (serialized.receipts ?? []) as Array<{ id: string; qtyAccepted: number; totalCostValue: number | null }>;
   const receiptIds = receiptRows.map((r) => r.id);

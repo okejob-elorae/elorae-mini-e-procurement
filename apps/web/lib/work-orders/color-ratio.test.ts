@@ -86,7 +86,8 @@ describe("size ratio and fabric pcs (#576)", () => {
     const sizes = [{ key: "S", size: "S", weight: 1 }, { key: "M", size: "M", weight: 1 }];
     // 33 S + 33 M = 99; a 67th piece goes to M and needs 101.
     expect(piecesFromColorFabrics(rules, "black", sizes, { k1: 100 })).toBe(66);
-    expect(fabricsForColor(rules, "black", sizes)).toEqual([{ key: "k1", label: "Kain A" }]);
+    expect(fabricsForColor(rules, "black", sizes)).toEqual([{ key: "k1", label: "Kain A", uomCode: "" }]);
+    expect(fabricsForColor([kain({ uomCode: "YRD" })], "black", sizes)).toEqual([{ key: "k1", label: "Kain A", uomCode: "YRD" }]);
   });
 
   it("offers a colour only the fabrics its BOM rules cover", () => {

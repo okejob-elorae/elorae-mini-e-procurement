@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alasanSimpanWo, caraIsiAwalWo, type KeadaanFormulirWo } from "./rencana-wo";
+import { alasanSimpanWo, caraIsiAwalWo, halanganLanjutWo, type KeadaanFormulirWo } from "./rencana-wo";
 
 describe("caraIsiAwalWo", () => {
   it("tanpa kebutuhan tersimpan: ketik pcs", () => {
@@ -25,7 +25,6 @@ describe("caraIsiAwalWo", () => {
 });
 
 const LENGKAP: KeadaanFormulirWo = {
-  vendor: true,
   barangJadi: true,
   modeSku: false,
   tanpaVarian: false,
@@ -48,13 +47,13 @@ describe("alasanSimpanWo", () => {
     expect(alasanSimpanWo(LENGKAP)).toBeNull();
   });
 
-  it("formulir kosong menyebut vendor dulu (urutan isian)", () => {
+  it("formulir kosong menyebut barang jadi dulu", () => {
     expect(
-      alasanSimpanWo({ ...LENGKAP, vendor: false, barangJadi: false, adaBom: false, bahanUtama: false, pcs: 0, adaHasil: false }),
-    ).toBe("VENDOR");
+      alasanSimpanWo({ ...LENGKAP, barangJadi: false, adaBom: false, bahanUtama: false, pcs: 0, adaHasil: false }),
+    ).toBe("BARANG_JADI");
   });
 
-  it("menyebut barang jadi sesudah vendor", () => {
+  it("menyebut barang jadi sebelum yang lain", () => {
     expect(alasanSimpanWo({ ...LENGKAP, barangJadi: false })).toBe("BARANG_JADI");
   });
 
@@ -82,5 +81,17 @@ describe("alasanSimpanWo", () => {
 
   it("stok / roll kurang tidak lagi di keadaan form; jasa masih wajib (#576)", () => {
     expect(alasanSimpanWo({ ...LENGKAP, jasa: false })).toBe("JASA");
+  });
+});
+
+describe("halanganLanjutWo", () => {
+  it("langkah kepala menahan barang jadi dan jahit, langkah hasil menahan warna", () => {
+    expect(halanganLanjutWo(1, { ...LENGKAP, barangJadi: false })).toBe("BARANG_JADI");
+    expect(halanganLanjutWo(1, { ...LENGKAP, jasa: false })).toBe("JASA");
+    expect(halanganLanjutWo(1, LENGKAP)).toBeNull();
+    expect(halanganLanjutWo(2, { ...LENGKAP, modeSku: true, pakaiRasio: true, jumlahRencana: 0 })).toBe("PCS_WARNA");
+    expect(halanganLanjutWo(2, { ...LENGKAP, modeSku: true, pakaiRasio: true, jumlahRencana: 10, totalRasio: 50 })).toBe("RASIO");
+    expect(halanganLanjutWo(2, { ...LENGKAP, modeSku: true, pakaiRasio: false, varianTerpilih: false })).toBe("VARIAN");
+    expect(halanganLanjutWo(2, LENGKAP)).toBeNull();
   });
 });

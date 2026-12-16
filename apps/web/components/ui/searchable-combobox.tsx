@@ -54,6 +54,14 @@ export interface SearchableComboboxProps {
 
 const MAX_VISIBLE = 100;
 
+/** Every word of the query must appear in the label or the extra keywords. */
+export function cocokOpsi(query: string, label: string, keywords?: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const haystack = keywords ? `${label} ${keywords}`.toLowerCase() : label.toLowerCase();
+  return q.split(/\s+/).every((token) => haystack.includes(token));
+}
+
 export function SearchableCombobox({
   options,
   value,
@@ -84,17 +92,10 @@ export function SearchableCombobox({
   const selectedOption = options.find((opt) => opt.value === value);
   const displayLabel = selectedOption ? selectedOption.label : placeholder;
 
-  const filtered = React.useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return options;
-    const tokens = q.split(/\s+/);
-    return options.filter((opt) => {
-      const haystack = opt.keywords
-        ? `${opt.label} ${opt.keywords}`.toLowerCase()
-        : opt.label.toLowerCase();
-      return tokens.every((token) => haystack.includes(token));
-    });
-  }, [options, query]);
+  const filtered = React.useMemo(
+    () => options.filter((opt) => cocokOpsi(query, opt.label, opt.keywords)),
+    [options, query],
+  );
 
   const visible = filtered.slice(0, MAX_VISIBLE);
   const truncated = filtered.length > MAX_VISIBLE;

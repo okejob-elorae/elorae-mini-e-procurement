@@ -1,18 +1,15 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { Trash2 } from "lucide-react";
+import { KODE_JASA_JAHIT } from "@/lib/work-orders/vendor-resolve";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SearchableCombobox } from "@/components/ui/searchable-combobox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 
 export type WoJasaLineForm = {
   sequence: number;
@@ -39,19 +36,28 @@ export function emptyJasaLine(supplierId = ""): WoJasaLineForm {
   };
 }
 
-/** Keep row-1 supplier in step with the materials destination when the user has not pointed it elsewhere. */
-export function syncJasaWithVendor(
+export function idJenisJahit(types: Array<{ id: string; code: string }>): string {
+  return types.find((t) => t.code.trim().toUpperCase() === KODE_JASA_JAHIT)?.id ?? "";
+}
+
+/**
+ * Sewing stays on row 1. The first sewing row moves up with its supplier.
+ * Later sewing rows stay; dropping them would erase a second Jahit step on the next save.
+ * An already-leading sewing row is returned as the same array so the form effect settles.
+ */
+export function denganJahitDiDepan(
   steps: WoJasaLineForm[],
-  prevVendorId: string,
-  nextVendorId: string,
+  jahit: { id: string; name: string },
 ): WoJasaLineForm[] {
-  if (!nextVendorId) return steps;
-  if (steps.length === 0) return [{ ...emptyJasaLine(nextVendorId), sequence: 1 }];
-  const first = steps[0];
-  if (!first.supplierId || first.supplierId === prevVendorId) {
-    return [{ ...first, supplierId: nextVendorId, sequence: 1 }, ...steps.slice(1).map((s, i) => ({ ...s, sequence: i + 2 }))];
-  }
-  return steps;
+  if (!jahit.id) return steps;
+  const pertama = steps[0];
+  if (pertama?.serviceTypeId === jahit.id && (pertama.stepName || "") === jahit.name) return steps;
+  const idx = steps.findIndex((s) => s.serviceTypeId === jahit.id);
+  const baris: WoJasaLineForm = idx >= 0
+    ? { ...steps[idx], stepName: jahit.name }
+    : { ...emptyJasaLine(), serviceTypeId: jahit.id, stepName: jahit.name };
+  const rest = idx >= 0 ? steps.filter((_, i) => i !== idx) : steps;
+  return [baris, ...rest].map((s, i) => ({ ...s, sequence: i + 1 }));
 }
 
 function kodeDariNama(nama: string): string {
@@ -62,8 +68,10 @@ function kodeDariNama(nama: string): string {
 type Props = {
   steps: WoJasaLineForm[];
   onChange: (steps: WoJasaLineForm[]) => void;
-  suppliers: Array<{ id: string; name: string; code: string }>;
+  suppliers: Array<{ id: string; name: string; code: string; belumDisetujui?: boolean }>;
   serviceTypes: WoServiceTypeOption[];
+  /** Service type id whose code is JAHIT. Empty until that type exists. */
+  sewingTypeId: string;
   onServiceTypesChange?: (types: WoServiceTypeOption[]) => void;
   loadingSuppliers?: boolean;
   loadingTypes?: boolean;
@@ -74,6 +82,7 @@ export function WoJasaLines({
   onChange,
   suppliers,
   serviceTypes,
+  sewingTypeId,
   onServiceTypesChange,
   loadingSuppliers,
   loadingTypes,
@@ -129,28 +138,44 @@ export function WoJasaLines({
 
   return (
     <div className="space-y-3 rounded-md border p-3">
-      <div className="flex items-center justify-between">
-        <Label>{tR("labelJasa")}</Label>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            onChange([
-              ...steps,
-              { ...emptyJasaLine(), sequence: steps.length + 1 },
-            ])
-          }
-        >
-          {tF("addStep")}
-        </Button>
+      <div className="space-y-1">
+        <div className="flex items-center justify-between">
+          <Label>{tR("labelJasa")}</Label>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              onChange([
+                ...steps,
+                { ...emptyJasaLine(), sequence: steps.length + 1 },
+              ])
+            }
+          >
+            {tF("addStep")}
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">{tR("jahitDulu")}</p>
+        {!sewingTypeId && !loadingTypes && (
+          <p className="text-xs text-destructive">{tR("jahitBelumAda")}</p>
+        )}
       </div>
-      {steps.map((step, index) => (
-        <div key={index} className="grid gap-2 rounded border p-2 sm:grid-cols-5">
+      {steps.map((step, index) => {
+        const jahit = index === 0;
+        const namaJahit = serviceTypes.find((t) => t.id === sewingTypeId)?.name ?? step.stepName;
+        return (
+        <div key={index} className="grid items-center gap-2 rounded border p-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7.5rem_auto_auto]">
+          {jahit ? (
+            <div className="flex h-9 items-center rounded-md border bg-muted/40 px-3 text-sm">
+              {namaJahit || tR("jahitBelumAda")}
+            </div>
+          ) : (
           <SearchableCombobox
             options={[
               { value: "__none__", label: tF("selectServiceType") },
-              ...serviceTypes.map((t) => ({ value: t.id, label: t.name })),
+              ...serviceTypes
+                .filter((t) => t.id !== sewingTypeId)
+                .map((t) => ({ value: t.id, label: t.name })),
             ]}
             value={step.serviceTypeId || "__none__"}
             onValueChange={(v) => patch(index, { serviceTypeId: v === "__none__" ? "" : v })}
@@ -159,10 +184,14 @@ export function WoJasaLines({
             onCreate={onServiceTypesChange ? (q) => buatJenis(q, index) : undefined}
             createLabel={(q) => tF("addServiceTypeNamed", { name: q })}
           />
+          )}
           <SearchableCombobox
             options={[
               { value: "__none__", label: tF("selectSupplier") },
-              ...suppliers.map((s) => ({ value: s.id, label: `${s.name} (${s.code})` })),
+              ...suppliers.map((s) => ({
+                value: s.id,
+                label: `${s.name}${s.code ? ` (${s.code})` : ""}${s.belumDisetujui ? ` · ${tF("vendorBelumDisetujui")}` : ""}`,
+              })),
             ]}
             value={step.supplierId || "__none__"}
             onValueChange={(v) => patch(index, { supplierId: v === "__none__" ? "" : v })}
@@ -176,22 +205,28 @@ export function WoJasaLines({
             value={step.servicePrice || ""}
             onChange={(e) => patch(index, { servicePrice: Number(e.target.value) || 0 })}
           />
-          <Select
-            value={step.servicePpnIncluded ? "include" : "exclude"}
-            onValueChange={(v) => patch(index, { servicePpnIncluded: v === "include" })}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder="PPN" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="exclude">{tF("ppnExclude")}</SelectItem>
-              <SelectItem value="include">{tF("ppnInclude")}</SelectItem>
-            </SelectContent>
-          </Select>
+          <div className="flex h-9 items-center gap-2">
+            <Switch
+              id={`wo-jasa-ppn-${index}`}
+              checked={step.servicePpnIncluded}
+              onCheckedChange={(v) => patch(index, { servicePpnIncluded: v === true })}
+              aria-label={step.servicePpnIncluded ? tF("ppnInclude") : tF("ppnExclude")}
+            />
+            <Label
+              htmlFor={`wo-jasa-ppn-${index}`}
+              title={step.servicePpnIncluded ? tF("ppnInclude") : tF("ppnExclude")}
+              className={cn("text-xs font-normal", step.servicePpnIncluded ? "text-foreground" : "text-muted-foreground")}
+            >
+              {tF("ppnShort")}
+            </Label>
+          </div>
           <Button
             type="button"
             variant="ghost"
-            disabled={steps.length <= 1}
+            size="icon"
+            disabled={jahit}
+            aria-label={tF("remove")}
+            title={tF("remove")}
             onClick={() =>
               onChange(
                 steps
@@ -200,31 +235,31 @@ export function WoJasaLines({
               )
             }
           >
-            {tF("remove")}
+            <Trash2 className="h-4 w-4" />
           </Button>
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
 
-/**
- * Minimal one service step with a type. Supplier may be empty when the header
- * vendor will cover it (#604); pass `headerVendorId` so empty-step rows still count.
- */
-export function jasaLinesValid(steps: WoJasaLineForm[], headerVendorId = ""): boolean {
-  const usable = steps.filter((s) => !!s.serviceTypeId);
-  if (usable.length === 0) return false;
-  return usable.every((s) => !!s.supplierId || !!headerVendorId);
+/** First line is sewing with its own supplier. Every other typed line has its own supplier too. */
+export function jasaLinesValid(steps: WoJasaLineForm[], sewingTypeId = ""): boolean {
+  if (!sewingTypeId) return false;
+  const ordered = [...steps].sort((a, b) => a.sequence - b.sequence);
+  const first = ordered[0];
+  if (!first || first.serviceTypeId !== sewingTypeId || !first.supplierId) return false;
+  return ordered.every((s) => !s.serviceTypeId || !!s.supplierId);
 }
 
-/** Steps with a type; empty supplier falls back to the header vendor (#604). */
-export function toWriterSteps(steps: WoJasaLineForm[], headerVendorId = "") {
+/** Typed lines that already have a supplier. Empty suppliers are dropped, never copied from sewing. */
+export function toWriterSteps(steps: WoJasaLineForm[]) {
   return steps
-    .filter((s) => s.serviceTypeId && (s.supplierId || headerVendorId))
+    .filter((s) => s.serviceTypeId && s.supplierId)
     .map((step, idx) => ({
       sequence: idx + 1,
-      supplierId: step.supplierId || headerVendorId,
+      supplierId: step.supplierId,
       serviceTypeId: step.serviceTypeId,
       stepName: step.stepName || undefined,
       servicePrice: Number(step.servicePrice || 0),
