@@ -191,6 +191,25 @@ describe("projectAccessoryCustody — waivers and the finished-goods fallback", 
     expect(rows.find((r) => r.supplierId === "cmtA")!.allowed).toBe(300);
     expect(rows.find((r) => r.supplierId === "cmtB")!.chargeableQty).toBe(200);
   });
+
+  it("proven use clears the consuming supplier first, then whoever else was handed the goods", () => {
+    const sisa = (qtyA: number, qtyB: number) => {
+      const rows = projectAccessoryCustody({
+        planLines: [btnLine],
+        steps,
+        handoffOkByStepId: { sew: 100 },
+        fgQtyReceived: 0,
+        issues: [...(qtyA ? [issue("cmtA", qtyA)] : []), issue("cmtB", qtyB)],
+        returns: [],
+        waivers: [],
+      });
+      return ["cmtA", "cmtB"].map((id) => rows.find((r) => r.supplierId === id)!.chargeableQty);
+    };
+    expect(sisa(0, 400)).toEqual([0, 0]);
+    expect(sisa(300, 150)).toEqual([0, 50]);
+    expect(sisa(400, 50)).toEqual([0, 50]);
+    expect(sisa(450, 0)).toEqual([50, 0]);
+  });
 });
 
 describe("custodyCloseGate", () => {

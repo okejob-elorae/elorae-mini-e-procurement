@@ -109,8 +109,10 @@ export function isFinishedGoodsConsume(args: {
 }
 
 /**
- * Allowance once per item. Non-FG consume → consuming step's supplier only.
- * FG fallback → water-fill across holders, each capped at net held (issued − returned).
+ * Allowance once per item, water-filled across holders, each capped at net held (issued − returned).
+ * Non-FG consume → the consuming step's supplier first; proven use beyond what it holds came from the
+ * other holders, so it clears them next. Whatever nobody holds stays on the consuming supplier, where
+ * the over-production check reads it.
  */
 export function allocateAllowedOnce(args: {
   totalAllowed: number;
@@ -120,18 +122,19 @@ export function allocateAllowedOnce(args: {
 }): Map<string, number> {
   const out = new Map<string, number>();
   if (args.totalAllowed <= 0) return out;
-  if (!args.finishedGoodsFallback) {
-    if (args.consumeSupplierId) out.set(args.consumeSupplierId, args.totalAllowed);
-    return out;
-  }
+  const utama = args.finishedGoodsFallback ? null : args.consumeSupplierId;
+  if (!args.finishedGoodsFallback && !utama) return out;
   let remaining = args.totalAllowed;
-  const ordered = [...args.holders].sort((a, b) => a.supplierId.localeCompare(b.supplierId));
+  const ordered = [...args.holders].sort(
+    (a, b) => Number(b.supplierId === utama) - Number(a.supplierId === utama) || a.supplierId.localeCompare(b.supplierId)
+  );
   for (const h of ordered) {
     if (remaining <= 0) break;
     const take = Math.min(Math.max(0, h.netHeld), remaining);
     if (take > 0) out.set(h.supplierId, take);
     remaining -= take;
   }
+  if (utama && remaining > 0) out.set(utama, (out.get(utama) ?? 0) + remaining);
   return out;
 }
 

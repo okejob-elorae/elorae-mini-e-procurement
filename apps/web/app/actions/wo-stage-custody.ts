@@ -95,7 +95,8 @@ export async function confirmWorkOrderStageEvent(
         select: { id: true },
       });
 
-      if (input.disposition === "OK") {
+      // An unlock report is the CMT's own count, not a handoff to the next party.
+      if (input.disposition === "OK" && input.kind === "HANDOFF") {
         await tx.workOrderStep.update({
           where: { id: input.stepId },
           data: { receivedAt: new Date() },

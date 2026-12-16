@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -49,6 +49,8 @@ export function KartuTahapWo(props: {
   const [disposisi, setDisposisi] = useState<Record<string, StageEventDispositionValue>>({});
   const [tujuanUlang, setTujuanUlang] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  /** Key of the entry not yet confirmed saved, per step: pressing save again after a lost reply must not add a second event. */
+  const kunciTertunda = useRef<Record<string, { isian: string; kunci: string }>>({});
 
   const reload = useCallback(async () => {
     setEvents(await listStageEvents(woId));
@@ -86,6 +88,11 @@ export function KartuTahapWo(props: {
       return;
     }
     const disposition = disposisi[step.id] ?? "OK";
+    const reworkToStepId = disposition === "REWORK" ? tujuanUlang[step.id] || null : null;
+    const isian = [kind, disposition, n, reworkToStepId ?? ""].join("|");
+    const tertunda = kunciTertunda.current[step.id];
+    const kunci = tertunda?.isian === isian ? tertunda.kunci : newLocalId();
+    kunciTertunda.current[step.id] = { isian, kunci };
     setBusy(true);
     try {
       const hasil = await confirmWorkOrderStageEvent({
@@ -96,16 +103,20 @@ export function KartuTahapWo(props: {
         disposition,
         qtyConfirmed: n,
         countedByParty: kind === "HANDOFF" ? "NEXT_VENDOR" : "ADMIN_FROM_CMT_REPORT",
-        reworkToStepId: disposition === "REWORK" ? tujuanUlang[step.id] || null : null,
-        idempotencyKey: newLocalId(),
+        reworkToStepId,
+        idempotencyKey: kunci,
       });
       if (!hasil.ok) {
         toast.error(pesan(hasil.code));
         return;
       }
+      delete kunciTertunda.current[step.id];
       toast.success(hasil.ulangan ? t("toastAlready") : t("toastSaved"));
       setQty((s) => ({ ...s, [step.id]: "" }));
-      await reload();
+      // Saved already: a failed refresh must not read as a failed save.
+      await reload().catch(() => {});
+    } catch {
+      toast.error(t("err.GAGAL"));
     } finally {
       setBusy(false);
     }

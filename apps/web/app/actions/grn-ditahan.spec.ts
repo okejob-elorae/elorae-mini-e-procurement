@@ -127,7 +127,7 @@ d("GRN terima-lebih ditahan (test bed only)", () => {
   it("approval follows the PO as it is now, even when its lines were rebuilt", async () => {
     const poId = await buatPo(aksesori, [[60, 200], [40, 250]]);
     const g = await terima(poId, aksesori, 120, 999);
-    await prisma.pOItem.deleteMany({ where: { poId } });
+    await prisma.pOItem.deleteMany({ where: { poId: seededId(poId) } });
     await prisma.pOItem.createMany({
       data: [
         { poId, itemId: aksesori, qty: 50, price: 100, uomId, lineNo: 1 },
