@@ -3080,6 +3080,8 @@
       "additionalCostLabel": "Additional cost",
       "saveHpp": "Save HPP",
       "productionSteps": "Services",
+      "totalBiayaJasa": "Total service cost",
+      "tabTagihan": "Vendor bills",
       "colStep": "Type",
       "colServicePrice": "Price/pc",
       "colTotal": "Total",
@@ -4873,6 +4875,10 @@
     "colPrice": "Price",
     "colReceived": "Received",
     "statusHistoryTitle": "Status History",
+    "tabs": {
+      "related": "Receipts & Bills",
+      "history": "Status History ({count})"
+    },
     "byUser": "by {name}",
     "editPO": "Edit PO",
     "submitPO": "Submit PO",
@@ -14261,6 +14267,7 @@
     "voided": "{docNumber} voided",
     "voidedOn": "Voided on {date}",
     "linkedTitle": "Vendor bills",
+    "linkedKosong": "No vendor bills yet.",
     "linkedBayar": "Pay",
     "linkedWoStatus": {
       "BILLED": "Billed",
