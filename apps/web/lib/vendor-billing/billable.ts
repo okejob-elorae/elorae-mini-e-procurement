@@ -1,3 +1,4 @@
+import { ppnIncludedBarisPo } from "./ppn-baris";
 import { prisma, type Prisma } from "@elorae/db";
 import { grnBelumDiproses } from "@/lib/grn/grn-tanpa-po";
 import { formatDateOnlyJakarta } from "@/lib/date-only";
@@ -353,16 +354,27 @@ export async function oldestBookedBillDateByWo(db: Db, woIds: string[]): Promise
  * finished-goods receipts (`receiveFG` stamps it; null before the first receipt), so a step bills
  * only work a receipt has taken in, as a GRN row bills only what that GRN received.
  */
+export type BillableCmtClaim = {
+  claimId: string;
+  docNumber: string;
+  woId: string;
+  woDocNumber: string;
+  openAmount: number;
+  totalAmount: number;
+  status: string;
+};
+
 export async function listBillableSources(
   supplierId: string,
   db: Db = prisma
 ): Promise<{
   grnItems: BillableGrnItem[];
   woSteps: BillableWoStep[];
+  cmtClaims: BillableCmtClaim[];
   supplierIsPkp: boolean | null;
   pengaturanPpn: PengaturanPpn;
 }> {
-  const [grns, woSteps, supplier, pengaturanPpn] = await Promise.all([
+  const [grns, woSteps, cmtClaimsRaw, supplier, pengaturanPpn] = await Promise.all([
     db.gRN.findMany({
       where: {
         supplierId,
@@ -377,6 +389,8 @@ export async function listBillableSources(
         items: true,
         requiresOwnerApproval: true,
         ownerApprovedAt: true,
+        ownerDeclinedAt: true,
+        heldForApproval: true,
         requiresNoPoConfirmation: true,
         noPoConfirmedAt: true,
         po: {
@@ -384,6 +398,7 @@ export async function listBillableSources(
             docNumber: true,
             paidAt: true,
             ppnRatePercent: true,
+            ppnMode: true,
             items: {
               select: { id: true, itemId: true, variantSku: true, price: true, ppnIncluded: true },
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -407,6 +422,23 @@ export async function listBillableSources(
       },
       orderBy: [{ wo: { docNumber: "asc" } }, { sequence: "asc" }],
     }),
+    db.cmtMaterialClaim.findMany({
+      where: {
+        supplierId,
+        status: { in: ["DISETUJUI", "SEBAGIAN"] },
+        openAmount: { gt: 0 },
+      },
+      select: {
+        id: true,
+        docNumber: true,
+        woId: true,
+        wo: { select: { docNumber: true } },
+        openAmount: true,
+        totalAmount: true,
+        status: true,
+      },
+      orderBy: [{ finalizedAt: "asc" }, { docNumber: "asc" }],
+    }),
     db.supplier.findUnique({ where: { id: supplierId }, select: { isPkp: true } }),
     bacaPengaturanPpn(db),
   ]);
@@ -426,8 +458,13 @@ export async function listBillableSources(
 
   const grnItems: BillableGrnItem[] = [];
   for (const g of grns) {
-    const ownerPending = g.requiresOwnerApproval && g.ownerApprovedAt == null;
-    const terhalang: BillableGrnItem["terhalang"] = grnBelumDiproses(g) ? "MENUNGGU_KONFIRMASI" : ownerPending ? "MENUNGGU_PEMILIK" : null;
+    const ownerPending = g.requiresOwnerApproval && g.ownerApprovedAt == null && g.ownerDeclinedAt == null;
+    // Held over-receipt (#597) is belum diproses but waits on the owner, not no-PO confirm.
+    const terhalang: BillableGrnItem["terhalang"] = g.heldForApproval || ownerPending
+      ? "MENUNGGU_PEMILIK"
+      : grnBelumDiproses(g)
+        ? "MENUNGGU_KONFIRMASI"
+        : null;
     const perKey = new Map<string, { itemId: string; variantSku: string | null; qty: number; dasar: number; masukan: boolean; modal: boolean }>();
     for (const l of lines.get(g.id) ?? []) {
       const cur = perKey.get(l.key) ?? { itemId: l.itemId, variantSku: l.variantSku, qty: 0, dasar: 0, masukan: false, modal: false };
@@ -465,7 +502,7 @@ export async function listBillableSources(
         remainingQty,
         recordedPrice: k.qty > 0 ? round2(k.dasar / k.qty) : 0,
         poPrice: poItem ? Number(poItem.price) : null,
-        poPpnIncluded: poItem ? poItem.ppnIncluded : null,
+        poPpnIncluded: poItem ? ppnIncludedBarisPo(g.po?.ppnMode, poItem.ppnIncluded) : null,
         poPpnRatePercent: g.po?.ppnRatePercent != null ? Number(g.po.ppnRatePercent) : null,
         ppnMode: k.masukan ? "PPN_MASUKAN" : k.modal ? "PPN_MODAL" : "TANPA",
         terhalang,
@@ -499,6 +536,15 @@ export async function listBillableSources(
         };
       })
       .filter((s) => s.remainingQty > 0),
+    cmtClaims: cmtClaimsRaw.map((c) => ({
+      claimId: c.id,
+      docNumber: c.docNumber,
+      woId: c.woId,
+      woDocNumber: c.wo.docNumber,
+      openAmount: Number(c.openAmount),
+      totalAmount: Number(c.totalAmount),
+      status: c.status,
+    })),
   };
 }
 

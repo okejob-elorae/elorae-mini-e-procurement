@@ -48,12 +48,16 @@ vi.mock("@/lib/items/validate-variant-lines", () => ({
 vi.mock("@/lib/leadtime/po-snapshot", () => ({
   resolvePoLeadTimeFields: vi.fn(async () => ({ chainSnapshot: null, chainTotalDays: null, etaDate: null })),
 }));
-vi.mock("@/lib/purchase-orders/mutations", () => ({
-  createPurchaseOrder: vi.fn(async (_data: unknown, userId: string) => {
-    state.pembuat.push(userId);
-    return { id: "po-baru", docNumber: "PO/2026/00099" };
-  }),
-}));
+vi.mock("@/lib/purchase-orders/mutations", async (importOriginal) => {
+  const asli = await importOriginal<typeof import("@/lib/purchase-orders/mutations")>();
+  return {
+    ...asli,
+    createPurchaseOrder: vi.fn(async (_data: unknown, userId: string) => {
+      state.pembuat.push(userId);
+      return { id: "po-baru", docNumber: "PO/2026/00099" };
+    }),
+  };
+})
 vi.mock("@elorae/db", async (importOriginal) => {
   const asli = await importOriginal<typeof import("@elorae/db")>();
   const klien = {

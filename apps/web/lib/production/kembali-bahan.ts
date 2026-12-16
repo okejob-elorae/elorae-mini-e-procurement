@@ -31,6 +31,9 @@ export type KodeTolakKembaliBahan =
   | "MELEBIHI_SISA"
   | "CATATAN_TERLALU_PANJANG"
   | "HARGA_KELUAR_TIDAK_DIKETAHUI"
+  | "CUSTODY_DITUTUP"
+  | "PILIH_PEMASOK"
+  | "MELEBIHI_SISA_PEMASOK"
   | "GAGAL";
 
 /**

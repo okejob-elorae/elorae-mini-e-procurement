@@ -13,6 +13,8 @@ export type ConsumptionRuleInput = {
   /** Variant scope (#437): null/empty = every colour / every size. */
   colorId?: string | null;
   size?: string | null;
+  unlockAfterServiceTypeId?: string | null;
+  consumedByServiceTypeId?: string | null;
 };
 
 // Save consumption rules (BOM) for a finished good
@@ -35,6 +37,16 @@ export async function saveConsumptionRules(
     throw new Error(
       `Aturan BOM tumpang tindih: satu bahan punya dua aturan yang sama-sama berlaku untuk satu varian (${names.map((n) => n.nameId).join(', ')}). Bedakan warna/ukurannya atau gabungkan.`
     );
+  }
+  // Planning takes one unlock/consume pointer per material, so variant-scoped rules of a material must agree.
+  const pointerPerMaterial = new Map<string, string>();
+  for (const r of rules) {
+    const key = `${r.unlockAfterServiceTypeId?.trim() || ''}|${r.consumedByServiceTypeId?.trim() || ''}`;
+    const prior = pointerPerMaterial.get(r.materialId);
+    if (prior !== undefined && prior !== key) {
+      throw new Error('Tahap pembuka dan tahap pemakaian satu bahan harus sama di semua aturan warna/ukurannya.');
+    }
+    pointerPerMaterial.set(r.materialId, key);
   }
   const colorIds = [...new Set(rules.map((r) => r.colorId).filter((id): id is string => id != null))];
   if (colorIds.length > 0) {
@@ -59,6 +71,8 @@ export async function saveConsumptionRules(
           notes: r.notes || null,
           colorId: r.colorId,
           size: r.size,
+          unlockAfterServiceTypeId: r.unlockAfterServiceTypeId?.trim() || null,
+          consumedByServiceTypeId: r.consumedByServiceTypeId?.trim() || null,
           isActive: true
         }))
       });

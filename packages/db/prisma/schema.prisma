@@ -237,6 +237,9 @@ model Supplier {
   purchaseOrders   PurchaseOrder[]
   workOrders       WorkOrder[]
   workOrderSteps   WorkOrderStep[]
+  stageEvents      WorkOrderStageEvent[] @relation("StageEventSupplier")
+  materialIssues   MaterialIssue[]       @relation("MaterialIssueSupplier")
+  materialClaims   CmtMaterialClaim[]    @relation("CmtMaterialClaimSupplier")
   vendorBills      VendorBill[]
   vendorPayments   VendorPayment[]
   grns             GRN[]
@@ -1470,6 +1473,7 @@ model Item {
   isActive         Boolean           @default(true)
   reorderPoint     Decimal?          @db.Decimal(10,2)
   overReceiveThreshold Decimal?      @db.Decimal(10,2)
+  overReceiveTolerancePercent Decimal? @db.Decimal(5,2)
   sellingPrice     Decimal?          @db.Decimal(14,2)
   jubelioConfirmedPrice      Decimal?          @db.Decimal(14,2)
   jubelioConfirmedAt         DateTime?
@@ -1568,6 +1572,10 @@ model ConsumptionRule {
   wastePercent    Decimal  @default(0) @db.Decimal(5,2)
   isActive        Boolean  @default(true)
   notes           String?
+  unlockAfterServiceTypeId String?
+  unlockAfterServiceType   ServiceType? @relation("ConsumptionUnlockAfter", fields: [unlockAfterServiceTypeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  consumedByServiceTypeId  String?
+  consumedByServiceType    ServiceType? @relation("ConsumptionConsumedBy", fields: [consumedByServiceTypeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   /// Variant scope (#437): null = every colour / every size. One material may carry several
   /// rules only when their scopes cannot both match one variant (checked in saveConsumptionRules).
   colorId         String?
@@ -1578,6 +1586,8 @@ model ConsumptionRule {
   @@index([finishedGoodId])
   @@index([materialId])
   @@index([colorId])
+  @@index([unlockAfterServiceTypeId])
+  @@index([consumedByServiceTypeId])
 }
 
 /// Colour master for finished-good variants (#437). A variant's `Warna` text resolves to a row
@@ -1642,6 +1652,7 @@ model PurchaseOrder {
   updatedAt   DateTime        @updatedAt
   itemRequestLines ItemRequestLine[]
   ppnRatePercent          Decimal?        @db.Decimal(5,2)
+  ppnMode                 PoPpnMode?
   closedAt                DateTime?
   closedById              String?
   closeReason             String?         @db.Text
@@ -1669,12 +1680,14 @@ model POItem {
   receivedQty Decimal       @default(0) @db.Decimal(10,2)
   uomId       String
   notes       String?
+  lineNo      Int?
   createdAt   DateTime      @default(now())
   requestLine ItemRequestLine?
   vendorBillLines VendorBillLine[]
   @@index([poId])
   @@index([itemId])
   @@index([poId, itemId, variantSku])
+  @@index([poId, lineNo])
 }
 
 model POStatusHistory {
@@ -1728,6 +1741,8 @@ model GRN {
   ownerDeclinedAt DateTime?
   ownerDeclinedById String?
   ownerDeclinedBy User?    @relation("GRNOwnerDeclined", fields: [ownerDeclinedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  ownerDeclineReason String? @db.Text
+  heldForApproval Boolean @default(false)
   syncStatus    SyncStatus @default(SYNCED)
   localId       String?
   createdAt     DateTime  @default(now())
@@ -1746,6 +1761,7 @@ model GRN {
   @@index([ownerApprovedById])
   @@index([ownerDeclinedById])
   @@index([requiresNoPoConfirmation, noPoConfirmedAt])
+  @@index([heldForApproval])
 }
 
 model FabricRoll {
@@ -1810,9 +1826,11 @@ model StockAdjustment {
   source           String   @default("ERP")
   idempotencyKey   String?  @unique
   externalRef      String?
+  supplierId       String?
   createdAt     DateTime @default(now())
   salesReturnItem SalesReturnItem?
   @@index([itemId])
+  @@index([supplierId])
   @@index([approvedById])
   @@index([createdById])
   @@index([docNumber])
@@ -1970,12 +1988,17 @@ model WorkOrder {
   chainConfirmedAt        DateTime?
   chainConfirmedSource    String?
   actualLeadDays          Int?
+  custodyMode             WoCustodyMode @default(LEGACY)
+  custodyClosedAt         DateTime?
+  custodyClosedById       String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
   issues          MaterialIssue[]
   receipts        FGReceipt[]
   returns         VendorReturn[]
   steps           WorkOrderStep[]
+  stageEvents     WorkOrderStageEvent[]
+  materialClaims  CmtMaterialClaim[]
   planStages      PlanStage[] @relation("PlanStageWorkOrder")
   planCmtAllocations PlanCmtAllocation[]
   itemRequests    ItemRequest[]
@@ -1987,6 +2010,7 @@ model WorkOrder {
   @@index([status])
   @@index([targetDate])
   @@index([docNumber])
+  @@index([custodyMode])
 }
 
 model ServiceType {
@@ -1998,6 +2022,8 @@ model ServiceType {
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
   steps     WorkOrderStep[]
+  unlockRules   ConsumptionRule[] @relation("ConsumptionUnlockAfter")
+  consumeRules  ConsumptionRule[] @relation("ConsumptionConsumedBy")
 }
 
 model WorkOrderStep {
@@ -2022,10 +2048,41 @@ model WorkOrderStep {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
   vendorBillLines    VendorBillLine[]
+  stageEvents        WorkOrderStageEvent[]
+  materialIssues     MaterialIssue[]
   @@index([woId])
   @@index([supplierId])
   @@index([serviceTypeId])
   @@unique([woId, sequence])
+}
+
+model WorkOrderStageEvent {
+  id              String                 @id @default(cuid())
+  woId            String
+  wo              WorkOrder              @relation(fields: [woId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  stepId          String
+  step            WorkOrderStep          @relation(fields: [stepId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  supplierId      String
+  supplier        Supplier               @relation("StageEventSupplier", fields: [supplierId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  kind            StageEventKind
+  disposition     StageEventDisposition
+  qtyConfirmed    Decimal                @db.Decimal(10, 2)
+  skuBreakdown    Json?
+  countedByParty  StageCountedByParty
+  countedById     String?
+  actorId         String
+  notes           String?                @db.VarChar(191)
+  reworkToStepId  String?
+  idempotencyKey  String                 @unique
+  confirmedAt     DateTime               @default(now())
+  createdAt       DateTime               @default(now())
+  voidedAt        DateTime?
+  voidedById      String?
+  voidReason      String?                @db.VarChar(191)
+
+  @@index([woId, stepId])
+  @@index([supplierId])
+  @@index([confirmedAt])
 }
 
 model MaterialIssue {
@@ -2034,6 +2091,10 @@ model MaterialIssue {
   woId          String
   wo            WorkOrder @relation(fields: [woId], references: [id], onDelete: Cascade)
   issueType     IssueType
+  supplierId    String?
+  supplier      Supplier? @relation("MaterialIssueSupplier", fields: [supplierId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  stepId        String?
+  step          WorkOrderStep? @relation(fields: [stepId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   parentIssueId String?
   isPartial     Boolean   @default(false)
   splitSequence Int?
@@ -2048,9 +2109,65 @@ model MaterialIssue {
   notes         String?   @db.Text
   idempotencyKey String?  @unique
   @@index([woId])
+  @@index([supplierId])
+  @@index([stepId])
   @@index([issuedById])
   @@index([issuedAt])
   @@index([docNumber])
+}
+
+model CmtMaterialClaim {
+  id              String                  @id @default(cuid())
+  docNumber       String                  @unique
+  woId            String
+  wo              WorkOrder               @relation(fields: [woId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  supplierId      String
+  supplier        Supplier                @relation("CmtMaterialClaimSupplier", fields: [supplierId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  status          CmtMaterialClaimStatus  @default(DISETUJUI)
+  totalAmount     Decimal                 @db.Decimal(15, 2)
+  openAmount      Decimal                 @db.Decimal(15, 2)
+  appliedAmount   Decimal                 @default(0) @db.Decimal(15, 2)
+  finalizedAt     DateTime                @default(now())
+  finalizedById   String
+  notes           String?                 @db.VarChar(191)
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+  lines           CmtMaterialClaimLine[]
+  waivers         CmtMaterialClaimWaiver[]
+  vendorBillLines VendorBillLine[]
+
+  @@index([woId])
+  @@index([supplierId, status])
+  @@index([status, openAmount])
+}
+
+model CmtMaterialClaimLine {
+  id         String           @id @default(cuid())
+  claimId    String
+  claim      CmtMaterialClaim @relation(fields: [claimId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  itemId     String
+  qty        Decimal          @db.Decimal(10, 4)
+  unitCost   Decimal          @db.Decimal(15, 2)
+  amount     Decimal          @db.Decimal(15, 2)
+
+  @@index([claimId])
+  @@index([itemId])
+}
+
+model CmtMaterialClaimWaiver {
+  id          String           @id @default(cuid())
+  claimId     String?
+  claim       CmtMaterialClaim? @relation(fields: [claimId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  woId        String
+  supplierId  String
+  itemId      String
+  qty         Decimal          @db.Decimal(10, 4)
+  reason      String           @db.VarChar(191)
+  createdById String
+  createdAt   DateTime         @default(now())
+
+  @@index([woId, supplierId, itemId])
+  @@index([claimId])
 }
 
 model FGReceipt {
@@ -2613,6 +2730,12 @@ enum POStatus {
   CLOSED
   OVER
   CANCELLED
+}
+
+enum PoPpnMode {
+  INCLUSIVE
+  EXCLUSIVE
+  NONE
 }
 
 enum SyncStatus {
@@ -3718,6 +3841,8 @@ model VendorBillLine {
   poItem   POItem?            @relation(fields: [poItemId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   woStepId String?
   woStep   WorkOrderStep?     @relation(fields: [woStepId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  cmtMaterialClaimId String?
+  cmtMaterialClaim   CmtMaterialClaim? @relation(fields: [cmtMaterialClaimId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   grnId    String?
   grn      GRN?               @relation(fields: [grnId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   itemId   String?
@@ -3732,6 +3857,7 @@ model VendorBillLine {
   @@index([billId])
   @@index([poItemId])
   @@index([woStepId])
+  @@index([cmtMaterialClaimId])
   @@index([grnId])
   @@index([grnId, itemId])
 }
@@ -3780,6 +3906,37 @@ enum VendorBillLineType {
   PO_ITEM
   WO_STEP
   GRN_ITEM
+  CMT_MATERIAL_CLAIM
+}
+
+enum WoCustodyMode {
+  LEGACY
+  CUSTODY
+}
+
+enum StageEventKind {
+  HANDOFF
+  UNLOCK_REPORT
+}
+
+enum StageEventDisposition {
+  OK
+  REJECT
+  LOST
+  REWORK
+}
+
+enum StageCountedByParty {
+  NEXT_VENDOR
+  ELORAE
+  ADMIN_FROM_CMT_REPORT
+}
+
+enum CmtMaterialClaimStatus {
+  DISETUJUI
+  SEBAGIAN
+  LUNAS
+  DIBATALKAN
 }
 
 model SupplierPayableCorrection {

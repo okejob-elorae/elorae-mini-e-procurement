@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +13,15 @@ import {
   evenRatios,
   formatRatioPercent,
   groupVariantsByColor,
+  fabricsForColor,
+  piecesFromColorFabrics,
+  piecesFromPlannedRatios,
+  piecesToRatioRows,
   roundRatioPercent,
+  splitPiecesByRatio,
+  storeRatioPercent,
+  weightsFromPieces,
+  type FabricRuleRow,
   type RatioRow,
   type VariantAxisRow,
 } from "@/lib/work-orders/color-ratio";
@@ -22,33 +30,65 @@ export type VariantRatioRow = RatioRow;
 
 export type VariantStockEntry = { onHand: number; available: number };
 
+type SizeMode = "ratio" | "percent";
+
 type ColorSizeRatioProps = {
   finishedGoodId: string;
   rows: VariantRatioRow[];
   onRowsChange: (rows: VariantRatioRow[]) => void;
   stock: Record<string, VariantStockEntry> | null;
   stockState: "loading" | "ready" | "error";
+  /** BOM rules of the finished good; the fabrics of each colour are derived once axes load (#576). */
+  fabricRules?: FabricRuleRow[];
+  /** Saved pieces of the WO being edited; left out on a new WO. Read once, never fed back. */
+  initialPlannedQty?: number;
+  /** The WO's total pieces: the sum of the colours in ratio mode, the typed total in percent mode. */
+  onTotalPiecesChange: (pcs: number) => void;
 };
 
-/* A variant without a SKU is keyed `variant-<index>` by the pages; it has no stock row to read. */
 const isFallbackKey = (variantSku: string) => /^variant-\d+$/.test(variantSku);
 
 /**
- * Colour-first variant ratio (#410): pick some of the finished good's colours, then set the
- * ratio of each colour's sizes. Only the picked colours' variants are rows, so the WO's
- * skuBreakdown — and the material plan and rolls built from it — cover just those colours.
- * Ratios are a share of the whole WO and sum to 100%.
+ * Colour-first variant ratio (#410 / #576): pick colours, set size split as ratio (default)
+ * or percent, optionally derive colour pcs from fabric qty. Emitted rows stay ratioPercent
+ * of the whole WO so planning keeps working. Give it `key={finishedGoodId}`: its pieces and
+ * weights belong to one finished good.
+ *
+ * Callers: work-orders/new/page.tsx, work-orders/[id]/edit/page.tsx.
  */
-export function ColorSizeRatio({ finishedGoodId, rows, onRowsChange, stock, stockState }: ColorSizeRatioProps) {
+export function ColorSizeRatio({
+  finishedGoodId,
+  rows,
+  onRowsChange,
+  stock,
+  stockState,
+  fabricRules = [],
+  initialPlannedQty = 0,
+  onTotalPiecesChange,
+}: ColorSizeRatioProps) {
   const t = useTranslations("workOrders");
   const [loaded, setLoaded] = useState<{ finishedGoodId: string; rows: VariantAxisRow[] } | null>(null);
+  const [mode, setMode] = useState<SizeMode>("ratio");
+  const [weights, setWeights] = useState<Record<string, number>>({});
+  const [colorPieces, setColorPieces] = useState<Record<string, number>>({});
+  /** Fabric qty keyed by `${colorKey}::${fabricKey}`. */
+  const [fabricQty, setFabricQty] = useState<Record<string, number>>({});
+  /** Total pcs typed in percent mode. */
+  const [percentTotal, setPercentTotal] = useState(0);
+  const didRebuild = useRef(false);
   const axes = loaded?.finishedGoodId === finishedGoodId ? loaded.rows : null;
+
+  // The saved total counts until something is edited; a new WO starts at 0.
+  useEffect(() => {
+    onTotalPiecesChange(initialPlannedQty);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on mount only
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     getFinishedGoodVariantAxes(finishedGoodId)
-      .then((rows) => {
-        if (!cancelled) setLoaded({ finishedGoodId, rows });
+      .then((next) => {
+        if (!cancelled) setLoaded({ finishedGoodId, rows: next });
       })
       .catch(() => {
         if (!cancelled) setLoaded({ finishedGoodId, rows: [] });
@@ -61,22 +101,93 @@ export function ColorSizeRatio({ finishedGoodId, rows, onRowsChange, stock, stoc
   const groups = axes ? groupVariantsByColor(axes) : [];
   const known = new Set((axes ?? []).map((a) => a.variantSku));
   const selected = new Set(
-    groups.filter((g) => g.variants.some((v) => rows.some((r) => r.variantSku === v.variantSku))).map((g) => g.colorKey)
+    groups.filter((g) => g.variants.some((v) => rows.some((r) => r.variantSku === v.variantSku))).map((g) => g.colorKey),
   );
   const others = axes ? rows.filter((r) => !known.has(r.variantSku)) : [];
 
-  // One colour only: nothing to choose, so pick it.
   const onlyColor = groups.length === 1 ? groups[0] : null;
   useEffect(() => {
-    if (onlyColor && rows.length === 0) onRowsChange(evenRatios(onlyColor.variants.map((v) => v.variantSku)));
+    if (onlyColor && rows.length === 0) {
+      const skus = onlyColor.variants.map((v) => v.variantSku);
+      onRowsChange(evenRatios(skus));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the colour list loads
   }, [onlyColor?.colorKey]);
+
+  const statesFromPieces = (pieceRows: Array<{ variantSku: string; qty: number }>, colorKeys: Set<string>) => {
+    const pieces: Record<string, number> = {};
+    const nextWeights: Record<string, number> = {};
+    for (const g of groups.filter((x) => colorKeys.has(x.colorKey))) {
+      const sizes = g.variants.map((v) => ({
+        key: v.variantSku,
+        qty: pieceRows.find((p) => p.variantSku === v.variantSku)?.qty ?? 0,
+      }));
+      pieces[g.colorKey] = sizes.reduce((s, p) => s + p.qty, 0);
+      for (const w of weightsFromPieces(sizes)) nextWeights[w.key] = w.weight;
+    }
+    return { pieces, weights: nextWeights };
+  };
+
+  // Opening a saved WO: pieces per colour and size weights come from its quantity and saved %,
+  // once. Saved variants the colour list does not know cannot be shown as a ratio, so such a WO
+  // stays in percent mode.
+  useEffect(() => {
+    if (didRebuild.current || !axes || rows.length === 0 || !(initialPlannedQty > 0)) return;
+    didRebuild.current = true;
+    setPercentTotal(initialPlannedQty);
+    if (others.length > 0 || !Number.isInteger(initialPlannedQty)) {
+      setMode("percent");
+      return;
+    }
+    const next = statesFromPieces(piecesFromPlannedRatios(initialPlannedQty, rows), selected);
+    setColorPieces(next.pieces);
+    setWeights(next.weights);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot when the axes and saved rows are ready
+  }, [axes, rows]);
+
+  const emitFromPiecesAndWeights = (
+    nextSelected: Set<string>,
+    nextPieces: Record<string, number>,
+    nextWeights: Record<string, number>,
+  ) => {
+    const pieceRows: Array<{ variantSku: string; qty: number }> = [];
+    let total = 0;
+    for (const g of groups.filter((x) => nextSelected.has(x.colorKey))) {
+      const pcs = Math.max(0, Math.floor(nextPieces[g.colorKey] ?? 0));
+      total += pcs;
+      const split = splitPiecesByRatio(
+        pcs,
+        g.variants.map((v) => ({
+          key: v.variantSku,
+          size: v.size,
+          weight: nextWeights[v.variantSku] ?? 1,
+        })),
+      );
+      for (const s of split) pieceRows.push({ variantSku: s.key, qty: s.qty });
+    }
+    onTotalPiecesChange(total);
+    onRowsChange(pieceRows.length > 0 ? piecesToRatioRows(pieceRows) : []);
+  };
 
   const toggle = (colorKey: string) => {
     const next = new Set(selected);
     if (next.has(colorKey)) next.delete(colorKey);
     else next.add(colorKey);
-    onRowsChange(evenRatios(groups.filter((g) => next.has(g.colorKey)).flatMap((g) => g.variants.map((v) => v.variantSku))));
+    const skus = groups.filter((g) => next.has(g.colorKey)).flatMap((g) => g.variants.map((v) => v.variantSku));
+    const nextWeights = { ...weights };
+    for (const sku of skus) if (nextWeights[sku] == null) nextWeights[sku] = 1;
+    setWeights(nextWeights);
+    if (mode === "ratio") {
+      const nextPieces = { ...colorPieces };
+      for (const g of groups) {
+        if (!next.has(g.colorKey)) delete nextPieces[g.colorKey];
+        else if (nextPieces[g.colorKey] == null) nextPieces[g.colorKey] = 0;
+      }
+      setColorPieces(nextPieces);
+      emitFromPiecesAndWeights(next, nextPieces, nextWeights);
+    } else {
+      onRowsChange(evenRatios(skus));
+    }
   };
 
   const sum = rows.reduce((s, x) => s + x.ratioPercent, 0);
@@ -84,9 +195,72 @@ export function ColorSizeRatio({ finishedGoodId, rows, onRowsChange, stock, stoc
   const setRatio = (sku: string, ratioPercent: number) =>
     onRowsChange(rows.map((r) => (r.variantSku === sku ? { ...r, ratioPercent } : r)));
 
-  const renderRow = (variantSku: string, label: string) => {
+  const setWeight = (sku: string, weight: number) => {
+    const nextWeights = { ...weights, [sku]: Number.isFinite(weight) && weight >= 0 ? weight : 0 };
+    setWeights(nextWeights);
+    emitFromPiecesAndWeights(selected, colorPieces, nextWeights);
+  };
+
+  const setPieces = (colorKey: string, pcs: number) => {
+    const nextPieces = { ...colorPieces, [colorKey]: Number.isFinite(pcs) && pcs > 0 ? Math.floor(pcs) : 0 };
+    setColorPieces(nextPieces);
+    emitFromPiecesAndWeights(selected, nextPieces, weights);
+  };
+
+  const setTotal = (pcs: number) => {
+    const next = Number.isFinite(pcs) && pcs > 0 ? Math.floor(pcs) : 0;
+    setPercentTotal(next);
+    onTotalPiecesChange(next);
+  };
+
+  const fabricKey = (colorKey: string, rateKey: string) => `${colorKey}::${rateKey}`;
+
+  const sizeWeights = (variants: VariantAxisRow[]) =>
+    variants.map((v) => ({ key: v.variantSku, size: v.size, weight: weights[v.variantSku] ?? 1 }));
+
+  const hitungDariKain = (colorKey: string, variants: VariantAxisRow[]) => {
+    const fabrics = fabricsForColor(fabricRules, colorKey, variants);
+    const qtyByFabric = Object.fromEntries(fabrics.map((f) => [f.key, fabricQty[fabricKey(colorKey, f.key)] ?? 0]));
+    if (!Object.values(qtyByFabric).some((q) => q > 0)) return;
+    setPieces(colorKey, piecesFromColorFabrics(fabricRules, colorKey, sizeWeights(variants), qtyByFabric));
+  };
+
+  const switchMode = (next: SizeMode) => {
+    if (next === mode) return;
+    setMode(next);
+    if (next === "percent") {
+      // The percentages and the total stay as the ratio left them.
+      const total = groups.reduce((s, g) => s + (selected.has(g.colorKey) ? (colorPieces[g.colorKey] ?? 0) : 0), 0);
+      setPercentTotal(total);
+      onTotalPiecesChange(total);
+      if (total === 0) onRowsChange(evenRatios(rows.map((r) => r.variantSku)));
+      return;
+    }
+    const total = Math.floor(percentTotal);
+    const nextState = statesFromPieces(piecesFromPlannedRatios(total, rows), selected);
+    setColorPieces(nextState.pieces);
+    setWeights(nextState.weights);
+    emitFromPiecesAndWeights(selected, nextState.pieces, nextState.weights);
+  };
+
+  const stockLabel = (variantSku: string) => {
     const entry = stock?.[matchKey(variantSku)] ?? { onHand: 0, available: 0 };
     const showStock = stockState === "ready" && stock !== null;
+    if (stockState === "loading") return <Skeleton className="h-4 w-28" />;
+    if (!showStock) return null;
+    if (isFallbackKey(variantSku)) return <span className="truncate text-xs text-muted-foreground">—</span>;
+    return (
+      <span className="min-w-0 text-xs text-muted-foreground">
+        {t.rich("ratio.stock", {
+          available: entry.available,
+          onHand: entry.onHand,
+          a: (chunks) => <span className={cn(entry.available <= 0 && "text-destructive")}>{chunks}</span>,
+        })}
+      </span>
+    );
+  };
+
+  const renderPercentRow = (variantSku: string, label: string) => {
     const ratio = ratioOf(variantSku);
     return (
       <div key={variantSku} className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -99,7 +273,7 @@ export function ColorSizeRatio({ finishedGoodId, rows, onRowsChange, stock, stoc
           min={0}
           max={100}
           step={0.01}
-          value={ratio === 0 ? "" : ratio}
+          value={ratio === 0 ? "" : roundRatioPercent(ratio)}
           onChange={(e) => {
             const raw = e.target.value;
             if (raw === "" || raw === ".") {
@@ -109,22 +283,38 @@ export function ColorSizeRatio({ finishedGoodId, rows, onRowsChange, stock, stoc
             const n = Number(raw);
             setRatio(variantSku, Number.isFinite(n) ? n : 0);
           }}
-          onBlur={() => setRatio(variantSku, roundRatioPercent(ratioOf(variantSku)))}
+          onBlur={() => setRatio(variantSku, storeRatioPercent(ratioOf(variantSku)))}
           className="w-20 shrink-0"
           aria-label={`${label} %`}
         />
         %
-        {stockState === "loading" && <Skeleton className="h-4 w-28" />}
-        {showStock && isFallbackKey(variantSku) && <span className="truncate text-xs text-muted-foreground">—</span>}
-        {showStock && !isFallbackKey(variantSku) && (
-          <span className="min-w-0 text-xs text-muted-foreground">
-            {t.rich("ratio.stock", {
-              available: entry.available,
-              onHand: entry.onHand,
-              a: (chunks) => <span className={cn(entry.available <= 0 && "text-destructive")}>{chunks}</span>,
-            })}
-          </span>
-        )}
+        {stockLabel(variantSku)}
+      </div>
+    );
+  };
+
+  const renderRatioRow = (variantSku: string, label: string, sizePcs: number) => {
+    const w = weights[variantSku] ?? 1;
+    return (
+      <div key={variantSku} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="w-32 min-w-0 truncate text-sm sm:w-48">
+          {label}
+          {label !== variantSku && <span className="ml-2 text-xs text-muted-foreground">{variantSku}</span>}
+        </span>
+        <Input
+          type="number"
+          min={0}
+          step={1}
+          value={w === 0 ? "" : w}
+          onChange={(e) => {
+            const n = Number(e.target.value);
+            setWeight(variantSku, e.target.value === "" ? 0 : Number.isFinite(n) ? n : 0);
+          }}
+          className="w-20 shrink-0"
+          aria-label={`${label} ratio`}
+        />
+        <span className="text-xs text-muted-foreground">{t("ratio.sizePcs", { pcs: sizePcs })}</span>
+        {stockLabel(variantSku)}
       </div>
     );
   };
@@ -155,38 +345,132 @@ export function ColorSizeRatio({ finishedGoodId, rows, onRowsChange, stock, stoc
         <p className="text-xs text-muted-foreground">{t("ratio.colorsHint")}</p>
       </div>
 
+      {rows.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" disabled={others.length > 0} variant={mode === "ratio" ? "default" : "outline"} onClick={() => switchMode("ratio")}>
+            {t("ratio.modeRatio")}
+          </Button>
+          <Button type="button" size="sm" variant={mode === "percent" ? "default" : "outline"} onClick={() => switchMode("percent")}>
+            {t("ratio.modePercent")}
+          </Button>
+        </div>
+      )}
+
       {stockState === "error" && <p className="text-xs text-muted-foreground">{t("ratio.stockUnavailable")}</p>}
 
       {axes != null && rows.length === 0 && <p className="text-sm text-destructive">{t("ratio.pickColor")}</p>}
 
       {rows.length > 0 && (
         <div className="space-y-3">
-          <Label>{t("ratio.label")}</Label>
+          {mode === "percent" && (
+            <div className="space-y-1">
+              <Label className="text-xs" htmlFor="wo-total-pcs">{t("ratio.totalPcs")}</Label>
+              <Input
+                id="wo-total-pcs"
+                type="number"
+                min={0}
+                step={1}
+                value={percentTotal === 0 ? "" : percentTotal}
+                onChange={(e) => setTotal(Number(e.target.value))}
+                className="w-24"
+              />
+            </div>
+          )}
+          <Label>{mode === "ratio" ? t("ratio.labelRatio") : t("ratio.label")}</Label>
           {groups
             .filter((g) => selected.has(g.colorKey))
             .map((g) => {
               const subtotal = g.variants.reduce((s, v) => s + ratioOf(v.variantSku), 0);
+              const pcs = colorPieces[g.colorKey] ?? 0;
+              const fabrics = fabricsForColor(fabricRules, g.colorKey, g.variants);
+              const sizeSplit = mode === "ratio" ? splitPiecesByRatio(pcs, sizeWeights(g.variants)) : [];
+              const sizePcsOf = (sku: string) => sizeSplit.find((s) => s.key === sku)?.qty ?? 0;
               return (
                 <div key={g.colorKey} className="space-y-2 rounded-md border p-3">
                   <p className="text-sm font-medium">
                     {g.colorName ?? t("ratio.noColor")}
                     <span className="ml-2 font-normal text-muted-foreground">
-                      {t("ratio.subtotal", { percent: formatRatioPercent(subtotal) })}
+                      {mode === "percent"
+                        ? t("ratio.subtotal", { percent: formatRatioPercent(subtotal) })
+                        : t("ratio.subtotalPcs", { pcs })}
                     </span>
                   </p>
-                  {g.variants.map((v) => renderRow(v.variantSku, v.size ?? v.variantSku))}
+                  {mode === "ratio" && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-end gap-2">
+                        <div className="space-y-1">
+                          <Label className="text-xs" htmlFor={`pcs-${g.colorKey}`}>{t("ratio.colorPcs")}</Label>
+                          <Input
+                            id={`pcs-${g.colorKey}`}
+                            type="number"
+                            min={0}
+                            step={1}
+                            value={pcs === 0 ? "" : pcs}
+                            onChange={(e) => setPieces(g.colorKey, Number(e.target.value) || 0)}
+                            className="w-24"
+                          />
+                        </div>
+                      </div>
+                      {fabrics.length > 0 && (
+                        <div className="flex flex-wrap items-end gap-2">
+                          {fabrics.map((r) => {
+                            const fk = fabricKey(g.colorKey, r.key);
+                            return (
+                              <div key={r.key} className="space-y-1">
+                                <Label className="text-xs" htmlFor={fk}>{t("ratio.fabricQtyNamed", { name: r.label })}</Label>
+                                <Input
+                                  id={fk}
+                                  type="number"
+                                  min={0}
+                                  step="any"
+                                  value={fabricQty[fk] ? fabricQty[fk] : ""}
+                                  onChange={(e) =>
+                                    setFabricQty((prev) => ({
+                                      ...prev,
+                                      [fk]: Number(e.target.value) || 0,
+                                    }))
+                                  }
+                                  className="w-28"
+                                />
+                              </div>
+                            );
+                          })}
+                          <Button type="button" size="sm" variant="outline" onClick={() => hitungDariKain(g.colorKey, g.variants)}>
+                            {t("ratio.hitungPcsDariKain")}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {g.variants.map((v) =>
+                    mode === "ratio"
+                      ? renderRatioRow(v.variantSku, v.size ?? v.variantSku, sizePcsOf(v.variantSku))
+                      : renderPercentRow(v.variantSku, v.size ?? v.variantSku),
+                  )}
                 </div>
               );
             })}
           {others.length > 0 && (
             <div className="space-y-2 rounded-md border p-3">
               <p className="text-sm font-medium">{t("ratio.otherVariants")}</p>
-              {others.map((r) => renderRow(r.variantSku, r.variantSku))}
+              {others.map((r) =>
+                mode === "percent" ? (
+                  renderPercentRow(r.variantSku, r.variantSku)
+                ) : (
+                  <div key={r.variantSku} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                    <span className="w-32 min-w-0 truncate sm:w-48">{r.variantSku}</span>
+                    <span>{formatRatioPercent(r.ratioPercent)}%</span>
+                    {stockLabel(r.variantSku)}
+                  </div>
+                ),
+              )}
             </div>
           )}
-          <p className={cn("text-xs", Math.abs(sum - 100) < 0.01 ? "text-muted-foreground" : "text-destructive")}>
-            {t("ratio.sum")} {formatRatioPercent(sum)}%
-          </p>
+          {mode === "percent" && (
+            <p className={cn("text-xs", Math.abs(sum - 100) < 0.01 ? "text-muted-foreground" : "text-destructive")}>
+              {t("ratio.sum")} {formatRatioPercent(sum)}%
+            </p>
+          )}
         </div>
       )}
     </div>

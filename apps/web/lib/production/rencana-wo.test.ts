@@ -40,8 +40,6 @@ const LENGKAP: KeadaanFormulirWo = {
   menghitung: false,
   adaHasil: true,
   jumlahRencana: 100,
-  stokKurang: false,
-  rollCukup: true,
   jasa: true,
 };
 
@@ -64,6 +62,7 @@ describe("alasanSimpanWo", () => {
     expect(alasanSimpanWo({ ...LENGKAP, modeSku: true, tanpaVarian: true })).toBe("TANPA_VARIAN");
     expect(alasanSimpanWo({ ...LENGKAP, modeSku: true, pakaiRasio: true, totalRasio: 90 })).toBe("RASIO");
     expect(alasanSimpanWo({ ...LENGKAP, modeSku: true, pakaiRasio: true, totalRasio: 100 })).toBeNull();
+    expect(alasanSimpanWo({ ...LENGKAP, modeSku: true, pakaiRasio: true, totalRasio: 100, jumlahRencana: 0 })).toBe("PCS_WARNA");
     expect(alasanSimpanWo({ ...LENGKAP, modeSku: true })).toBe("VARIAN");
     expect(alasanSimpanWo({ ...LENGKAP, modeSku: true, varianTerpilih: true })).toBeNull();
   });
@@ -81,9 +80,7 @@ describe("alasanSimpanWo", () => {
     expect(alasanSimpanWo({ ...LENGKAP, caraIsi: "bahan", jumlahBahan: 0.1, jumlahRencana: 0 })).toBe("BAHAN_KURANG_SATU_PCS");
   });
 
-  it("stok kurang lalu roll kurang, lalu jasa", () => {
-    expect(alasanSimpanWo({ ...LENGKAP, stokKurang: true, rollCukup: false })).toBe("STOK");
-    expect(alasanSimpanWo({ ...LENGKAP, rollCukup: false })).toBe("ROLL");
+  it("stok / roll kurang tidak lagi di keadaan form; jasa masih wajib (#576)", () => {
     expect(alasanSimpanWo({ ...LENGKAP, jasa: false })).toBe("JASA");
   });
 });

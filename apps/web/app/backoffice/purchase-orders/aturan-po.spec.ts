@@ -26,11 +26,11 @@ describe("keadaanBatalPo", () => {
   });
 
   it("sudah ada barang diterima (50 dari 100) → mati, pakai Tutup PO", () => {
-    expect(keadaanBatalPo({ status: "PARTIAL", items: baris(50, 0), grns: [{ id: "g1" }] })).toBe("mati");
+    expect(keadaanBatalPo({ status: "PARTIAL", items: baris(50, 0), grns: [{ keadaanPemilik: null }] })).toBe("mati");
   });
 
   it("GRN terima-lebih yang menunggu pemilik: status masih SUBMITTED tapi GRN sudah ada → mati", () => {
-    expect(keadaanBatalPo({ status: "SUBMITTED", items: baris(0), grns: [{ id: "g1" }] })).toBe("mati");
+    expect(keadaanBatalPo({ status: "SUBMITTED", items: baris(0), grns: [{ keadaanPemilik: null }] })).toBe("mati");
   });
 
   it("qty diterima tanpa GRN tertaut (penerimaan lama) juga → mati", () => {
@@ -48,6 +48,7 @@ describe("keadaanBatalPo", () => {
 
   it("daftar PO hanya membawa jumlah GRN", () => {
     expect(keadaanBatalPo({ status: "SUBMITTED", items: baris(0), jumlahGrn: 1 })).toBe("mati");
+    expect(keadaanBatalPo({ status: "SUBMITTED", items: baris(0), grns: [{ keadaanPemilik: "ditolak" }] })).toBe("boleh");
     expect(keadaanBatalPo({ status: "SUBMITTED", items: baris(0), jumlahGrn: 0 })).toBe("boleh");
   });
 });

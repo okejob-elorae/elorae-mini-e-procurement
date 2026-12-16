@@ -11,7 +11,9 @@
  * - Harga EXCLUDE PPN menempatkan `qty × price` sebagai DPP dan menambahkan PPN di atasnya.
  * - Baris tanpa PPN (pemasok non-PKP, GRN tanpa PO, atau PO lama tanpa tarif PPN) memberi
  *   `dpp = qty × price`, `ppn = 0`, `total = qty × price`.
- * - Selalu terpenuhi: `round2(dpp + ppn) === total` pada setiap baris dan pada ringkasan bawah.
+ * - Selalu terpenuhi: `round2(dpp + ppn) === total` pada setiap baris barang/jasa.
+ * - Potongan klaim aksesori CMT (`potonganKlaimCmt`) hanya mengurangi yang dibayar: DPP dan PPN tetap
+ *   penuh, dan ringkasan memenuhi `dpp + ppn + potonganKlaim === grandTotal`.
  */
 import { pisahPpn, tarifEfektif, type PengaturanPpn } from "@/lib/finance/pajak/ppn";
 
@@ -37,11 +39,15 @@ export type HasilPpnBaris = {
   ppn: number;
   total: number;
   tarifPersen: number;
+  /** Baris potongan klaim CMT: `total` negatif, tanpa DPP/PPN. */
+  klaim?: true;
 };
 
 export type RingkasanPpnTagihan = {
   dpp: number;
   ppn: number;
+  /** Nol atau negatif. */
+  potonganKlaim: number;
   grandTotal: number;
   totalDicatat: number;
 };
@@ -198,10 +204,22 @@ export function hitungPpnBaris(input: MasukanPpnBaris): HasilPpnBaris {
   };
 }
 
+/** PO bermode "Tanpa PPN" menyimpan barisnya sebagai include; di tagihan baris itu bukan harga yang memuat PPN. */
+export function ppnIncludedBarisPo(ppnMode: string | null | undefined, ppnIncluded: boolean | null): boolean | null {
+  return ppnMode === "NONE" ? null : ppnIncluded;
+}
+
+/** Potongan nota debet aksesori; tanda nominal masukan diabaikan (layar memakai positif, baris tersimpan negatif). */
+export function potonganKlaimCmt(nominal: number): HasilPpnBaris {
+  const total = Number.isFinite(nominal) && nominal !== 0 ? -round2(Math.abs(nominal)) : 0;
+  return { basis: "TANPA_PPN", nilaiMasukan: total, dpp: 0, ppn: 0, total, tarifPersen: 0, klaim: true };
+}
+
 export function ringkasPpnTagihan(baris: readonly HasilPpnBaris[]): RingkasanPpnTagihan {
   const dpp = round2(baris.reduce((s, b) => s + b.dpp, 0));
   const ppn = round2(baris.reduce((s, b) => s + b.ppn, 0));
-  const grandTotal = round2(dpp + ppn);
+  const potonganKlaim = round2(baris.reduce((s, b) => s + (b.klaim ? b.total : 0), 0));
+  const grandTotal = round2(dpp + ppn + potonganKlaim);
   const totalDicatat = round2(baris.reduce((s, b) => s + b.nilaiMasukan, 0));
-  return { dpp, ppn, grandTotal, totalDicatat };
+  return { dpp, ppn, potonganKlaim, grandTotal, totalDicatat };
 }

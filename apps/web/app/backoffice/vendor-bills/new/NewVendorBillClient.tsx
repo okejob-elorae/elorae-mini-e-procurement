@@ -21,7 +21,7 @@ import { formatDateOnly } from "@/lib/date-only";
 import { createVendorBillAction, getBillableSources } from "@/app/actions/vendor-billing";
 import type { BillableGrnItem } from "@/lib/vendor-billing/billable";
 import { namaLangkahWo } from "@/lib/vendor-billing/label-langkah-wo";
-import { hitungPpnBaris, ringkasPpnTagihan, type BasisPpnBaris, type HasilPpnBaris } from "@/lib/vendor-billing/ppn-baris";
+import { hitungPpnBaris, potonganKlaimCmt, ringkasPpnTagihan, type BasisPpnBaris, type HasilPpnBaris } from "@/lib/vendor-billing/ppn-baris";
 
 type Draft = { on: boolean; qty: string; price: string };
 type Sources = Awaited<ReturnType<typeof getBillableSources>>;
@@ -87,6 +87,10 @@ export function NewVendorBillClient({
             { on: i.terhalang == null && centang.has(`GRN|${i.grnId}`), qty: String(i.remainingQty), price: String(i.recordedPrice) },
           ]),
           ...s.woSteps.map((st) => [`WO_STEP:${st.woStepId}`, { on: centang.has(`WO_STEP|${st.woStepId}`), qty: String(st.remainingQty), price: String(st.servicePrice) }]),
+          ...s.cmtClaims.map((c) => [
+            `CMT_CLAIM:${c.claimId}`,
+            { on: false, qty: "1", price: String(c.openAmount) },
+          ]),
         ])
       );
     } catch {
@@ -152,6 +156,11 @@ export function NewVendorBillClient({
         })
       );
     }
+    for (const c of sources.cmtClaims) {
+      const key = `CMT_CLAIM:${c.claimId}`;
+      const d = drafts[key];
+      map.set(key, potonganKlaimCmt(d?.on ? Number(d.price) : 0));
+    }
     return map;
   }, [sources, woStepsTampil, drafts, billDate]);
 
@@ -167,6 +176,7 @@ export function NewVendorBillClient({
   const linesValid =
     chosen.length > 0 &&
     chosen.every(([key, d]) => {
+      if (key.startsWith("CMT_CLAIM:")) return Number(d.price) > 0;
       if (!(Number(d.qty) > 0) || d.price === "") return false;
       const price = Number(d.price);
       if (key.startsWith("WO_STEP:")) return price > 0;
@@ -191,6 +201,9 @@ export function NewVendorBillClient({
             const g = sources?.grnItems.find((i) => grnKey(i) === key);
             if (g) return [{ type: "GRN_ITEM" as const, grnId: g.grnId, itemId: g.itemId, variantSku: g.variantSku, qty, price }];
             if (key.startsWith("WO_STEP:")) return [{ type: "WO_STEP" as const, sourceId: key.slice("WO_STEP:".length), qty, price }];
+            if (key.startsWith("CMT_CLAIM:")) {
+              return [{ type: "CMT_MATERIAL_CLAIM" as const, claimId: key.slice("CMT_CLAIM:".length), amount: price }];
+            }
             return [];
           }),
         },
@@ -547,6 +560,66 @@ export function NewVendorBillClient({
             </CardContent>
           </Card>
 
+          {sources.cmtClaims.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>{t("cmtClaimsTitle")}</CardTitle>
+                <CardDescription>{t("cmtClaimsSubtitle")}</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-10" />
+                      <TableHead>{t("colSource")}</TableHead>
+                      <TableHead>{t("colWo")}</TableHead>
+                      <TableHead className="text-right">{t("outstanding")}</TableHead>
+                      <TableHead className="w-[160px]">{t("colAmount")}</TableHead>
+                      <TableHead className="text-right">{t("colAmount")}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {sources.cmtClaims.map((c) => {
+                      const key = `CMT_CLAIM:${c.claimId}`;
+                      const d = drafts[key];
+                      return (
+                        <TableRow key={key}>
+                          <TableCell>
+                            <Checkbox
+                              aria-label={c.docNumber}
+                              checked={d?.on ?? false}
+                              onCheckedChange={(on) => setDraft(key, { on: on === true })}
+                            />
+                          </TableCell>
+                          <TableCell className="font-mono text-sm">{c.docNumber}</TableCell>
+                          <TableCell>
+                            <Link className="hover:underline" href={`/backoffice/work-orders/${c.woId}`}>
+                              {c.woDocNumber}
+                            </Link>
+                          </TableCell>
+                          <TableCell className="text-right">{formatIDR(c.openAmount)}</TableCell>
+                          <TableCell>
+                            <Input
+                              type="number"
+                              min={0.01}
+                              max={c.openAmount}
+                              step="any"
+                              aria-label={`${t("colAmount")} ${c.docNumber}`}
+                              disabled={!d?.on}
+                              value={d?.price ?? ""}
+                              onChange={(e) => setDraft(key, { price: e.target.value })}
+                            />
+                          </TableCell>
+                          <TableCell className="text-right">{d?.on ? formatIDR(ppnPerBaris.get(key)?.total ?? 0) : "-"}</TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          )}
+
           <Card>
             <CardContent className="flex flex-col items-end gap-4 pt-6 sm:flex-row sm:items-end sm:justify-between">
               <div className="w-full max-w-sm space-y-1.5 text-sm sm:ml-auto">
@@ -558,6 +631,12 @@ export function NewVendorBillClient({
                   <span className="text-muted-foreground">{tPpn("totalPpn")}</span>
                   <span className="tabular-nums">{formatIDR(ringkasan.ppn)}</span>
                 </div>
+                {ringkasan.potonganKlaim < 0 && (
+                  <div className="flex items-center justify-between gap-6">
+                    <span className="text-muted-foreground">{tPpn("potonganKlaim")}</span>
+                    <span className="tabular-nums">{formatIDR(ringkasan.potonganKlaim)}</span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-6 border-t pt-2 text-base font-semibold">
                   <span>{tPpn("grandTotal")}</span>
                   <span className="tabular-nums">{formatIDR(ringkasan.grandTotal)}</span>

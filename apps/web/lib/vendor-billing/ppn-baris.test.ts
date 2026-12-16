@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PPN_BAWAAN, type PengaturanPpn } from "@/lib/finance/pajak/ppn";
-import { hitungPpnBaris, ringkasPpnTagihan } from "./ppn-baris";
+import { hitungPpnBaris, potonganKlaimCmt, ppnIncludedBarisPo, ringkasPpnTagihan } from "./ppn-baris";
 
 const PENGATURAN_PKP: PengaturanPpn = {
   ...PPN_BAWAAN,
@@ -308,9 +308,44 @@ describe("hitungPpnBaris", () => {
     expect(ringkasan).toEqual({
       dpp: 280_000,
       ppn: 27_500,
+      potonganKlaim: 0,
       grandTotal: 307_500,
       totalDicatat: 291_000,
     });
     expect(ringkasan.dpp + ringkasan.ppn).toBe(ringkasan.grandTotal);
+  });
+
+  it("potongan klaim CMT mengurangi yang dibayar tanpa mengubah DPP dan PPN jasa", () => {
+    const jasa = hitungPpnBaris({
+      type: "WO_STEP",
+      qty: 10,
+      price: 11_100,
+      ppnIncluded: true,
+      pemasokPkp: true,
+      tanggal: "2026-06-15",
+      pengaturan: PENGATURAN_PKP,
+    });
+    const harapan = { dpp: 100_000, ppn: 11_000, potonganKlaim: -25_000.5, grandTotal: 85_999.5, totalDicatat: 85_999.5 };
+    expect(ringkasPpnTagihan([jasa, potonganKlaimCmt(25_000.5)])).toEqual(harapan);
+    expect(ringkasPpnTagihan([jasa, potonganKlaimCmt(-25_000.5)])).toEqual(harapan);
+    expect(potonganKlaimCmt(Number("abc")).total).toBe(0);
+  });
+
+  it("PO bermode Tanpa PPN tidak terbaca include meski tarif PO tersimpan", () => {
+    const baris = (mode: string | null) =>
+      hitungPpnBaris({
+        type: "GRN_ITEM",
+        qty: 1,
+        price: 111_000,
+        ppnMode: "TANPA",
+        ppnIncluded: ppnIncludedBarisPo(mode, true),
+        tarifPo: 11,
+        pemasokPkp: true,
+        tanggal: "2026-12-16",
+        pengaturan: PENGATURAN_PKP,
+      });
+    expect(baris("NONE")).toMatchObject({ basis: "TANPA_PPN", dpp: 111_000, ppn: 0, total: 111_000 });
+    expect(baris("INCLUSIVE")).toMatchObject({ basis: "INCLUDE", dpp: 100_000, ppn: 11_000 });
+    expect(baris(null)).toMatchObject({ basis: "INCLUDE" });
   });
 });

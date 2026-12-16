@@ -7,7 +7,7 @@ import { penerimaanLebihBayarJikaDibatalkan } from "./void-guard";
 import { koreksiTagihan } from "./koreksi-utang-queries";
 import { labelLangkahWoDoc, namaLangkahWo } from "./label-langkah-wo";
 import { grnLineKey, readGrnLinesDetail } from "./bill-paid-rule";
-import { hitungPpnBaris, ringkasPpnTagihan } from "./ppn-baris";
+import { hitungPpnBaris, potonganKlaimCmt, ppnIncludedBarisPo, ringkasPpnTagihan } from "./ppn-baris";
 
 /*
  * Every bill read here carries what BOTH payment paths paid on it (`withSupplierPaid`): the old
@@ -180,6 +180,7 @@ export async function getVendorBillDetail(id: string) {
                   id: true,
                   docNumber: true,
                   ppnRatePercent: true,
+                  ppnMode: true,
                   items: { select: { itemId: true, variantSku: true, ppnIncluded: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
                 },
               },
@@ -192,7 +193,7 @@ export async function getVendorBillDetail(id: string) {
               variantSku: true,
               ppnIncluded: true,
               item: { select: { nameId: true, sku: true } },
-              po: { select: { id: true, docNumber: true, ppnRatePercent: true } },
+              po: { select: { id: true, docNumber: true, ppnRatePercent: true, ppnMode: true } },
             },
           },
           woStep: {
@@ -205,6 +206,7 @@ export async function getVendorBillDetail(id: string) {
               wo: { select: { id: true, docNumber: true } },
             },
           },
+          cmtMaterialClaim: { select: { id: true, docNumber: true, wo: { select: { id: true, docNumber: true } } } },
         },
         orderBy: { id: "asc" },
       },
@@ -215,7 +217,10 @@ export async function getVendorBillDetail(id: string) {
   });
   if (!bill) return null;
   const journals = await prisma.journal.findMany({
-    where: { sourceId: id, sourceType: { in: ["VENDOR_BILL", "VENDOR_BILL_REVERSAL"] } },
+    where: {
+      sourceId: id,
+      sourceType: { in: ["VENDOR_BILL", "VENDOR_BILL_REVERSAL", "VENDOR_BILL_CMT_CLAIM", "VENDOR_BILL_CMT_CLAIM_REVERSAL"] },
+    },
     select: { id: true, sourceType: true, date: true },
     orderBy: { date: "asc" },
   });
@@ -270,9 +275,9 @@ export async function getVendorBillDetail(id: string) {
     const ppnIncluded =
       l.type === "WO_STEP"
         ? l.woStep?.servicePpnIncluded ?? null
-        : l.poItem?.ppnIncluded ?? matchedPoItem?.ppnIncluded ?? null;
+        : ppnIncludedBarisPo(l.grn?.po?.ppnMode ?? l.poItem?.po.ppnMode, l.poItem?.ppnIncluded ?? matchedPoItem?.ppnIncluded ?? null);
     const tarifPoRaw = l.grn?.po?.ppnRatePercent ?? l.poItem?.po?.ppnRatePercent ?? null;
-    const ppn = hitungPpnBaris({
+    const ppn = l.type === "CMT_MATERIAL_CLAIM" ? potonganKlaimCmt(Number(l.amount)) : hitungPpnBaris({
       type: l.type,
       qty,
       price,
@@ -290,6 +295,8 @@ export async function getVendorBillDetail(id: string) {
       amount: Number(l.amount),
       refPrice: Number(l.refPrice),
       ppn,
+      // The rate is a Prisma Decimal, which cannot cross to the client component.
+      poItem: l.poItem ? { ...l.poItem, po: { id: l.poItem.po.id, docNumber: l.poItem.po.docNumber } } : null,
       grn: l.grn ? { id: l.grn.id, docNumber: l.grn.docNumber, grnDate: l.grn.grnDate, poId: l.grn.poId, poDocNumber: l.grn.po?.docNumber ?? null } : null,
       itemName: barang?.nameId ?? null,
       itemSku: barang?.sku ?? null,

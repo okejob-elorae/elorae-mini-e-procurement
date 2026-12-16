@@ -130,16 +130,6 @@ export function ItemRequestsClient({ userId, canManage, canCreatePo }: { userId:
           toast.error(t("errNeedQty", { item: gate.itemName }));
           focusConvertField(`ir-convert-qty-${gate.lineId}`);
           break;
-        case "QTY_OVER":
-          toast.error(
-            t("errQtyOverRequest", {
-              item: gate.itemName,
-              poQty: gate.poQty.toLocaleString(),
-              requestQty: gate.requestQty.toLocaleString(),
-            }),
-          );
-          focusConvertField(`ir-convert-qty-${gate.lineId}`);
-          break;
         default: {
           const _exhaustive: never = gate;
           void _exhaustive;
@@ -382,13 +372,19 @@ export function ItemRequestsClient({ userId, canManage, canCreatePo }: { userId:
                         id={`ir-convert-qty-${r.id}`}
                         type="number"
                         min={0.01}
-                        max={r.qty}
                         step="any"
                         className="text-right"
                         aria-label={`${t("colQtyPo")} ${r.itemName}`}
                         value={qtys[r.id] ?? ""}
                         onChange={(e) => setQtys((q) => ({ ...q, [r.id]: e.target.value }))}
                       />
+                      {Number(qtys[r.id]) > r.qty ? (
+                        <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                          {t("diAtasPermintaan", {
+                            lebih: (Number(qtys[r.id]) - r.qty).toLocaleString(),
+                          })}
+                        </p>
+                      ) : null}
                     </TableCell>
                     <TableCell>
                       <Input

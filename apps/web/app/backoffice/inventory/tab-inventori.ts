@@ -15,3 +15,8 @@ export function tabInventori(nilai: string | null | undefined): TabInventori {
 export function konfirmasiGrnDariUrl(nilai: string | null | undefined): "menunggu" | null {
   return nilai === "menunggu" ? "menunggu" : null;
 }
+
+/** `?persetujuan=menunggu` — held over-receipts awaiting owner (#597). */
+export function persetujuanGrnDariUrl(nilai: string | null | undefined): "menunggu" | null {
+  return nilai === "menunggu" ? "menunggu" : null;
+}

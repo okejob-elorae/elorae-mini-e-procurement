@@ -17,11 +17,37 @@ import { Decimal } from "decimal.js";
 
 type Angka = number | string | { toString(): string };
 
+export type PoPpnModeValue = "INCLUSIVE" | "EXCLUSIVE" | "NONE";
+
 export type BarisHargaPo = {
   qty: Angka;
   price: Angka;
   ppnIncluded: boolean;
 };
+
+/** Line flag stamped from header mode. NONE stores as included so exclusive readers skip. */
+export function ppnIncludedDariMode(mode: PoPpnModeValue): boolean {
+  return mode !== "EXCLUSIVE";
+}
+
+/** Derive mode from uniform line flags; null = mixed (caller refuses or keeps legacy null). */
+export function modeDariBarisSeragam(
+  baris: readonly { ppnIncluded: boolean }[],
+): PoPpnModeValue | null {
+  if (baris.length === 0) return null;
+  const first = baris[0]!.ppnIncluded;
+  if (!baris.every((b) => b.ppnIncluded === first)) return null;
+  return first ? "INCLUSIVE" : "EXCLUSIVE";
+}
+
+export function barisDenganMode(
+  baris: readonly BarisHargaPo[],
+  ppnMode: PoPpnModeValue | null | undefined,
+): BarisHargaPo[] {
+  if (ppnMode == null) return [...baris];
+  const included = ppnIncludedDariMode(ppnMode);
+  return baris.map((b) => ({ ...b, ppnIncluded: included }));
+}
 
 export type RincianTotalPo = {
   /** Σ qty × harga semua baris. */
@@ -61,17 +87,20 @@ export function bulatkanTarifPpn(tarif: number): number {
 export function hitungTotalPo(
   baris: readonly BarisHargaPo[],
   ppnRatePercent: number | null,
-  opsi?: { diskon?: Angka },
+  opsi?: { diskon?: Angka; ppnMode?: PoPpnModeValue | null },
 ): RincianTotalPo {
   if (ppnRatePercent != null && !tarifPpnSah(ppnRatePercent)) {
     throw new RangeError(`Tarif PPN tidak sah: ${ppnRatePercent}`);
   }
+  const mode = opsi?.ppnMode;
+  const efektif = barisDenganMode(baris, mode);
   let subtotal = new Decimal(0);
   let dasarPpn = new Decimal(0);
-  for (const b of baris) {
+  for (const b of efektif) {
     const nilai = desimal(b.qty).mul(desimal(b.price));
     subtotal = subtotal.plus(nilai);
-    if (!b.ppnIncluded) dasarPpn = dasarPpn.plus(nilai);
+    // NONE: never a DPP base (price is not treated as containing PPN either).
+    if (mode !== "NONE" && !b.ppnIncluded) dasarPpn = dasarPpn.plus(nilai);
   }
   const sub2 = subtotal.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
   const diskon = desimal(opsi?.diskon ?? 0).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
@@ -82,7 +111,7 @@ export function hitungTotalPo(
   const diskonDasar = subtotal.gt(0) ? diskon.mul(dasarPpn).div(subtotal) : new Decimal(0);
   const dasarSetelahDiskon = Decimal.max(dasarPpn.minus(diskonDasar), 0);
   const taxAmount =
-    ppnRatePercent == null
+    mode === "NONE" || ppnRatePercent == null
       ? new Decimal(0)
       : dasarSetelahDiskon.mul(ppnRatePercent).div(100).toDecimalPlaces(0, Decimal.ROUND_FLOOR);
   return {

@@ -594,6 +594,9 @@ export async function bacaHutangPemasok(opsi: OpsiHutangPemasok = {}, klien: Kli
     const jp = jasaTersaring.find((j) => j.supplierId === p.id);
     for (const l of jp?.langkah ?? []) {
       const hutangSen = sen(l.hutang);
+      // Debit-note deduction: off the payable, never off the PPh base — paying the net still withholds on all of it.
+      const kreditSen = sen(l.potongan ?? 0);
+      const dasarHutangSen = hutangSen - kreditSen;
       dokumen.push({
         jenis: "WO_STEP",
         id: l.stepId,
@@ -604,10 +607,10 @@ export async function bacaHutangPemasok(opsi: OpsiHutangPemasok = {}, klien: Kli
         woId: l.woId,
         tanggal: tanggalWo.get(l.woId) ?? tglWib(new Date()),
         hutangSen,
-        kreditSen: 0,
+        kreditSen,
         dibayarSen: sen(l.dibayar),
         sisaSen: sen(l.sisa),
-        porsiDasarPotong: hutangSen > 0 ? Math.min(1, sen(l.dasarPotong) / hutangSen) : 0,
+        porsiDasarPotong: dasarHutangSen > 0 ? Math.min(1, sen(l.dasarPotong) / dasarHutangSen) : 0,
         uangMukaBelumDipotongSen: 0,
       });
     }

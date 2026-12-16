@@ -173,6 +173,15 @@ export function VendorBillDetailClient({
                       <Link className="hover:underline" href={`/backoffice/work-orders/${l.woStep.wo.id}`}>
                         {l.woStep.wo.docNumber}
                       </Link>
+                    ) : l.cmtMaterialClaim ? (
+                      <>
+                        {l.cmtMaterialClaim.docNumber}
+                        <div className="text-xs text-muted-foreground">
+                          <Link className="hover:underline" href={`/backoffice/work-orders/${l.cmtMaterialClaim.wo.id}`}>
+                            {l.cmtMaterialClaim.wo.docNumber}
+                          </Link>
+                        </div>
+                      </>
                     ) : (
                       "-"
                     )}
@@ -186,25 +195,31 @@ export function VendorBillDetailClient({
                             serviceTypeName: l.woStep.serviceType?.name,
                             stepName: l.woStep.stepName,
                           })}`
-                        : "-"}
+                        : l.cmtMaterialClaim
+                          ? t("cmtClaimLine")
+                          : "-"}
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
-                    <Badge variant={BASIS_VARIANT[l.ppn.basis]}>
-                      {tPpn(`basis.${l.ppn.basis}`)}
-                      {l.ppn.tarifPersen > 0 ? ` ${l.ppn.tarifPersen}%` : ""}
-                    </Badge>
+                    {l.cmtMaterialClaim ? (
+                      "-"
+                    ) : (
+                      <Badge variant={BASIS_VARIANT[l.ppn.basis]}>
+                        {tPpn(`basis.${l.ppn.basis}`)}
+                        {l.ppn.tarifPersen > 0 ? ` ${l.ppn.tarifPersen}%` : ""}
+                      </Badge>
+                    )}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{l.qty.toLocaleString()}</TableCell>
                   <TableCell className="text-right tabular-nums">
                     {formatIDR(l.price)}
-                    {Math.abs(l.price - l.refPrice) > 0.005 && (
+                    {!l.cmtMaterialClaim && Math.abs(l.price - l.refPrice) > 0.005 && (
                       <Badge variant="secondary" className="ml-2">
                         {t("variance", { ref: formatIDR(l.refPrice) })}
                       </Badge>
                     )}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{formatIDR(l.ppn.dpp)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatIDR(l.ppn.ppn)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{l.cmtMaterialClaim ? "-" : formatIDR(l.ppn.dpp)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{l.cmtMaterialClaim ? "-" : formatIDR(l.ppn.ppn)}</TableCell>
                   <TableCell className="text-right font-medium tabular-nums">{formatIDR(l.ppn.total)}</TableCell>
                 </TableRow>
               ))}
@@ -221,6 +236,12 @@ export function VendorBillDetailClient({
                 <span className="text-muted-foreground">{tPpn("totalPpn")}</span>
                 <span className="tabular-nums">{formatIDR(bill.ringkasanPpn.ppn)}</span>
               </div>
+              {bill.ringkasanPpn.potonganKlaim < 0 && (
+                <div className="flex items-center justify-between gap-6">
+                  <span className="text-muted-foreground">{tPpn("potonganKlaim")}</span>
+                  <span className="tabular-nums">{formatIDR(bill.ringkasanPpn.potonganKlaim)}</span>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-6 border-t pt-2 text-base font-semibold">
                 <span>{tPpn("grandTotal")}</span>
                 <span className="tabular-nums">{formatIDR(bill.ringkasanPpn.grandTotal)}</span>
