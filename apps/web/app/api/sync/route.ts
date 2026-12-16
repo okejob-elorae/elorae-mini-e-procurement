@@ -12,6 +12,7 @@ import {
 import { prisma } from "@elorae/db";
 import {
   createPurchaseOrder,
+  PoWriterError,
   type OfflinePOCreatePayload,
   type POFormData,
 } from "@/lib/purchase-orders/mutations";
@@ -207,7 +208,11 @@ async function handlePOCreate(payload: unknown, userId: string) {
   try {
     const data = await poDariAntrean(payload as OfflinePOCreatePayload);
     // Tanpa lead time, sama seperti jalur luring sebelumnya (rantai tidak dimuat luring).
-    const po = await createPurchaseOrder(data, userId, { applyLeadTime: false });
+    // Queued offline PO: mixed PPN lines keep ppnMode null so nothing is lost (#594).
+    const po = await createPurchaseOrder(data, userId, {
+      applyLeadTime: false,
+      allowMixedPpnAsNull: true,
+    });
     getActorName(userId)
       .then((nama) => notifyPOCreated(po.id, po.docNumber, nama))
       .catch(() => {});
@@ -218,6 +223,13 @@ async function handlePOCreate(payload: unknown, userId: string) {
     }
     if (error instanceof TahapTidakAdaError) {
       return NextResponse.json({ error: "Plan stage not found", code: "TAHAP_TIDAK_ADA" }, { status: 400 });
+    }
+    if (error instanceof PoWriterError) {
+      const p = error.pasangan?.[0];
+      return NextResponse.json(
+        { error: p ? `Same SKU at the same price on lines ${p.barisA} and ${p.barisB}` : error.code, code: error.code },
+        { status: 400 },
+      );
     }
     console.error("Failed to sync PO create:", error);
     return tolak(500, "Failed to create purchase order");

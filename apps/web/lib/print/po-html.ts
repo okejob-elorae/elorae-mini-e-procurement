@@ -85,6 +85,8 @@ export interface BuildPOPrintHtmlOptions {
   suratPembuka?: string | null;
   /** Paragraf penutup surat (kosong = tidak dicetak). */
   suratPenutup?: string | null;
+  /** Label mode PPN header (#594), e.g. Termasuk PPN. */
+  ppnModeLabel?: string | null;
 }
 
 export type LabelCetakPo = {
@@ -168,6 +170,7 @@ export function buildPOPrintHtml(opts: BuildPOPrintHtmlOptions): string {
     labels = LABEL_CETAK_PO,
     suratPembuka,
     suratPenutup,
+    ppnModeLabel,
   } = opts;
 
   const adaWarna = lines.some((l) => !!l.warna?.trim());
@@ -300,6 +303,7 @@ ${printPagePortrait}
 
   <div class="totals-wrap">
     <div class="totals">
+      ${ppnModeLabel?.trim() ? `<div class="tot-row"><span class="tk">PPN</span><span class="tv">${esc(ppnModeLabel.trim())}</span></div>` : ""}
       <div class="tot-row">
         <span class="tk">${esc(labels.subtotal)}</span>
         <span class="tv">${esc(uangCetak(currency, subtotal))}</span>

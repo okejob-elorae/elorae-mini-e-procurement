@@ -15,26 +15,32 @@ import type { VendorBillStatus } from "@/lib/vendor-billing/status";
 /**
  * Read-only "Tagihan" card: vendor bills linked to a PO (full line detail + Pay) or a WO
  * (Bill, vendor invoice, vendor name, date, item, status — no qty/amount/Pay).
- * Hidden when none. A PO line that bills a specific receipt names its GRN; a receipt without a PO says so.
+ * Hidden when none, unless `tampilkanKosong` (inside a tab, where nothing would read as broken). A PO line that bills a specific receipt names its GRN; a receipt without a PO says so.
  */
 export function LinkedBillLines({
   poId,
   woId,
   canPay,
+  tampilkanKosong = false,
 }: {
   poId?: string;
   woId?: string;
   /** PO only: show Bayar when the viewer holds supplier_payments:create. */
   canPay?: boolean;
+  tampilkanKosong?: boolean;
 }) {
   const t = useTranslations("vendorBills");
   const tGrn = useTranslations("vendorBills.grn");
   const [lines, setLines] = useState<LinkedBillLine[]>([]);
+  const [dimuat, setDimuat] = useState(false);
   const summary = Boolean(woId) && !poId;
 
   useEffect(() => {
     const load = poId ? getBillLinesForPo(poId) : woId ? getBillLinesForWo(woId) : Promise.resolve([]);
-    load.then(setLines).catch(() => setLines([]));
+    load
+      .then(setLines)
+      .catch(() => setLines([]))
+      .finally(() => setDimuat(true));
   }, [poId, woId]);
 
   const bayarPerBill = useMemo(() => {
@@ -51,7 +57,19 @@ export function LinkedBillLines({
     return map;
   }, [lines, canPay, summary]);
 
-  if (lines.length === 0) return null;
+  if (lines.length === 0) {
+    if (!tampilkanKosong || !dimuat) return null;
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("linkedTitle")}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-sm text-muted-foreground">{t("linkedKosong")}</p>
+        </CardContent>
+      </Card>
+    );
+  }
 
   const statusLabel = (status: VendorBillStatus) => {
     // WO card: reviewer-facing labels (Billed / Partially Paid / Paid). PO keeps list labels.

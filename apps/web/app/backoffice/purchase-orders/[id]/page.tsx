@@ -61,6 +61,7 @@ import { catatanRiwayatPo } from './catatan-riwayat';
 import { KonfirmasiBayarDialog } from '../../supplier-payments/KonfirmasiBayarDialog';
 import { pisahUtangPo } from '../../supplier-payments/nilai-utang';
 import { labelTahap, tautanRuangKerjaTahap, type TahapPo } from '@/lib/purchase-orders/tahap';
+import type { PasanganGanda } from '@/lib/purchase-orders/baris-ganda';
 
 const PAYMENT_TERMS_DAYS_MAX = 365;
 
@@ -99,6 +100,7 @@ export default function PODetailPage() {
   const [termsError, setTermsError] = useState<string | null>(null);
   const [pendingTermsValue, setPendingTermsValue] = useState<number | null>(null);
   const [isSavingTerms, setIsSavingTerms] = useState(false);
+  const [skuGandaDialog, setSkuGandaDialog] = useState<PasanganGanda[] | null>(null);
   const [isTogglingPaid, setIsTogglingPaid] = useState(false);
   const [isPostingReversal, setIsPostingReversal] = useState(false);
   const [isRetryingPayment, setIsRetryingPayment] = useState(false);
@@ -301,12 +303,32 @@ export default function PODetailPage() {
     setPinModalOpen(true);
   };
 
-  const handleStatusChange = async (newStatus: 'SUBMITTED' | 'CLOSED', notes?: string) => {
+  const handleStatusChange = async (
+    newStatus: 'SUBMITTED' | 'CLOSED',
+    notes?: string,
+    opts?: { konfirmasiSkuGandaHargaBeda?: boolean },
+  ) => {
     if (!session?.user?.id || !po) return;
 
     setIsSaving(true);
     try {
-      await changePOStatus(po.id, newStatus, session.user.id, notes);
+      const hasil = await changePOStatus(po.id, newStatus, session.user.id, notes, undefined, opts);
+      if (hasil && "ok" in hasil && hasil.ok === false) {
+        if (hasil.code === "SKU_GANDA_BUTUH_KONFIRMASI") {
+          setSkuGandaDialog(hasil.pasangan);
+          return;
+        }
+        if (hasil.code === "SKU_GANDA_HARGA_SAMA") {
+          const p = hasil.pasangan[0];
+          toast.error(
+            p
+              ? tPO("form.errSkuGandaHargaSama", { a: p.barisA, b: p.barisB, sku: p.label })
+              : tPO("updateStatusFailed"),
+          );
+          return;
+        }
+      }
+      setSkuGandaDialog(null);
       toast.success(newStatus === 'SUBMITTED' ? tPO('toastSubmitted') : tPO('toastClosed'));
       router.refresh();
       const updated = await getPOById(po.id);
@@ -645,6 +667,14 @@ export default function PODetailPage() {
     };
     // Bahan berwarna mendapat kolom Warna, bahan kg dengan kg per roll kolom Roll.
     const lines = barisCetakPo(po.items as Parameters<typeof barisCetakPo>[0]);
+    const modeLabel =
+      po.ppnMode === "INCLUSIVE"
+        ? tPO("form.modeInclusive")
+        : po.ppnMode === "EXCLUSIVE"
+          ? tPO("form.modeExclusive")
+          : po.ppnMode === "NONE"
+            ? tPO("form.modeNone")
+            : null;
     const html = buildPOPrintHtml({
       docNumber: po.docNumber,
       issuedAt: po.createdAt,
@@ -663,6 +693,7 @@ export default function PODetailPage() {
       lines,
       suratPembuka: surat.pembuka,
       suratPenutup: surat.penutup,
+      ppnModeLabel: modeLabel,
     });
     printHtmlInIframe(html, tPO('printPO'));
   };
@@ -806,6 +837,7 @@ export default function PODetailPage() {
             paymentTermsDays: po.paymentTermsDays ?? null,
             notes: po.notes || undefined,
             terms: po.terms || undefined,
+            ppnMode: po.ppnMode ?? null,
             items: po.items.map((item: any) => ({
               itemId: item.itemId,
               variantSku: item.variantSku ?? undefined,
@@ -875,6 +907,18 @@ export default function PODetailPage() {
                       : tSupplierPayments('unpaid')}
                   </p>
                 </div>
+                {po.ppnMode ? (
+                  <div>
+                    <p className="text-sm text-muted-foreground">{tPO("form.modePpn")}</p>
+                    <p className="font-medium">
+                      {po.ppnMode === "INCLUSIVE"
+                        ? tPO("form.modeInclusive")
+                        : po.ppnMode === "EXCLUSIVE"
+                          ? tPO("form.modeExclusive")
+                          : tPO("form.modeNone")}
+                    </p>
+                  </div>
+                ) : null}
                 {tahap && (
                   <div>
                     <p className="text-sm text-muted-foreground">{tPO('tahap.label')}</p>
@@ -974,7 +1018,13 @@ export default function PODetailPage() {
                         Rp {(Number(item.qty) * Number(item.price)).toLocaleString('id-ID')}
                       </TableCell>
                       <TableCell className="tabular-nums">
-                        {Number(item.receivedQty).toLocaleString('id-ID')} / {Number(item.qty).toLocaleString('id-ID')}
+                        {Number(item.heldQtyMenunggu) > 0
+                          ? tPO('receivedMenunggu', {
+                              diterima: Number(item.receivedQty).toLocaleString('id-ID'),
+                              dipesan: Number(item.qty).toLocaleString('id-ID'),
+                              menunggu: Number(item.heldQtyMenunggu).toLocaleString('id-ID'),
+                            })
+                          : `${Number(item.receivedQty).toLocaleString('id-ID')} / ${Number(item.qty).toLocaleString('id-ID')}`}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -993,7 +1043,7 @@ export default function PODetailPage() {
               </TabsTrigger>
             </TabsList>
             <TabsContent value="related" className="space-y-4">
-              <LinkedBillLines poId={po.id} />
+              <LinkedBillLines poId={po.id} tampilkanKosong />
               {/* Penerimaan barang (GRN) milik PO ini */}
               {po.status !== 'DRAFT' && (
                 <Card>
@@ -1202,6 +1252,43 @@ export default function PODetailPage() {
       />
 
       <DialogCetakPo open={cetakOpen} onOpenChange={setCetakOpen} onCetak={handlePrint} />
+
+      <Dialog
+        open={skuGandaDialog != null}
+        onOpenChange={(open) => {
+          if (!open) setSkuGandaDialog(null);
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{tPO("form.konfirmasiSkuGandaJudul")}</DialogTitle>
+            <DialogDescription>{tPO("form.konfirmasiSkuGandaIsi")}</DialogDescription>
+          </DialogHeader>
+          <ul className="max-h-60 space-y-2 overflow-y-auto text-sm">
+            {(skuGandaDialog ?? []).map((p) => (
+              <li key={`${p.key}-${p.barisA}-${p.barisB}`} className="rounded border px-3 py-2">
+                {tPO("form.skuGandaHargaBedaBaris", { a: p.barisA, b: p.barisB, sku: p.label })}
+                <span className="mt-1 block text-xs text-muted-foreground">
+                  Rp {p.priceA.toLocaleString("id-ID")} · Rp {p.priceB.toLocaleString("id-ID")}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setSkuGandaDialog(null)} disabled={isSaving}>
+              {tPO("keepPO")}
+            </Button>
+            <Button
+              type="button"
+              disabled={isSaving}
+              onClick={() => void handleStatusChange("SUBMITTED", undefined, { konfirmasiSkuGandaHargaBeda: true })}
+            >
+              {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              {tPO("form.konfirmasiSkuGandaLanjut")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <BatalPoDialog
         open={cancelDialogOpen}

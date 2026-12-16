@@ -11,6 +11,8 @@ import { prisma } from '@elorae/db';
 import { messaging } from '@/lib/firebase/admin';
 import { getActorName } from '@/lib/notifications/actor-name';
 import { getUsersWithPermission, sendNotificationToUsers } from '@/lib/notifications/recipients';
+import { accessoryHeadroomPerItem } from '@/lib/production/accessory-headroom';
+import { parseCustodyPlan, readWoReturns, toIssueRows, toStageEvents } from '@/lib/production/custody-reader';
 
 const PO_OVERDUE_TYPE = 'PO_OVERDUE';
 const WO_OVERDUE_TYPE = 'WO_OVERDUE';
@@ -320,7 +322,11 @@ export async function checkAndSendAccessoriesPendingCMTNotifications(): Promise<
 
   const wos = await prisma.workOrder.findMany({
     where: { status: { in: ['ISSUED', 'IN_PRODUCTION'] } },
-    include: { issues: true },
+    include: {
+      issues: true,
+      steps: { select: { id: true, supplierId: true } },
+      stageEvents: { select: { stepId: true, disposition: true, qtyConfirmed: true, kind: true, voidedAt: true } },
+    },
   });
 
   const accessoriesItemIds = new Set(
@@ -332,13 +338,41 @@ export async function checkAndSendAccessoriesPendingCMTNotifications(): Promise<
 
   const woIdsNeedingAccessories: string[] = [];
   for (const wo of wos) {
-    const plan = (Array.isArray(wo.consumptionPlan) ? wo.consumptionPlan : []) as Array<{ itemId: string; plannedQty?: number; issuedQty?: number }>;
+    const plan = (Array.isArray(wo.consumptionPlan) ? wo.consumptionPlan : []) as Array<{
+      itemId: string;
+      plannedQty?: number;
+      issuedQty?: number;
+      qtyRequired?: number;
+      wastePercent?: number;
+      unlockAfterStepId?: string | null;
+      itemType?: string;
+    }>;
     const issuedByItem = new Map<string, number>();
     for (const issue of wo.issues) {
       const items = (issue.items as Array<{ itemId: string; qty: number }>) ?? [];
       for (const line of items) {
         issuedByItem.set(line.itemId, (issuedByItem.get(line.itemId) ?? 0) + line.qty);
       }
+    }
+    if (wo.custodyMode === 'CUSTODY') {
+      if (wo.custodyClosedAt) continue;
+      // Headroom is per WO (issued − returned across every supplier), so a second receiver cannot
+      // unlock the same allowance again.
+      const planLines = parseCustodyPlan(wo.consumptionPlan).filter(
+        (p) => p.unlockAfterStepId && (p.itemType === 'ACCESSORIES' || (!p.itemType && accessoriesItemIds.has(p.itemId)))
+      ).map((p) => ({ ...p, itemType: 'ACCESSORIES' }));
+      if (planLines.length === 0) continue;
+      const issued = toIssueRows(wo.issues, wo.vendorId);
+      const returned = await readWoReturns(prisma, wo.id, wo.vendorId);
+      const events = toStageEvents(wo.stageEvents);
+      const stepIds = wo.steps.map((s) => s.id);
+      const headroom = accessoryHeadroomPerItem({ planLines, stepIds, events, issued, returned });
+      const hasHeadroom = planLines.some((line) => {
+        const h = headroom.get(line.itemId);
+        return h !== undefined && Number.isFinite(h) && h > 0;
+      });
+      if (hasHeadroom) woIdsNeedingAccessories.push(wo.id);
+      continue;
     }
     const hasPending = plan.some(
       (p) =>

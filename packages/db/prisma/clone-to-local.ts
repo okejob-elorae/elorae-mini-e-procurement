@@ -129,6 +129,7 @@ async function main() {
           isActive: i.isActive,
           reorderPoint: i.reorderPoint,
           overReceiveThreshold: i.overReceiveThreshold,
+          overReceiveTolerancePercent: i.overReceiveTolerancePercent,
           sellingPrice: i.sellingPrice,
           jubelioConfirmedPrice: i.jubelioConfirmedPrice,
           jubelioConfirmedAt: i.jubelioConfirmedAt,

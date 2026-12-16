@@ -98,6 +98,7 @@ export const NOTIFICATION_TYPES = [
   "VENDOR_BILL_PRICE_DIFFERENCE",
   "SUPPLIER_INVOICE_OVERDUE",
   "GRN_NO_PO_PENDING",
+  "GRN_OVER_RECEIVE_PENDING",
   "RETUR_SELISIH",
   "SPG_SCHEDULE_SUBMITTED",
   "SPG_ATTENDANCE_NEEDED",
@@ -400,6 +401,10 @@ export function getNotificationHref(
       const id = idAman(data, "grnId");
       return id ? `/backoffice/inventory/grn/${id}` : "/backoffice/inventory?tab=grn&konfirmasi=menunggu";
     }
+    case "GRN_OVER_RECEIVE_PENDING": {
+      const id = idAman(data, "grnId");
+      return id ? `/backoffice/inventory/grn/${id}` : "/backoffice/inventory?tab=grn&persetujuan=menunggu";
+    }
     case "RETUR_SELISIH": {
       // Selisih retur toko yang perlu diputuskan penanggungnya; tanpa id → langkah "keputusan" daftarnya.
       const id = idAman(data, "storeReturnId");
@@ -655,6 +660,7 @@ const TUJUAN_HP: Record<NotificationType, TujuanHp> = {
   VENDOR_BILL_PRICE_DIFFERENCE: DI_KANTOR,
   SUPPLIER_INVOICE_OVERDUE: DI_KANTOR,
   GRN_NO_PO_PENDING: DI_KANTOR,
+  GRN_OVER_RECEIVE_PENDING: DI_KANTOR,
   RETUR_SELISIH: DI_KANTOR,
   SPG_SCHEDULE_SUBMITTED: DI_KANTOR,
   SPG_ATTENDANCE_NEEDED: DI_KANTOR,

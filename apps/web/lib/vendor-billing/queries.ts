@@ -176,6 +176,7 @@ export async function getVendorBillDetail(id: string) {
               wo: { select: { id: true, docNumber: true } },
             },
           },
+          cmtMaterialClaim: { select: { id: true, docNumber: true, wo: { select: { id: true, docNumber: true } } } },
         },
         orderBy: { id: "asc" },
       },
@@ -186,7 +187,10 @@ export async function getVendorBillDetail(id: string) {
   });
   if (!bill) return null;
   const journals = await prisma.journal.findMany({
-    where: { sourceId: id, sourceType: { in: ["VENDOR_BILL", "VENDOR_BILL_REVERSAL"] } },
+    where: {
+      sourceId: id,
+      sourceType: { in: ["VENDOR_BILL", "VENDOR_BILL_REVERSAL", "VENDOR_BILL_CMT_CLAIM", "VENDOR_BILL_CMT_CLAIM_REVERSAL"] },
+    },
     select: { id: true, sourceType: true, date: true },
     orderBy: { date: "asc" },
   });

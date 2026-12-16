@@ -106,6 +106,7 @@ export function buildItemsWhere(filters?: ListItemsFilters): Prisma.ItemWhereInp
 export const KOLOM_DECIMAL_ITEM = [
   'reorderPoint',
   'overReceiveThreshold',
+  'overReceiveTolerancePercent',
   'sellingPrice',
   "jubelioConfirmedPrice",
   "jubelioObservedPriceMax",
@@ -229,6 +230,11 @@ export function serializeItemForClient(item: ItemWithRelations | null) {
       wastePercent: toNum(r.wastePercent) ?? 0,
       isActive: r.isActive,
       notes: r.notes ?? null,
+      // The item form saves the BOM by delete + recreate, so every column it does not send back is lost.
+      colorId: r.colorId ?? null,
+      size: r.size ?? null,
+      unlockAfterServiceTypeId: r.unlockAfterServiceTypeId ?? null,
+      consumedByServiceTypeId: r.consumedByServiceTypeId ?? null,
       createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : r.createdAt,
       material: r.material
         ? {

@@ -1,0 +1,175 @@
+import { prisma } from "@elorae/db";
+import { parseItemVariants } from "@/lib/items/variants";
+import { skuMatchKey } from "@/lib/items/sku-match-key";
+import type { PoTemplateMasterData } from "./types";
+import type { PoImportLookups } from "./validate";
+
+function formatVariantAttributes(variant: Record<string, string | undefined>): string {
+  const parts: string[] = [];
+  for (const [k, v] of Object.entries(variant)) {
+    if (k === "sku" || k === "barcode") continue;
+    const trimmed = (v ?? "").trim();
+    if (trimmed) parts.push(`${k}: ${trimmed}`);
+  }
+  return parts.join(", ");
+}
+
+/**
+ * Loads live, active master data for generating the PO Excel template with dropdowns.
+ * Only active & approved suppliers, active items (and their defined variants), and active UOMs
+ * are included — matching the exact dataset enforced by `validatePoImport`.
+ */
+export async function loadPoTemplateMasterData(): Promise<PoTemplateMasterData> {
+  const [suppliers, items, uoms] = await Promise.all([
+    prisma.supplier.findMany({
+      where: { isActive: true, status: "ACTIVE" },
+      select: { code: true, name: true, paymentTermsDays: true },
+      orderBy: { code: "asc" },
+    }),
+    prisma.item.findMany({
+      where: { isActive: true },
+      select: {
+        sku: true,
+        nameId: true,
+        variants: true,
+        uom: { select: { code: true } },
+      },
+      orderBy: { sku: "asc" },
+    }),
+    prisma.uOM.findMany({
+      where: { isActive: true },
+      select: { code: true, nameId: true },
+      orderBy: { code: "asc" },
+    }),
+  ]);
+
+  const templateItems: PoTemplateMasterData["items"] = [];
+  const templateVariants: PoTemplateMasterData["variants"] = [];
+
+  for (const item of items) {
+    const parsedVariants = parseItemVariants(item.variants);
+    const validVariants = parsedVariants.filter((v) => (v.sku ?? "").trim() !== "");
+    templateItems.push({
+      sku: item.sku,
+      nameId: item.nameId,
+      uomCode: item.uom.code,
+      hasVariants: validVariants.length > 0,
+    });
+    for (const v of validVariants) {
+      templateVariants.push({
+        variantSku: (v.sku ?? "").trim(),
+        itemSku: item.sku,
+        itemName: item.nameId,
+        attributes: formatVariantAttributes(v),
+      });
+    }
+  }
+
+  return {
+    suppliers,
+    items: templateItems,
+    variants: templateVariants,
+    uoms,
+  };
+}
+
+/**
+ * Loads the authoritative database dataset for strict PO import validation.
+ * Every referencing column (supplier, item, variant, UOM) must exist here; nothing is ever
+ * created on-the-fly during import.
+ */
+export async function loadPoImportLookups(): Promise<PoImportLookups> {
+  const [suppliers, items, uoms] = await Promise.all([
+    prisma.supplier.findMany({
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        isActive: true,
+        status: true,
+        paymentTermsDays: true,
+      },
+    }),
+    prisma.item.findMany({
+      select: {
+        id: true,
+        sku: true,
+        nameId: true,
+        isActive: true,
+        uomId: true,
+        variants: true,
+        uom: { select: { code: true, isActive: true } },
+      },
+    }),
+    prisma.uOM.findMany({
+      where: { isActive: true },
+      select: { id: true, code: true },
+    }),
+  ]);
+
+  const activeSuppliersByCode = new Map<string, { id: string; code: string; name: string; paymentTermsDays: number | null }>();
+  const inactiveSupplierCodes = new Set<string>();
+  for (const s of suppliers) {
+    const key = skuMatchKey(s.code);
+    if (s.isActive && s.status === "ACTIVE") {
+      activeSuppliersByCode.set(key, {
+        id: s.id,
+        code: s.code,
+        name: s.name,
+        paymentTermsDays: s.paymentTermsDays,
+      });
+    } else {
+      inactiveSupplierCodes.add(key);
+    }
+  }
+
+  const activeItemsBySku = new Map<
+    string,
+    {
+      id: string;
+      sku: string;
+      nameId: string;
+      uomId: string;
+      uomCode: string;
+      uomActive: boolean;
+      variantSkuByKey: Map<string, string>;
+    }
+  >();
+  const inactiveItemSkus = new Set<string>();
+  for (const item of items) {
+    const key = skuMatchKey(item.sku);
+    if (!item.isActive) {
+      inactiveItemSkus.add(key);
+      continue;
+    }
+    const variantSkuByKey = new Map<string, string>();
+    for (const v of parseItemVariants(item.variants)) {
+      const sku = (v.sku ?? "").trim();
+      if (sku !== "") {
+        variantSkuByKey.set(skuMatchKey(sku), sku);
+      }
+    }
+    activeItemsBySku.set(key, {
+      id: item.id,
+      sku: item.sku,
+      nameId: item.nameId,
+      uomId: item.uomId,
+      uomCode: item.uom.code,
+      uomActive: item.uom.isActive,
+      variantSkuByKey,
+    });
+  }
+
+  const activeUomsByCode = new Map<string, { id: string; code: string }>();
+  for (const u of uoms) {
+    activeUomsByCode.set(skuMatchKey(u.code), u);
+  }
+
+  return {
+    activeSuppliersByCode,
+    inactiveSupplierCodes,
+    activeItemsBySku,
+    inactiveItemSkus,
+    activeUomsByCode,
+  };
+}

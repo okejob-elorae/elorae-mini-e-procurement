@@ -18,6 +18,7 @@ export const KODE_TOLAK_PRODUKSI = {
   WO_SUDAH_ADA_PENERIMAAN: "Perintah kerja yang sudah punya penerimaan barang jadi tidak bisa dibatalkan.",
   WO_SUDAH_DIBATALKAN: "Perintah kerja ini sudah dibatalkan.",
   CACAT_MELEBIHI_SETORAN: "Jumlah cacat tidak boleh lebih dari jumlah disetor.",
+  CUSTODY_DITUTUP: "Custody aksesori WO ini sudah ditutup. Buka lagi custody dulu untuk mencatat pergerakan bahan.",
 } as const;
 
 export type KodeTolakProduksi = keyof typeof KODE_TOLAK_PRODUKSI;

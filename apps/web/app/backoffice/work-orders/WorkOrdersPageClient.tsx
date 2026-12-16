@@ -72,6 +72,7 @@ interface WorkOrder {
     name: string;
     code: string;
   };
+  vendors?: Array<{ id: string; name: string; code: string }>;
   finishedGood?: { id: string; sku: string; nameId: string; nameEn: string } | null;
   _count: {
     issues: number;
@@ -345,7 +346,9 @@ export function WorkOrdersPageClient() {
                         <span className="text-muted-foreground">· {wo.finishedGood.sku}</span>
                       </p>
                     ) : null}
-                    <p className="text-sm text-muted-foreground">{wo.vendor.name}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {(wo.vendors?.length ? wo.vendors : [wo.vendor]).map((v) => v.name).join(" · ")}
+                    </p>
                     <div className="flex flex-wrap items-end justify-between gap-2 text-sm">
                       <span className="flex items-center gap-1.5 text-muted-foreground">
                         <Calendar className="h-4 w-4" aria-hidden />
@@ -395,12 +398,16 @@ export function WorkOrdersPageClient() {
                         ) : (
                           <span className="text-muted-foreground">-</span>
                         )}
-                        <p className="mt-1 text-sm text-muted-foreground 2xl:hidden">{wo.vendor.name}</p>
+                        <p className="mt-1 text-sm text-muted-foreground 2xl:hidden">
+                          {(wo.vendors?.length ? wo.vendors : [wo.vendor]).map((v) => v.name).join(" · ")}
+                        </p>
                       </TableCell>
                       <TableCell className="hidden whitespace-normal 2xl:table-cell">
                         <div>
-                          <p>{wo.vendor.name}</p>
-                          <p className="text-sm text-muted-foreground">{wo.vendor.code}</p>
+                          <p>{(wo.vendors?.length ? wo.vendors : [wo.vendor]).map((v) => v.name).join(" · ")}</p>
+                          <p className="text-sm text-muted-foreground">
+                            {(wo.vendors?.length ? wo.vendors : [wo.vendor]).map((v) => v.code).join(" · ")}
+                          </p>
                         </div>
                       </TableCell>
                       <TableCell>

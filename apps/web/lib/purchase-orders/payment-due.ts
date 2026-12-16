@@ -16,8 +16,10 @@ export async function recomputePaymentDueDate(db: PaymentDueDb, poId: string): P
   });
   if (!po || po.paymentTermsDays == null) return;
 
+  // Held over-receipts (#597) have not entered stock yet — same exclusion as declined.
+  // Legacy posted-but-pending over-receive (heldForApproval=false) still counts.
   const firstGrn = await db.gRN.findFirst({
-    where: { poId, ownerDeclinedAt: null },
+    where: { poId, ownerDeclinedAt: null, heldForApproval: false },
     orderBy: [{ grnDate: "asc" }, { id: "asc" }],
     select: { grnDate: true },
   });
