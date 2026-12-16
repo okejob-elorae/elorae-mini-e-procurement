@@ -509,6 +509,8 @@ export function POForm({
       variantSku: k === 0 ? asal.variantSku : undefined,
     }));
     setLineItems([...lineItems.slice(0, i), ...baru, ...lineItems.slice(i + 1)]);
+    // Baris baru belum berwarna, jadi pencarian yang sedang aktif bisa menyembunyikannya.
+    setSearchQuery('');
     toast.success(tRincian('toastHitungWarna', { n: bagian.length }));
   };
 
@@ -1065,7 +1067,7 @@ export function POForm({
                           onValueChange={(value) => updateLineItem(lineItem.id, 'itemId', value)}
                           placeholder={tPlaceholders('pilihBarang')}
                           searchPlaceholder={tPlaceholders('cariBarang')}
-                          aria-label={`${tf('colBarang')} #${index + 1}`}
+                          aria-label={[`${tf('colBarang')} #${index + 1}`, selectedItem && `${selectedItem.sku} - ${selectedItem.nameId}`].filter(Boolean).join(', ')}
                           triggerClassName="w-full min-w-0"
                           contentClassName="w-[min(32rem,calc(100vw-2rem))]"
                           truncateOptions={false}

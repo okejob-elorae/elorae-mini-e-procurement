@@ -79,4 +79,16 @@ describe("filterPoLineItems", () => {
   it("returns empty array when nothing matches", () => {
     expect(filterPoLineItems(LINES, ITEMS_BY_ID, "tidak-ada-xyz")).toEqual([]);
   });
+
+  it("matches the colour when variants are stored as JSON text with upper-case keys", () => {
+    const item: PoLineSearchItem = {
+      id: "item-x",
+      sku: "FAB-X",
+      nameId: "Kain X",
+      nameEn: "Fabric X",
+      variants: JSON.stringify([{ SKU: "FAB-X-01", warna: "Biru Laut" }]),
+    };
+    const lines = [{ id: "a", itemId: "item-x", variantSku: "FAB-X-01" }];
+    expect(filterPoLineItems(lines, new Map([[item.id, item]]), "biru")).toHaveLength(1);
+  });
 });

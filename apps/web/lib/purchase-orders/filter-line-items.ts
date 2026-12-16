@@ -1,9 +1,12 @@
+import { parseItemVariants } from "@/lib/items/variants";
+
 export interface PoLineSearchItem {
   id: string;
   sku: string;
   nameId: string;
   nameEn: string;
-  variants?: Array<Record<string, string>>;
+  /** Stored shape: an array, or JSON text on old and offline items. */
+  variants?: unknown;
 }
 
 export interface PoLineSearchRow {
@@ -44,9 +47,9 @@ export function filterPoLineItems<T extends PoLineSearchRow>(
 
     if (item) {
       parts.push(item.sku, item.nameId, item.nameEn);
-      if (line.variantSku && Array.isArray(item.variants)) {
+      if (line.variantSku) {
         const needle = line.variantSku.trim().toLowerCase();
-        const matchedVariant = item.variants.find(
+        const matchedVariant = parseItemVariants(item.variants).find(
           (v) => typeof v.sku === "string" && v.sku.trim().toLowerCase() === needle
         );
         if (matchedVariant) {
