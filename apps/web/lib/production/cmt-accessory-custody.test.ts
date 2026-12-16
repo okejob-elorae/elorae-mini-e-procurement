@@ -152,6 +152,47 @@ describe("projectAccessoryCustody", () => {
   });
 });
 
+describe("projectAccessoryCustody — waivers and the finished-goods fallback", () => {
+  const issue = (supplierId: string, qty: number) => ({
+    id: `i-${supplierId}`,
+    supplierId,
+    itemId: "btn",
+    qty,
+    unitCost: 100,
+    acknowledged: true,
+    issueType: "ACCESSORIES",
+  });
+
+  it("a waiver reduces what is charged, never below zero", () => {
+    const rows = projectAccessoryCustody({
+      planLines: [btnLine],
+      steps,
+      handoffOkByStepId: { sew: 990 },
+      fgQtyReceived: 990,
+      issues: [issue("cmtA", 4000)],
+      returns: [],
+      waivers: [{ supplierId: "cmtA", itemId: "btn", qty: 25 }],
+    });
+    expect(rows[0]!.waived).toBe(25);
+    expect(rows[0]!.chargeableQty).toBe(15);
+  });
+
+  it("finished-goods consume allows the item once, shared across holders up to what each holds", () => {
+    const rows = projectAccessoryCustody({
+      planLines: [{ ...btnLine, consumedByStepId: null }],
+      steps,
+      handoffOkByStepId: {},
+      fgQtyReceived: 100,
+      issues: [issue("cmtA", 300), issue("cmtB", 300)],
+      returns: [],
+      waivers: [],
+    });
+    expect(rows.reduce((s, r) => s + r.allowed, 0)).toBe(400);
+    expect(rows.find((r) => r.supplierId === "cmtA")!.allowed).toBe(300);
+    expect(rows.find((r) => r.supplierId === "cmtB")!.chargeableQty).toBe(200);
+  });
+});
+
 describe("custodyCloseGate", () => {
   it("blocks LEGACY, unack, unexplained residual; allows clean CUSTODY", () => {
     expect(

@@ -1473,6 +1473,7 @@ model Item {
   isActive         Boolean           @default(true)
   reorderPoint     Decimal?          @db.Decimal(10,2)
   overReceiveThreshold Decimal?      @db.Decimal(10,2)
+  overReceiveTolerancePercent Decimal? @db.Decimal(5,2)
   sellingPrice     Decimal?          @db.Decimal(14,2)
   jubelioConfirmedPrice      Decimal?          @db.Decimal(14,2)
   jubelioConfirmedAt         DateTime?
@@ -1575,6 +1576,8 @@ model ConsumptionRule {
   unlockAfterServiceType   ServiceType? @relation("ConsumptionUnlockAfter", fields: [unlockAfterServiceTypeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   consumedByServiceTypeId  String?
   consumedByServiceType    ServiceType? @relation("ConsumptionConsumedBy", fields: [consumedByServiceTypeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  /// Variant scope (#437): null = every colour / every size. One material may carry several
+  /// rules only when their scopes cannot both match one variant (checked in saveConsumptionRules).
   colorId         String?
   color           VariantColor? @relation(fields: [colorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   size            String?
@@ -1649,6 +1652,7 @@ model PurchaseOrder {
   updatedAt   DateTime        @updatedAt
   itemRequestLines ItemRequestLine[]
   ppnRatePercent          Decimal?        @db.Decimal(5,2)
+  ppnMode                 PoPpnMode?
   closedAt                DateTime?
   closedById              String?
   closeReason             String?         @db.Text
@@ -1676,12 +1680,14 @@ model POItem {
   receivedQty Decimal       @default(0) @db.Decimal(10,2)
   uomId       String
   notes       String?
+  lineNo      Int?
   createdAt   DateTime      @default(now())
   requestLine ItemRequestLine?
   vendorBillLines VendorBillLine[]
   @@index([poId])
   @@index([itemId])
   @@index([poId, itemId, variantSku])
+  @@index([poId, lineNo])
 }
 
 model POStatusHistory {
@@ -1735,6 +1741,8 @@ model GRN {
   ownerDeclinedAt DateTime?
   ownerDeclinedById String?
   ownerDeclinedBy User?    @relation("GRNOwnerDeclined", fields: [ownerDeclinedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  ownerDeclineReason String? @db.Text
+  heldForApproval Boolean @default(false)
   syncStatus    SyncStatus @default(SYNCED)
   localId       String?
   createdAt     DateTime  @default(now())
@@ -1753,6 +1761,7 @@ model GRN {
   @@index([ownerApprovedById])
   @@index([ownerDeclinedById])
   @@index([requiresNoPoConfirmation, noPoConfirmedAt])
+  @@index([heldForApproval])
 }
 
 model FabricRoll {
@@ -1817,9 +1826,11 @@ model StockAdjustment {
   source           String   @default("ERP")
   idempotencyKey   String?  @unique
   externalRef      String?
+  supplierId       String?
   createdAt     DateTime @default(now())
   salesReturnItem SalesReturnItem?
   @@index([itemId])
+  @@index([supplierId])
   @@index([approvedById])
   @@index([createdById])
   @@index([docNumber])
@@ -2065,6 +2076,9 @@ model WorkOrderStageEvent {
   idempotencyKey  String                 @unique
   confirmedAt     DateTime               @default(now())
   createdAt       DateTime               @default(now())
+  voidedAt        DateTime?
+  voidedById      String?
+  voidReason      String?                @db.VarChar(191)
 
   @@index([woId, stepId])
   @@index([supplierId])
@@ -2716,6 +2730,12 @@ enum POStatus {
   CLOSED
   OVER
   CANCELLED
+}
+
+enum PoPpnMode {
+  INCLUSIVE
+  EXCLUSIVE
+  NONE
 }
 
 enum SyncStatus {
@@ -3829,7 +3849,9 @@ model VendorBillLine {
   variantSku String?
   qty      Decimal            @db.Decimal(10, 2)
   price    Decimal            @db.Decimal(15, 2)
+  /// qty x price, stored.
   amount   Decimal            @db.Decimal(15, 2)
+  /// PO price / step servicePrice at billing time, for the variance flag.
   refPrice Decimal            @db.Decimal(15, 2)
 
   @@index([billId])

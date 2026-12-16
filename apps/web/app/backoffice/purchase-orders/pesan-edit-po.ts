@@ -28,5 +28,11 @@ export function pesanTolakEditPo(hasil: TolakEditPo, locale: string): PesanTolak
       hasil.diterima,
     );
   }
+  if (hasil.code === "SKU_GANDA_HARGA_SAMA" && "pasangan" in hasil && hasil.pasangan[0]) {
+    const p = hasil.pasangan[0];
+    nilai.a = String(p.barisA);
+    nilai.b = String(p.barisB);
+    nilai.sku = p.label;
+  }
   return { ruang: "purchaseOrders", kunci: `edit.err.${hasil.code}`, nilai, ulangiPin: hasil.code === "PIN_WAJIB" };
 }

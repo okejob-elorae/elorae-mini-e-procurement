@@ -41,6 +41,8 @@ export type MaterialPlanOptions = {
   skuBreakdown?: { variantSku: string } | Array<{ variantSku: string; ratioPercent: number }> | null;
   /** With no breakdown, split the output evenly over the item's variants (an estimate). */
   fallbackToEqualSplit?: boolean;
+  /** The caller's transaction: on-hand then includes stock it has moved but not committed. */
+  db?: Pick<typeof prisma, 'consumptionRule'>;
 };
 
 /**
@@ -55,7 +57,7 @@ export async function generateMaterialPlan(
   plannedOutput: Decimal,
   opts: MaterialPlanOptions = {}
 ): Promise<MaterialPlanItem[]> {
-  const rules = await prisma.consumptionRule.findMany({
+  const rules = await (opts.db ?? prisma).consumptionRule.findMany({
     where: { finishedGoodId, isActive: true },
     include: {
       material: {

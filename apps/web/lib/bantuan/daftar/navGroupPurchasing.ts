@@ -19,6 +19,7 @@ export const ENTRI: EntriBantuan[] = [
     isi: [
       { kunci: "purchaseOrders.newPageDescription" },
       "Hanya pemasok yang sudah disetujui yang bisa dipilih. Tombol Simpan draf menyimpan PO sebagai draf; PO baru sampai ke pemasok setelah diajukan dari halaman rinciannya. Tanpa sinyal, tombolnya menjadi Simpan di perangkat dan PO dikirim saat sinyal kembali.",
+      "Satu PO memakai satu mode PPN (Termasuk PPN, Belum termasuk PPN, atau Tanpa PPN) untuk semua baris — bukan saklar per baris.",
       "Dari ruang kerja tahap produksi, tombol Buat PO di kartu Kebutuhan bahan membuka formulir ini sudah terisi: satu baris per bahan yang masih kurang (kebutuhan tahap dikurangi PO tahap yang tidak batal), satuannya, dan catatan \"Produksi <tahap> · <jenis>\". Varian dan harga diisi sendiri. Chip Untuk tahap bisa dilepas; PO lalu disimpan tanpa tahap.",
     ],
     kartu: [
@@ -37,6 +38,7 @@ export const ENTRI: EntriBantuan[] = [
           "Warna kain adalah varian bahan. Pilih varian yang sudah ada, atau + Warna baru untuk menambah varian ke bahan itu (SKU varian = SKU bahan-WARNA), dengan kode Pantone TCX opsional dari katalog Pantone. Barang jadi tidak bisa diberi warna dari sini karena variannya datang dari Jubelio; bahan yang variannya punya atribut lain (mis. ukuran) juga ditolak.",
           "Kolom Roll terisi otomatis untuk bahan bersatuan kg yang kg per roll-nya diisi di Master Barang: qty ÷ kg per roll, dibulatkan ke atas.",
           "Isi massal: Qty semua baris dan Harga semua baris mengisi semua baris yang sudah berisi barang. Bagi rata kebutuhan (PO tahap) mengisi kekurangan tiap bahan tahap ke baris bahan itu yang sudah ada, dibagi rata.",
+          "SKU yang sama dengan harga sama ditolak. SKU yang sama dengan harga berbeda boleh disimpan, tetapi saat diajukan ke pemasok perlu konfirmasi.",
         ],
       },
     ],
@@ -47,7 +49,7 @@ export const ENTRI: EntriBantuan[] = [
     judul: "Rincian pesanan pembelian",
     isi: [
       "Satu PO: pemasok, tanggal tiba, jatuh tempo pembayaran, baris barang, penerimaan barang (GRN), dan riwayat statusnya. Dari sini PO dicetak, diubah, diajukan, dibatalkan, atau barangnya diterima.",
-      "Terima barang (untuk PO yang sudah dikirim ke pemasok atau baru diterima sebagian) membuka formulir GRN dengan PO dan pemasok sudah terisi. Setiap GRN milik PO ini tampil di kartu Penerimaan barang dan nomornya membuka rinciannya (bila Anda boleh membuka inventori). GRN terima-lebih yang masih menunggu pemilik diberi tanda, dan yang ditolak pemilik dicoret nilainya karena penerimaannya sudah dibalik.",
+      "Terima barang (untuk PO yang sudah dikirim ke pemasok atau baru diterima sebagian) membuka formulir GRN dengan PO dan pemasok sudah terisi. Setiap GRN milik PO ini tampil di kartu Penerimaan barang dan nomornya membuka rinciannya (bila Anda boleh membuka inventori). Terima-lebih di atas toleransi disimpan menunggu persetujuan pemilik tanpa masuk stok; pemilik bisa setujui semua, setujui sekaligus buat draf retur kelebihan, atau tolak. Yang ditolak tidak menggerakkan stok. Baris PO dengan SKU sama dialokasikan FIFO (urut lineNo).",
       "PO draf bisa diubah dan diajukan langsung. Mengubah PO yang sudah diajukan atau sudah ada penerimaannya butuh PIN; membatalkan PO selalu butuh alasan dan PIN. Begitu ada barang diterima, PO tidak bisa dibatalkan lagi — gunakan Tutup PO bila sisanya tidak akan datang.",
       "Tandai lunas meminta konfirmasi tanggal bayar (tidak boleh sesudah hari ini) dan memperlihatkan utang barang yang sudah diterima, sisa komitmen, serta peringatan bila barangnya belum diterima.",
       "Cetak PO membuka dialog berisi paragraf pembuka dan penutup surat dari Pengaturan → Pajak → Surat PO. Teksnya boleh diubah untuk cetakan itu saja; bawaannya tidak berubah. Baris bahan berwarna tercetak dengan kolom Warna (nama warna dan kode Pantone), dan bahan bersatuan kg dengan kolom Roll serta total roll.",
@@ -60,7 +62,7 @@ export const ENTRI: EntriBantuan[] = [
     isi: [
       { kunci: "itemRequests.subtitle" },
       "Request dibuat dari perintah kerja yang bahannya kurang untuk resep bahannya (tombol Buat Request Item di WO itu); WO-nya tetap draf dan belum bisa di-Issue sampai stoknya cukup. Setiap baris adalah satu bahan beserta qty yang kurang, berstatus Terbuka, Sudah jadi PO, atau Dibatalkan.",
-      "Centang baris terbuka untuk satu pemasok lalu tekan Buat PO: terbentuk satu PO draf berisi baris yang dipilih, dengan harga terakhir dari pemasok itu sebagai isian awal. Periksa PO-nya sebelum diajukan. Baris yang tidak lagi dibutuhkan bisa dibatalkan.",
+      "Centang baris terbuka untuk satu pemasok lalu tekan Buat PO: terbentuk satu PO draf berisi baris yang dipilih, dengan harga terakhir dari pemasok itu sebagai isian awal. Qty PO boleh di atas qty request (ada catatan non-blocking). Periksa PO-nya sebelum diajukan. Baris yang tidak lagi dibutuhkan bisa dibatalkan.",
       "Melihat butuh izin melihat request item; membatalkan baris butuh izin mengelolanya, dan membuat PO butuh izin mengelola request item sekaligus izin membuat PO.",
     ],
   },

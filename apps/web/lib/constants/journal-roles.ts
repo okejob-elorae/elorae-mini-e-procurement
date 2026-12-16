@@ -62,6 +62,8 @@ export const POSTING_ROLES = [
   "OTHER_INCOME",
   "PREPAID_EXPENSE",
   "ACCRUED_EXPENSE",
+  // Nota debet kekurangan aksesori CMT yang dipotong dari tagihan vendor (Dr AP / Cr peran ini).
+  "CMT_MATERIAL_CLAIM",
 ] as const;
 
 export type PostingRole = (typeof POSTING_ROLES)[number];

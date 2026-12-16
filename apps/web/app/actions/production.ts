@@ -17,17 +17,12 @@ import {
   type MaterialPlanItem,
   type MaterialPlanOptions,
 } from '@/lib/production/planning';
-import { canEditStepSupplier, sumOkQtyForStep } from '@/lib/production/stage-events';
-import { accessoryHeadroom, sumIssuedForKey } from '@/lib/production/accessory-headroom';
-import { barisPengeluaran } from '@/lib/production/kembali-bahan';
-import {
-  custodyCloseGate,
-  projectAccessoryCustody,
-  type CustodyIssueRow,
-  type CustodyPlanLine,
-} from '@/lib/production/cmt-accessory-custody';
+import { accessoryHeadroomPerItem, qtyPerItem } from '@/lib/production/accessory-headroom';
+import { lockWorkOrder, parseCustodyPlan, readWoReturns, toIssueRows, toStageEvents } from '@/lib/production/custody-reader';
 import { MaterialPlanBlockedError } from '@/lib/production/scoped-bom';
-import { rollShortfalls, rollsForItem, withRollItemIds, type RollEntry } from '@/lib/production/roll-allocation';
+import { rollNeedsFromPlan, rollShortfalls, rollsForItem, withRollColors, withRollItemIds, type RollEntry } from '@/lib/production/roll-allocation';
+import { fabricShortfalls, type FabricShortfall } from '@/lib/work-orders/fabric-gate';
+import { distinctWoVendors, resolveWoHeaderVendorId } from '@/lib/work-orders/vendor-resolve';
 import {
   bestFitRollAllocation,
   type RollAllocationResult,
@@ -51,7 +46,7 @@ import { resolveWoLeadTimeFields } from '@/lib/leadtime/wo-snapshot';
 import { computeActualLeadDays } from '@/lib/leadtime/calculations';
 import { formatDateOnlyJakarta } from '@/lib/date-only';
 import { getWoShortages, woMasihButuhBahan, type WoShortage } from '@/lib/item-requests/shortage';
-import { cancelOpenLinesForWo, getUncoveredShortages, syncRequestForWo } from '@/lib/item-requests/mutations';
+import { cancelOpenLinesForWo, ensureRequestForWo, getUncoveredShortages, syncRequestForWo } from '@/lib/item-requests/mutations';
 import { applyChainSignal } from '@/lib/leadtime/auto-confirm';
 import { toReceiptRefusal, type ReceiptRefusal, type ReceiptRefusalCode } from "@/lib/inventory/receipt-refusal";
 import { WorkOrderNotFoundError } from "@/lib/inventory/receipt-errors";
@@ -61,7 +56,7 @@ import { bagiBiayaPerBaris, rincianBiayaPenerimaan, type DasarBiayaPenerimaan } 
 import { bacaDasarBiayaPenerimaan } from "@/lib/production/biaya-penerimaan-queries";
 import { ProduksiDitolakError, type KodeTolakProduksi } from "@/lib/production/galat-produksi";
 import { bacaSisaBahanWo, kembalikanBahanWo, type HasilKembaliBahan } from "@/lib/production/kembali-bahan-writer";
-import { BATAS_ALASAN_BATAL_WO, bahanMasihDiCmt, type KodeTolakKembaliBahan } from "@/lib/production/kembali-bahan";
+import { BATAS_ALASAN_BATAL_WO, bahanMasihDiCmt, barisPengeluaran, type KodeTolakKembaliBahan } from "@/lib/production/kembali-bahan";
 import { ringkasanBahanWo, type RingkasanBahanWo } from "@/lib/production/kembali-bahan-queries";
 
 // Prisma uses CUID, not UUID - accept non-empty string for IDs
@@ -153,6 +148,8 @@ function serializeWorkOrder(wo: {
   rollBreakdown?: unknown;
   notes: string | null;
   syncStatus?: string;
+  custodyMode?: "LEGACY" | "CUSTODY" | string;
+  custodyClosedAt?: Date | null;
   createdById: string;
   createdAt: Date;
   updatedAt: Date;
@@ -187,6 +184,8 @@ function serializeWorkOrder(wo: {
     vendorId: wo.vendorId,
     finishedGoodId: wo.finishedGoodId,
     consumptionMaterialId: (wo as { consumptionMaterialId?: string | null }).consumptionMaterialId ?? null,
+    custodyMode: wo.custodyMode === "CUSTODY" ? "CUSTODY" : "LEGACY",
+    custodyClosedAt: wo.custodyClosedAt ?? null,
     outputMode: wo.outputMode,
     plannedQty: Number(wo.plannedQty),
     expectedConsumption: wo.expectedConsumption != null ? Number(wo.expectedConsumption) : null,
@@ -224,6 +223,15 @@ function serializeWorkOrder(wo: {
     createdAt: wo.createdAt,
     updatedAt: wo.updatedAt,
     vendor: wo.vendor ?? undefined,
+    /** Distinct header + step vendors for detail/print (#604). */
+    vendors: distinctWoVendors(
+      wo.vendor && typeof wo.vendor === "object" && "id" in (wo.vendor as object)
+        ? (wo.vendor as { id: string; name: string; code: string })
+        : wo.vendorId
+          ? { id: wo.vendorId, name: "", code: "" }
+          : null,
+      (wo.steps ?? []).map((s) => s.supplier ?? null),
+    ),
     finishedGood: serializeIncludedItemForClient(wo.finishedGood) as typeof wo.finishedGood,
     issues: (wo.issues ?? []).map((iss) => {
       const row = iss as Record<string, unknown>;
@@ -293,7 +301,8 @@ const skuBreakdownRatioArraySchema = z
 const skuBreakdownSchema = z.union([skuBreakdownSingleSchema, skuBreakdownRatioArraySchema]);
 const woStepSchema = z.object({
   sequence: z.number().int().positive(),
-  supplierId: idStr,
+  /** Empty allowed: falls back to header vendor (#604). */
+  supplierId: z.string(),
   serviceTypeId: idStr,
   stepName: z.string().optional(),
   servicePrice: z.number().min(0).default(0),
@@ -303,7 +312,8 @@ const woStepSchema = z.object({
 });
 const woSchema = z
   .object({
-    vendorId: idStr,
+    /** Optional summary (#604); server fills from first step supplier when empty. */
+    vendorId: z.string().optional().default(""),
     outputMode: z.enum(['GENERIC', 'SKU']),
     plannedQty: z.number().positive(),
     expectedConsumption: z.number().positive().optional(),
@@ -327,7 +337,27 @@ const woSchema = z
       return (data.skuBreakdown as { variantSku?: string }).variantSku != null && (data.skuBreakdown as { variantSku: string }).variantSku.length > 0;
     },
     { message: 'Variant (SKU) is required when Output Mode is SKU', path: ['skuBreakdown'] }
-  );
+  )
+  .transform((data) => {
+    const steps = data.steps.map((s, i) => ({
+      ...s,
+      sequence: s.sequence || i + 1,
+      supplierId: (s.supplierId || "").trim(),
+    }));
+    const vendorId = resolveWoHeaderVendorId(data.vendorId, steps);
+    return { ...data, steps, vendorId: vendorId ?? "" };
+  })
+  .refine((data) => !!data.vendorId, {
+    message: "Pilih vendor di header atau di minimal satu langkah jasa",
+    path: ["vendorId"],
+  })
+  .transform((data) => ({
+    ...data,
+    steps: data.steps.map((s) => ({
+      ...s,
+      supplierId: s.supplierId || data.vendorId,
+    })),
+  }));
 
 export type WOFormData = z.infer<typeof woSchema>;
 
@@ -374,14 +404,14 @@ export async function createWorkOrder(
   requirePermission(session.user.permissions, PERMISSIONS.WORK_ORDERS_CREATE);
   assertActor(session.user.id, userId);
 
-  woSchema.parse(data);
+  data = woSchema.parse(data);
 
   const plannedOutput = new Decimal(data.plannedQty);
   const materialPlan = await generateMaterialPlan(data.finishedGoodId, plannedOutput, {
     skuBreakdown: data.outputMode === 'SKU' ? data.skuBreakdown : null,
   });
   assertRollsInPlan(data.rollBreakdown, materialPlan);
-  // A short WO is saved as DRAFT; `issueWorkOrder` refuses it until stock covers the BOM.
+  // A short WO is saved as DRAFT; fabric short blocks Terbitkan (#576), not Create.
   // `skipStockCheck` (planning callers) is kept for their signature and no longer changes anything.
   void options;
   const shortageCount = materialPlan.filter((m) => m.shortage.gt(0)).length;
@@ -529,13 +559,19 @@ export async function createWorkOrder(
  * dan diulang; yang diulang melihat IN_PRODUCTION dan ditolak. issuedQty /
  * returnedQty yang sudah tercatat di rencana juga dipertahankan per barang.
  */
-export type KodeTolakUbahWo = 'TANPA_AKSES' | 'DATA_TIDAK_VALID' | 'WO_TIDAK_DITEMUKAN' | 'WO_BUKAN_DRAF' | 'GAGAL';
+export type KodeTolakUbahWo =
+  | 'TANPA_AKSES'
+  | 'DATA_TIDAK_VALID'
+  | 'WO_TIDAK_DITEMUKAN'
+  | 'WO_BUKAN_DRAF'
+  | 'LANGKAH_TERKUNCI'
+  | 'GAGAL';
 export type UbahWorkOrderResult =
   | { ok: true; id: string; docNumber: string }
   | { ok: false; code: KodeTolakUbahWo };
 
 class UbahWoDitolak extends Error {
-  constructor(readonly code: 'WO_TIDAK_DITEMUKAN' | 'WO_BUKAN_DRAF') {
+  constructor(readonly code: 'WO_TIDAK_DITEMUKAN' | 'WO_BUKAN_DRAF' | 'LANGKAH_TERKUNCI') {
     super(code);
     this.name = 'UbahWoDitolak';
   }
@@ -547,7 +583,9 @@ export async function updateWorkOrder(woId: string, data: WOFormData, _userId?: 
   if (!session?.user?.id || !hasPermission(session.user.permissions ?? [], PERMISSIONS.WORK_ORDERS_MANAGE)) {
     return { ok: false, code: 'TANPA_AKSES' };
   }
-  if (!woSchema.safeParse(data).success) return { ok: false, code: 'DATA_TIDAK_VALID' };
+  const parsed = woSchema.safeParse(data);
+  if (!parsed.success) return { ok: false, code: 'DATA_TIDAK_VALID' };
+  data = parsed.data;
 
   let docNumber: string;
   try {
@@ -575,21 +613,20 @@ export async function updateWorkOrder(woId: string, data: WOFormData, _userId?: 
       if (!existing) throw new UbahWoDitolak('WO_TIDAK_DITEMUKAN');
       if (existing.status !== 'DRAFT') throw new UbahWoDitolak('WO_BUKAN_DRAF');
 
-      // Block changing a step supplier once that step has stage events or material issues.
-      for (const old of existing.steps) {
-        const next = data.steps.find((s) => s.sequence === old.sequence);
-        if (!next || next.supplierId === old.supplierId) continue;
-        const [evtCount, issueCount] = await Promise.all([
-          tx.workOrderStageEvent.count({ where: { stepId: old.id } }),
-          tx.materialIssue.count({ where: { stepId: old.id } }),
-        ]);
-        if (!canEditStepSupplier({
-          stepId: old.id,
-          hasStageEvents: evtCount > 0,
-          hasMaterialIssues: issueCount > 0,
-        })) {
-          throw new Error("Vendor langkah tidak bisa diubah setelah ada hasil tahap atau pengeluaran bahan");
-        }
+      // Recreating steps would cascade-delete their stage events and orphan step-linked issues, so once
+      // either exists the steps are kept and only their price/name/notes may change.
+      const langkahTerkunci =
+        (await tx.workOrderStageEvent.count({ where: { woId } })) > 0 ||
+        (await tx.materialIssue.count({ where: { woId, stepId: { not: null } } })) > 0;
+      const langkahSama =
+        existing.steps.length === data.steps.length &&
+        data.steps.every((s) =>
+          existing.steps.some(
+            (o) => o.sequence === s.sequence && o.supplierId === s.supplierId && o.serviceTypeId === s.serviceTypeId
+          )
+        );
+      if (langkahTerkunci && !langkahSama) {
+        throw new UbahWoDitolak("LANGKAH_TERKUNCI");
       }
 
       // Qty keluar/kembali yang sudah tercatat per barang tidak ditimpa 0.
@@ -612,21 +649,36 @@ export async function updateWorkOrder(woId: string, data: WOFormData, _userId?: 
       if (types.length !== typeIds.length) throw new Error("Jenis jasa tidak valid");
       const namaJenis = new Map(types.map((t) => [t.id, t.name]));
 
-      await tx.workOrderStep.deleteMany({ where: { woId } });
-      await tx.workOrderStep.createMany({
-        data: data.steps.map((step) => ({
-          woId,
-          sequence: step.sequence,
-          supplierId: step.supplierId,
-          serviceTypeId: step.serviceTypeId,
-          stepName: step.stepName?.trim() || namaJenis.get(step.serviceTypeId) || null,
-          servicePrice: step.servicePrice,
-          servicePpnIncluded: step.servicePpnIncluded ?? false,
-          qty: null,
-          totalCost: null,
-          notes: step.notes ?? null,
-        })),
-      });
+      if (langkahTerkunci) {
+        for (const step of data.steps) {
+          const old = existing.steps.find((o) => o.sequence === step.sequence)!;
+          await tx.workOrderStep.update({
+            where: { id: old.id },
+            data: {
+              stepName: step.stepName?.trim() || namaJenis.get(step.serviceTypeId) || null,
+              servicePrice: step.servicePrice,
+              servicePpnIncluded: step.servicePpnIncluded ?? false,
+              notes: step.notes ?? null,
+            },
+          });
+        }
+      } else {
+        await tx.workOrderStep.deleteMany({ where: { woId } });
+        await tx.workOrderStep.createMany({
+          data: data.steps.map((step) => ({
+            woId,
+            sequence: step.sequence,
+            supplierId: step.supplierId,
+            serviceTypeId: step.serviceTypeId,
+            stepName: step.stepName?.trim() || namaJenis.get(step.serviceTypeId) || null,
+            servicePrice: step.servicePrice,
+            servicePpnIncluded: step.servicePpnIncluded ?? false,
+            qty: null,
+            totalCost: null,
+            notes: step.notes ?? null,
+          })),
+        });
+      }
       const createdSteps = await tx.workOrderStep.findMany({
         where: { woId },
         select: { id: true, serviceTypeId: true, sequence: true },
@@ -744,14 +796,83 @@ const PESAN_TOLAK_TERBIT_WO = {
   WO_SUDAH_DIBATALKAN: 'Perintah kerja ini sudah dibatalkan, jadi tidak bisa diterbitkan.',
   WO_SUDAH_TERBIT: 'Perintah kerja ini sudah diterbitkan.',
   STOK_BELUM_CUKUP: 'Stok bahan belum cukup untuk menerbitkan perintah kerja ini.',
+  KAIN_BELUM_CUKUP: 'Kain belum cukup untuk menerbitkan perintah kerja ini.',
 } as const;
 
-function tolakTerbitWo(code: keyof typeof PESAN_TOLAK_TERBIT_WO) {
-  return Object.assign(new Error(PESAN_TOLAK_TERBIT_WO[code]), { code });
+function tolakTerbitWo(code: keyof typeof PESAN_TOLAK_TERBIT_WO, extra?: { kain?: FabricShortfall[] }) {
+  return Object.assign(new Error(PESAN_TOLAK_TERBIT_WO[code]), { code, ...extra });
 }
 
 export type KodeTolakTerbitWo = 'TANPA_AKSES' | keyof typeof PESAN_TOLAK_TERBIT_WO | 'GAGAL';
-export type TerbitkanWorkOrderResult = { ok: true } | { ok: false; code: KodeTolakTerbitWo };
+export type TerbitkanWorkOrderResult =
+  | { ok: true }
+  | { ok: false; code: KodeTolakTerbitWo; kain?: FabricShortfall[] };
+
+function parseWoRolls(raw: unknown): RollEntry[] {
+  if (raw == null) return [];
+  const arr = typeof raw === "string" ? (() => { try { return JSON.parse(raw); } catch { return null; } })() : raw;
+  return Array.isArray(arr) ? (arr as RollEntry[]) : [];
+}
+
+/**
+ * Fabric shortfalls that block Terbitkan / fabric issue (#576).
+ * Always use the caller's tx client inside a write transaction — never the global prisma.
+ */
+async function loadFabricShortfallsForWo(
+  wo: {
+    finishedGoodId: string;
+    plannedQty: unknown;
+    outputMode: string;
+    skuBreakdown: unknown;
+    consumptionMaterialId?: string | null;
+    rollBreakdown?: unknown;
+  },
+  client: Pick<typeof prisma, "inventoryValue" | "fabricRoll"> = prisma,
+): Promise<FabricShortfall[]> {
+  const rawSku = typeof wo.skuBreakdown === "string" ? JSON.parse(wo.skuBreakdown) : wo.skuBreakdown;
+  const plan = await generateMaterialPlan(wo.finishedGoodId, new Decimal(String(wo.plannedQty)), {
+    skuBreakdown: wo.outputMode === "SKU" ? (rawSku as MaterialPlanOptions["skuBreakdown"]) : null,
+  });
+  const fabricLines = plan.filter((m) => m.itemType === "FABRIC");
+  if (fabricLines.length === 0) return [];
+  const needs = rollNeedsFromPlan(
+    fabricLines.map((m) => ({
+      itemId: m.itemId,
+      itemName: m.itemName,
+      itemType: m.itemType,
+      uomCode: m.uomCode,
+      plannedQty: m.plannedQty.toNumber(),
+      byColor: m.byColor?.map((c) => ({
+        colorId: c.colorId,
+        colorName: c.colorName,
+        plannedQty: c.plannedQty.toNumber(),
+      })),
+    })),
+  );
+  const rolls = withRollColors(withRollItemIds(parseWoRolls(wo.rollBreakdown), wo.consumptionMaterialId ?? null), needs);
+  const itemIds = [...new Set(needs.map((n) => n.itemId))];
+  const [stockRows, rollItems] = await Promise.all([
+    client.inventoryValue.findMany({
+      where: { itemId: { in: itemIds } },
+      select: { itemId: true, qtyOnHand: true },
+    }),
+    client.fabricRoll.findMany({
+      where: { itemId: { in: itemIds } },
+      select: { itemId: true },
+      distinct: ["itemId"],
+    }),
+  ]);
+  const onHand = new Map<string, number>();
+  for (const r of stockRows) {
+    onHand.set(r.itemId, (onHand.get(r.itemId) ?? 0) + Number(r.qtyOnHand));
+  }
+  return fabricShortfalls({
+    needs,
+    rolls,
+    onHandByItem: onHand,
+    itemsWithRollsInSystem: rollItems.map((r) => r.itemId),
+  });
+}
 
 /**
  * DRAFT → ISSUED. Penjaga DRAFT dibaca DI DALAM `runSerializable` yang sama
@@ -769,7 +890,7 @@ export async function issueWorkOrder(id: string, claimedUserId?: string) {
   if (claimedUserId) assertActor(session.user.id, claimedUserId);
   const userId = session.user.id;
 
-  const docNumber = await runSerializable(async (tx) => {
+  const { docNumber, permintaan } = await runSerializable(async (tx) => {
     // Re-read under the WO row lock: serializes a double click and a concurrent WO edit or a
     // Request Item conversion. The stock re-check reads committed on-hand without locking it, so
     // it narrows but does not close the window for a stock move (no reservation on Issue).
@@ -784,14 +905,17 @@ export async function issueWorkOrder(id: string, claimedUserId?: string) {
         finishedGoodId: true,
         outputMode: true,
         skuBreakdown: true,
+        consumptionMaterialId: true,
+        rollBreakdown: true,
       },
     });
     if (!wo) throw tolakTerbitWo('WO_TIDAK_DITEMUKAN');
     if (wo.status === 'CANCELLED') throw tolakTerbitWo('WO_SUDAH_DIBATALKAN');
     if (wo.status !== 'DRAFT') throw tolakTerbitWo('WO_SUDAH_TERBIT');
-    // Publish is allowed while BOM stock is short — open Request Item lines stay so purchasing
-    // can still raise POs; materials are issued only up to on-hand later. Sync first so a WO
-    // that filled its gap after the request was raised drops / resizes OPEN lines.
+
+    // Fabric short blocks Terbitkan (#576); accessories short only warn + Item Request after.
+    const kain = await loadFabricShortfallsForWo(wo, tx);
+    if (kain.length > 0) throw tolakTerbitWo('KAIN_BELUM_CUKUP', { kain });
 
     // From the locked row, so a vendor or qty edit made meanwhile is what gets snapshotted.
     const lt = await resolveWoLeadTimeFields(tx, wo.vendorId, Number(wo.plannedQty));
@@ -809,9 +933,19 @@ export async function issueWorkOrder(id: string, claimedUserId?: string) {
           : {}),
       }
     });
-    await syncRequestForWo(tx, id);
-    return wo.docNumber;
+    // What is still short after the fabric check becomes an Item Request with the publish.
+    return { docNumber: wo.docNumber, permintaan: await ensureRequestForWo(tx, id, userId) };
   });
+  if (permintaan) {
+    await logAudit({
+      userId,
+      action: 'CREATE',
+      entityType: 'ItemRequest',
+      entityId: permintaan.id,
+      changes: { after: { docNumber: permintaan.docNumber, sourceWoId: id } },
+    });
+    revalidatePath('/backoffice/item-requests');
+  }
 
   getActorName(userId)
     .then((triggeredByName) =>
@@ -827,7 +961,7 @@ export async function issueWorkOrder(id: string, claimedUserId?: string) {
  * BOM shortages for a WO that still needs materials, its Request Item (the OPEN one, else the
  * latest live one), and what purchasing can do: `create` a request for a gap nothing covers, or
  * `update` the OPEN request when its lines no longer match the gap (a stock move or PO change).
- * Publish no longer requires stock; short WOs can run and still raise requests.
+ * Publish needs its fabric covered, not its accessories; a short WO can run and still raise requests.
  */
 export async function getWorkOrderShortages(woId: string): Promise<{
   shortages: WoShortage[];
@@ -900,10 +1034,34 @@ export async function terbitkanWorkOrder(id: string): Promise<TerbitkanWorkOrder
     return { ok: true };
   } catch (error) {
     const code = kodeTolakDari(error, PESAN_TOLAK_TERBIT_WO);
-    if (code) return { ok: false, code };
+    if (code) {
+      const kain = (error as { kain?: FabricShortfall[] }).kain;
+      return kain ? { ok: false, code, kain } : { ok: false, code };
+    }
     console.error('[terbitkanWorkOrder]', error);
     return { ok: false, code: 'GAGAL' };
   }
+}
+
+/** Preview fabric shortfalls for the Terbitkan dialog (#576). */
+export async function getFabricShortfallsAction(woId: string): Promise<FabricShortfall[]> {
+  const session = await auth();
+  if (!session) throw new Error('Unauthorized');
+  requirePermission(session.user.permissions, PERMISSIONS.WORK_ORDERS_VIEW);
+  const wo = await prisma.workOrder.findUnique({
+    where: { id: woId },
+    select: {
+      finishedGoodId: true,
+      plannedQty: true,
+      outputMode: true,
+      skuBreakdown: true,
+      consumptionMaterialId: true,
+      rollBreakdown: true,
+      status: true,
+    },
+  });
+  if (!wo || wo.status !== "DRAFT") return [];
+  return loadFabricShortfallsForWo(wo);
 }
 
 const issueSchema = z.object({
@@ -1014,13 +1172,24 @@ const PESAN_TOLAK_KELUAR_BAHAN = {
   BAHAN_WO_DIBATALKAN: 'Perintah kerja ini sudah dibatalkan, jadi bahan tidak bisa dikeluarkan.',
   BAHAN_WO_SELESAI: 'Perintah kerja ini sudah menerima barang jadi atau selesai, jadi bahan tidak bisa dikeluarkan lagi.',
   STOK_BAHAN_KURANG: 'Stok bahan tidak mencukupi.',
-  HEADROOM_AKSESORIS: 'Qty aksesoris melebihi headroom dari hasil tahap (BOM × qty OK).',
+  KAIN_BELUM_CUKUP: 'Kain belum cukup — sama dengan syarat Terbitkan.',
+  HEADROOM_AKSESORIS: 'Qty aksesoris melebihi jatah dari hasil tahap (BOM × qty OK) untuk WO ini.',
+  CUSTODY_DITUTUP: 'Custody aksesori WO ini sudah ditutup. Buka lagi custody dulu untuk mencatat pergerakan bahan.',
+  PEMASOK_BUKAN_WO: 'Pemasok penerima atau langkah tidak ada di WO ini.',
   ROLL_KURANG_DARI_KAIN: 'Total roll kurang dari qty kain yang dikeluarkan.',
   ROLL_TIDAK_CUKUP: 'Roll yang dipilih tidak cukup untuk qty kain yang dikeluarkan.',
 } as const;
 
-/** Rincian penolakan yang ikut ke layar (nama barang, qty roll vs kain). */
-type RincianTolakKeluarBahan = { barang?: string; roll?: number; kain?: number; kurang?: number };
+/** Rincian penolakan yang ikut ke layar (nama barang, qty roll vs kain, daftar shortfall kain). */
+type RincianTolakKeluarBahan = {
+  barang?: string;
+  roll?: number;
+  /** Qty kain pada penolakan roll (bukan daftar shortfall). */
+  kain?: number;
+  kurang?: number;
+  /** Daftar shortfall kain (#576) — terpisah dari `kain` angka pada error roll. */
+  daftarKain?: FabricShortfall[];
+};
 
 function tolakKeluarBahan(
   code: keyof typeof PESAN_TOLAK_KELUAR_BAHAN,
@@ -1061,7 +1230,7 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
     }
 
     // Row-lock WO before headroom + issue write (CUSTODY accessory race).
-    await tx.$queryRaw`SELECT \`id\` FROM \`WorkOrder\` WHERE \`id\` = ${validated.woId} FOR UPDATE`;
+    await lockWorkOrder(tx, validated.woId);
 
     const wo = await tx.workOrder.findUnique({
       where: { id: data.woId },
@@ -1073,7 +1242,12 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
         consumptionMaterialId: true,
         rollBreakdown: true,
         custodyMode: true,
+        custodyClosedAt: true,
         vendorId: true,
+        finishedGoodId: true,
+        plannedQty: true,
+        outputMode: true,
+        skuBreakdown: true,
         steps: { select: { id: true, sequence: true, supplierId: true }, orderBy: { sequence: "asc" } },
       },
     });
@@ -1083,54 +1257,51 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
     if (!['DRAFT', 'ISSUED', 'IN_PRODUCTION'].includes(wo.status)) {
       throw tolakKeluarBahan('BAHAN_WO_SELESAI');
     }
+    if (wo.custodyClosedAt) throw tolakKeluarBahan('CUSTODY_DITUTUP');
+
+    // Any issue from a DRAFT puts the WO in production, so it must pass the Terbitkan gate (#576).
+    // Issuing accessories first would otherwise start a WO whose fabric is not there.
+    const dariDraf = wo.status === "DRAFT";
+    if (dariDraf) {
+      const kain = await loadFabricShortfallsForWo(wo, tx);
+      if (kain.length > 0) {
+        throw tolakKeluarBahan(
+          "KAIN_BELUM_CUKUP",
+          { daftarKain: kain, barang: kain[0].itemName, kurang: kain[0].shortfall },
+          PESAN_TOLAK_KELUAR_BAHAN.KAIN_BELUM_CUKUP,
+        );
+      }
+    }
 
     const receivingSupplierId = validated.supplierId ?? wo.vendorId;
+    if (receivingSupplierId !== wo.vendorId && !wo.steps.some((s) => s.supplierId === receivingSupplierId)) {
+      throw tolakKeluarBahan('PEMASOK_BUKAN_WO');
+    }
+    if (validated.stepId && !wo.steps.some((s) => s.id === validated.stepId)) {
+      throw tolakKeluarBahan('PEMASOK_BUKAN_WO');
+    }
 
     if (wo.custodyMode === "CUSTODY" && validated.issueType === "ACCESSORIES") {
-      const planLines = parseConsumptionPlan(wo.consumptionPlan) as Array<Record<string, unknown>>;
       const stageEvents = await tx.workOrderStageEvent.findMany({
         where: { woId: validated.woId },
-        select: { stepId: true, disposition: true, qtyConfirmed: true },
+        select: { stepId: true, disposition: true, qtyConfirmed: true, kind: true, voidedAt: true },
       });
       const existingIssues = await tx.materialIssue.findMany({
         where: { woId: validated.woId, issueType: "ACCESSORIES" },
-        select: { supplierId: true, items: true },
+        select: { id: true, issueType: true, supplierId: true, items: true, acknowledged: true },
       });
-      const issuedRows = existingIssues.flatMap((iss) =>
-        barisPengeluaran(iss.items).map((b) => ({
-          itemId: b.itemId,
-          supplierId: iss.supplierId ?? wo.vendorId,
-          qty: Number(b.qty),
-        }))
-      );
-      for (const item of validated.items) {
-        const line = planLines.find((p) => p.itemId === item.itemId);
-        if (!line || line.itemType !== "ACCESSORIES") continue;
-        const unlockStepId = typeof line.unlockAfterStepId === "string" ? line.unlockAfterStepId : null;
-        if (!unlockStepId) continue;
-        const unlockOk = sumOkQtyForStep(
-          stageEvents.map((e) => ({
-            stepId: e.stepId,
-            disposition: e.disposition,
-            qtyConfirmed: Number(e.qtyConfirmed),
-          })),
-          unlockStepId
-        );
-        const already = sumIssuedForKey(issuedRows, item.itemId, receivingSupplierId);
-        const headroom = accessoryHeadroom({
-          planLine: {
-            itemId: item.itemId,
-            itemType: "ACCESSORIES",
-            qtyRequired: Number(line.qtyRequired) || 0,
-            wastePercent: Number(line.wastePercent) || 0,
-            unlockAfterStepId: unlockStepId,
-          },
-          unlockOkQty: unlockOk,
-          issuedQty: already,
-        });
-        if (item.qty > headroom) {
-          throw tolakKeluarBahan("HEADROOM_AKSESORIS", { barang: item.itemId });
-        }
+      const headroom = accessoryHeadroomPerItem({
+        planLines: parseCustodyPlan(wo.consumptionPlan),
+        stepIds: wo.steps.map((s) => s.id),
+        events: toStageEvents(stageEvents),
+        issued: toIssueRows(existingIssues, wo.vendorId),
+        returned: await readWoReturns(tx, validated.woId, wo.vendorId),
+      });
+      for (const [itemId, qty] of qtyPerItem(validated.items)) {
+        const sisa = headroom.get(itemId);
+        if (sisa === undefined || qty <= sisa + 1e-9) continue;
+        const nama = await tx.item.findUnique({ where: { id: itemId }, select: { nameId: true } });
+        throw tolakKeluarBahan("HEADROOM_AKSESORIS", { barang: nama?.nameId ?? itemId, kurang: qty - Math.max(0, sisa) });
       }
     }
 
@@ -1385,7 +1556,9 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
       }
     });
     // Stock left the warehouse — resize / drop OPEN Request Item lines to the new uncovered gap.
-    await syncRequestForWo(tx, data.woId);
+    // Straight from a DRAFT there was no Terbitkan to raise the request, so this does it.
+    if (dariDraf) await ensureRequestForWo(tx, data.woId, userId);
+    else await syncRequestForWo(tx, data.woId);
 
     const hasil: HasilKeluarBahan = {
       id: issue.id,
@@ -1708,6 +1881,12 @@ async function receiveFGInner(data: ReceiptFormData, claimedUserId?: string) {
     if (!wo) throw new WorkOrderNotFoundError();
     if (wo.status === 'CANCELLED') throw new ProduksiDitolakError('WO_DIBATALKAN');
     if (wo.status === 'DRAFT') throw new ProduksiDitolakError('WO_BELUM_TERBIT');
+    if (wo.custodyClosedAt) throw new ProduksiDitolakError('CUSTODY_DITUTUP');
+    // An open CUSTODY WO with accessories out stays PARTIAL at target; Tutup custody completes it.
+    const tahanDiCustody =
+      wo.custodyMode === 'CUSTODY' &&
+      wo.status !== 'COMPLETED' &&
+      (await tx.materialIssue.count({ where: { woId: data.woId, issueType: 'ACCESSORIES' } })) > 0;
 
     const docNumber = await generateDocNumber('RECEIPT', tx);
 
@@ -1759,7 +1938,7 @@ async function receiveFGInner(data: ReceiptFormData, claimedUserId?: string) {
     const meetsTarget = newActualQty >= plannedQty;
     // A WO closed short by `completeWorkOrder` stays COMPLETED when a late receipt still
     // leaves it under plan, instead of dropping back to PARTIAL with a null completedAt.
-    const completedNow = meetsTarget || wo.status === 'COMPLETED';
+    const completedNow = (meetsTarget && !tahanDiCustody) || wo.status === 'COMPLETED';
     const completedAt = completedNow ? (wo.completedAt ?? new Date()) : null;
     let actualLeadDays: number | undefined;
     if (
@@ -2038,17 +2217,25 @@ export async function cancelWorkOrder(
           custodyMode: true,
           custodyClosedAt: true,
           receipts: { select: { id: true }, take: 1 },
-          issues: { select: { items: true } },
+          issues: { select: { items: true, issueType: true } },
         },
       });
       if (!found) return { ok: false, code: 'WO_TIDAK_DITEMUKAN' };
       if (found.status === 'CANCELLED') return { ok: false, code: 'WO_SUDAH_DIBATALKAN' };
       if (found.receipts.length > 0) return { ok: false, code: 'WO_SUDAH_ADA_PENERIMAAN' };
-      if (found.custodyMode === "CUSTODY" && !found.custodyClosedAt) {
+      const aksesoriKeluar = found.issues.filter((i) => i.issueType === 'ACCESSORIES');
+      if (found.custodyMode === "CUSTODY" && !found.custodyClosedAt && aksesoriKeluar.length > 0) {
         return { ok: false, code: "WO_CUSTODY_BELUM_TUTUP" };
       }
       if (found.issues.length > 0) {
-        const diCmt = bahanMasihDiCmt(await bacaSisaBahanWo(tx, id, found.issues));
+        // After Tutup the accessory residual is settled by debit notes/waivers, not by a return.
+        const aksesoriSelesai =
+          found.custodyMode === 'CUSTODY' && found.custodyClosedAt
+            ? new Set(aksesoriKeluar.flatMap((i) => barisPengeluaran(i.items).map((b) => b.itemId)))
+            : new Set<string>();
+        const diCmt = bahanMasihDiCmt(await bacaSisaBahanWo(tx, id, found.issues)).filter(
+          (d) => !aksesoriSelesai.has(d.itemId)
+        );
         if (diCmt.length > 0) {
           const barang = await tx.item.findMany({
             where: { id: { in: diCmt.map((d) => d.itemId) } },
@@ -2112,6 +2299,8 @@ export type KembalikanBahanInput = {
   catatan?: string;
   /** Kunci idempotensi per isian formulir (dibuat sekali di layar, dipakai ulang saat simpan diulang). */
   kunci: string;
+  /** Pemasok yang mengembalikan (wajib bila bahannya dipegang lebih dari satu pemasok). */
+  supplierId?: string | null;
 };
 
 export type KembalikanBahanResult =
@@ -2147,6 +2336,7 @@ export async function kembalikanBahan(data: KembalikanBahanInput): Promise<Kemba
       catatan: typeof data.catatan === 'string' ? data.catatan : null,
       kunci,
       userId: session.user.id,
+      supplierId: typeof data.supplierId === 'string' && data.supplierId ? data.supplierId : null,
     });
     if (hasil.ok && !hasil.ulangan) {
       revalidatePath(`/backoffice/work-orders/${woId}`);
@@ -2163,6 +2353,44 @@ export async function kembalikanBahan(data: KembalikanBahanInput): Promise<Kemba
 export async function getBahanWo(woId: string): Promise<RingkasanBahanWo | null> {
   await wajibBolehBaca(IZIN_BACA_WO);
   return ringkasanBahanWo(woId);
+}
+
+/**
+ * Sisa jatah aksesori per barang untuk WO (issued − returned semua pemasok), sama dengan penjaga
+ * `issueMaterials`. `null` bila WO bukan CUSTODY; barang tanpa batas tahap tidak ikut.
+ * `supplierId` diabaikan (jatah tidak per penerima) — tetap diterima agar pemanggil lama tidak pecah.
+ */
+export async function getSisaJatahAksesori(
+  woId: string,
+  _supplierId?: string | null
+): Promise<{ supplierId: string; sisa: Record<string, number> } | null> {
+  void _supplierId;
+  await wajibBolehBaca(IZIN_BACA_WO);
+  const wo = await prisma.workOrder.findUnique({
+    where: { id: woId },
+    select: {
+      custodyMode: true,
+      vendorId: true,
+      consumptionPlan: true,
+      steps: { select: { id: true } },
+      stageEvents: { select: { stepId: true, disposition: true, qtyConfirmed: true, kind: true, voidedAt: true } },
+      issues: {
+        where: { issueType: "ACCESSORIES" },
+        select: { id: true, issueType: true, supplierId: true, items: true, acknowledged: true },
+      },
+    },
+  });
+  if (!wo || wo.custodyMode !== "CUSTODY") return null;
+  const headroom = accessoryHeadroomPerItem({
+    planLines: parseCustodyPlan(wo.consumptionPlan),
+    stepIds: wo.steps.map((s) => s.id),
+    events: toStageEvents(wo.stageEvents),
+    issued: toIssueRows(wo.issues, wo.vendorId),
+    returned: await readWoReturns(prisma, woId, wo.vendorId),
+  });
+  const sisa: Record<string, number> = {};
+  for (const [itemId, h] of headroom) if (Number.isFinite(h)) sisa[itemId] = h;
+  return { supplierId: wo.vendorId, sisa };
 }
 
 const completeReasonSchema = z.string().trim().min(1).max(500);
@@ -2202,7 +2430,11 @@ export async function completeWorkOrder(id: string, userId: string, reason: stri
       where: { id },
       select: { custodyMode: true, custodyClosedAt: true },
     });
-    if (custody?.custodyMode === "CUSTODY" && !custody.custodyClosedAt) {
+    if (
+      custody?.custodyMode === "CUSTODY" &&
+      !custody.custodyClosedAt &&
+      (await tx.materialIssue.count({ where: { woId: id, issueType: "ACCESSORIES" } })) > 0
+    ) {
       throw new Error("Tutup custody dulu sebelum menutup perintah kerja");
     }
 

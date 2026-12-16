@@ -1,6 +1,7 @@
 import { skuMatchKey } from "@/lib/items/sku-match-key";
 import { PAYMENT_TERMS_DAYS_MAX } from "@/lib/purchase-orders/payment-terms";
-import { bulatkanTarifPpn, hitungTotalPo } from "@/lib/purchase-orders/ppn";
+import { temukanBarisGanda } from "@/lib/purchase-orders/baris-ganda";
+import { bulatkanTarifPpn, hitungTotalPo, modeDariBarisSeragam } from "@/lib/purchase-orders/ppn";
 import {
   PO_IMPORT_MAX_GROUP_LENGTH,
   PO_IMPORT_MAX_LINE_NOTES_LENGTH,
@@ -404,9 +405,32 @@ export function validatePoImport(
       }
     }
 
+    const ppnModeGroup =
+      plannedLines.length > 0 ? modeDariBarisSeragam(plannedLines) : modeDariBarisSeragam(previewLines);
+    if (plannedLines.length > 0 && ppnModeGroup == null) {
+      push("PPN_CAMPUR", first, "ppnIncluded");
+    }
+    const ganda = temukanBarisGanda(
+      plannedLines.map((l, idx) => ({
+        itemId: l.itemId,
+        variantSku: l.variantSku,
+        price: l.price,
+        baris: idx + 1,
+      })),
+    );
+    if (ganda.hargaSama.length > 0) {
+      push(
+        "SKU_GANDA_HARGA_SAMA",
+        first,
+        "itemSku",
+        ganda.hargaSama.map((p) => `baris ${p.barisA}+${p.barisB}`).join(", "),
+      );
+    }
+
     const totals = hitungTotalPo(
       previewLines.map((l) => ({ qty: l.qty, price: l.price, ppnIncluded: l.ppnIncluded })),
       roundedPpn,
+      { ppnMode: ppnModeGroup },
     );
 
     const effectiveTerms =
@@ -435,7 +459,7 @@ export function validatePoImport(
       continue;
     }
 
-    if (supplier && parsedEtaFirst.ok && parsedTermsFirst.ok && parsedDueFirst.ok) {
+    if (supplier && parsedEtaFirst.ok && parsedTermsFirst.ok && parsedDueFirst.ok && ppnModeGroup) {
       plannedOrders.push({
         poGroup,
         supplierId: supplier.id,
@@ -445,6 +469,7 @@ export function validatePoImport(
         paymentDueDate: parsedDueFirst.value,
         notes: first.notes || undefined,
         terms: first.terms || undefined,
+        ppnMode: ppnModeGroup,
         items: plannedLines,
       });
     }

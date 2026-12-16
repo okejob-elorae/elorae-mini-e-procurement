@@ -138,6 +138,8 @@ type PODetailRow = {
    */
   paymentJournalPending?: { reason: string | null; role: string | null } | null;
   ppnRatePercent?: unknown;
+  /** Header PPN mode (#594); null = legacy PO before one-mode-per-PO. */
+  ppnMode?: "INCLUSIVE" | "EXCLUSIVE" | "NONE" | null;
   closedAt?: Date | null;
   closedById?: string | null;
   closeReason?: string | null;
@@ -219,6 +221,7 @@ export function serializePODetail(po: PODetailRow) {
     paymentJournalStandingWhileUnpaid: po.paymentJournalStandingWhileUnpaid ?? false,
     paymentJournalPending: po.paymentJournalPending ?? null,
     ppnRatePercent: toNum(po.ppnRatePercent) ?? null,
+    ppnMode: po.ppnMode ?? null,
     closedAt: toIso(po.closedAt),
     closedById: po.closedById ?? null,
     closeReason: po.closeReason ?? null,

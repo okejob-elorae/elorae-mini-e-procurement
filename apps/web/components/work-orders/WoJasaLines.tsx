@@ -208,16 +208,23 @@ export function WoJasaLines({
   );
 }
 
-export function jasaLinesValid(steps: WoJasaLineForm[]): boolean {
-  return steps.length > 0 && steps.every((s) => !!s.supplierId && !!s.serviceTypeId);
+/**
+ * Minimal one service step with a type. Supplier may be empty when the header
+ * vendor will cover it (#604); pass `headerVendorId` so empty-step rows still count.
+ */
+export function jasaLinesValid(steps: WoJasaLineForm[], headerVendorId = ""): boolean {
+  const usable = steps.filter((s) => !!s.serviceTypeId);
+  if (usable.length === 0) return false;
+  return usable.every((s) => !!s.supplierId || !!headerVendorId);
 }
 
-export function toWriterSteps(steps: WoJasaLineForm[]) {
+/** Steps with a type; empty supplier falls back to the header vendor (#604). */
+export function toWriterSteps(steps: WoJasaLineForm[], headerVendorId = "") {
   return steps
-    .filter((s) => s.supplierId && s.serviceTypeId)
+    .filter((s) => s.serviceTypeId && (s.supplierId || headerVendorId))
     .map((step, idx) => ({
       sequence: idx + 1,
-      supplierId: step.supplierId,
+      supplierId: step.supplierId || headerVendorId,
       serviceTypeId: step.serviceTypeId,
       stepName: step.stepName || undefined,
       servicePrice: Number(step.servicePrice || 0),

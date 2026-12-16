@@ -1,46 +1,33 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { prisma } from "@elorae/db";
 import { auth } from "@/lib/auth";
 import { hasPermission, PERMISSIONS } from "@/lib/rbac";
 import { runSerializable } from "@/lib/db/tx-retry";
+import { computeActualLeadDays } from "@/lib/leadtime/calculations";
 import {
-  sumOkQtyForStep,
   validateStageEventInput,
+  wouldVoidBreakLaterSteps,
   type StageEventInput,
 } from "@/lib/production/stage-events";
-import { barisHargaPengeluaran } from "@/lib/production/kembali-bahan";
-import {
-  custodyCloseGate,
-  projectAccessoryCustody,
-  type CustodyIssueRow,
-  type CustodyPlanLine,
-  type CustodyProjectionRow,
-  type CustodyWaiverRow,
-} from "@/lib/production/cmt-accessory-custody";
+import { custodyCloseGate, type CustodyProjectionRow } from "@/lib/production/cmt-accessory-custody";
+import { loadCustodyProjection, lockWorkOrder, toStageEvents } from "@/lib/production/custody-reader";
 
-function parsePlan(raw: unknown): CustodyPlanLine[] {
-  let arr: unknown = raw;
-  if (typeof raw === "string") {
-    try {
-      arr = JSON.parse(raw);
-    } catch {
-      return [];
-    }
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const EPS = 0.005;
+const IZIN_BACA_WO = [PERMISSIONS.WORK_ORDERS_VIEW, PERMISSIONS.WORK_ORDERS_CREATE, PERMISSIONS.WORK_ORDERS_MANAGE];
+const IZIN_BACA_TAGIHAN = [PERMISSIONS.VENDOR_BILLS_VIEW, PERMISSIONS.VENDOR_BILLS_MANAGE];
+const alasanSchema = z.string().trim().min(1).max(191);
+
+async function sesiDengan(izin: readonly string[]) {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("Unauthorized");
+  if (!izin.some((p) => hasPermission(session.user.permissions ?? [], p))) {
+    throw Object.assign(new Error("Forbidden"), { status: 403 });
   }
-  if (!Array.isArray(arr)) return [];
-  return arr
-    .filter((x): x is Record<string, unknown> => !!x && typeof x === "object")
-    .map((x) => ({
-      itemId: String(x.itemId ?? ""),
-      itemType: String(x.itemType ?? ""),
-      qtyRequired: Number(x.qtyRequired) || 0,
-      wastePercent: Number(x.wastePercent) || 0,
-      unlockAfterStepId: typeof x.unlockAfterStepId === "string" ? x.unlockAfterStepId : null,
-      consumedByStepId: typeof x.consumedByStepId === "string" ? x.consumedByStepId : null,
-    }))
-    .filter((x) => x.itemId);
+  return session;
 }
 
 export type ConfirmStageResult =
@@ -58,18 +45,21 @@ export async function confirmWorkOrderStageEvent(
 
   try {
     return await runSerializable(async (tx) => {
-      await tx.$queryRaw`SELECT \`id\` FROM \`WorkOrder\` WHERE \`id\` = ${input.woId} FOR UPDATE`;
+      await lockWorkOrder(tx, input.woId);
       const wo = await tx.workOrder.findUnique({
         where: { id: input.woId },
         select: {
           id: true,
-          custodyMode: true,
           status: true,
+          custodyClosedAt: true,
           steps: { select: { id: true, sequence: true, supplierId: true }, orderBy: { sequence: "asc" } },
         },
       });
       if (!wo) return { ok: false, code: "WO_TIDAK_DITEMUKAN" };
+      // A draft's steps are recreated on edit, which would cascade its events away.
+      if (wo.status === "DRAFT") return { ok: false, code: "WO_DRAF" };
       if (wo.status === "CANCELLED" || wo.status === "COMPLETED") return { ok: false, code: "WO_STATUS" };
+      if (wo.custodyClosedAt) return { ok: false, code: "CUSTODY_DITUTUP" };
 
       const existingKey = await tx.workOrderStageEvent.findUnique({
         where: { idempotencyKey: input.idempotencyKey },
@@ -82,17 +72,9 @@ export async function confirmWorkOrderStageEvent(
 
       const prior = await tx.workOrderStageEvent.findMany({
         where: { woId: input.woId },
-        select: { stepId: true, disposition: true, qtyConfirmed: true },
+        select: { stepId: true, disposition: true, qtyConfirmed: true, kind: true, voidedAt: true },
       });
-      const refuse = validateStageEventInput(
-        wo.steps,
-        prior.map((e) => ({
-          stepId: e.stepId,
-          disposition: e.disposition,
-          qtyConfirmed: Number(e.qtyConfirmed),
-        })),
-        input
-      );
+      const refuse = validateStageEventInput(wo.steps, toStageEvents(prior), input);
       if (refuse) return { ok: false, code: refuse };
 
       const row = await tx.workOrderStageEvent.create({
@@ -145,6 +127,75 @@ export async function confirmWorkOrderStageEvent(
   }
 }
 
+/**
+ * Audited void of a stage event: the row stays (with who, when and why) and drops out of every sum.
+ * Refused when a later step's effective OK would then exceed this step's.
+ */
+export async function voidWorkOrderStageEvent(args: {
+  eventId: string;
+  reason: string;
+}): Promise<{ ok: true } | { ok: false; code: string }> {
+  const session = await auth();
+  if (!session?.user?.id || !hasPermission(session.user.permissions ?? [], PERMISSIONS.WORK_ORDERS_MANAGE)) {
+    return { ok: false, code: "TANPA_AKSES" };
+  }
+  const alasan = alasanSchema.safeParse(args.reason);
+  if (!alasan.success) return { ok: false, code: "ALASAN_WAJIB" };
+  const actorId = session.user.id;
+  const ev = await prisma.workOrderStageEvent.findUnique({ where: { id: args.eventId }, select: { woId: true } });
+  if (!ev) return { ok: false, code: "TIDAK_DITEMUKAN" };
+
+  try {
+    return await runSerializable(async (tx) => {
+      await lockWorkOrder(tx, ev.woId);
+      const wo = await tx.workOrder.findUnique({
+        where: { id: ev.woId },
+        select: {
+          custodyClosedAt: true,
+          steps: { select: { id: true, sequence: true, supplierId: true } },
+          stageEvents: { select: { id: true, stepId: true, disposition: true, qtyConfirmed: true, kind: true, voidedAt: true } },
+        },
+      });
+      if (!wo) return { ok: false, code: "WO_TIDAK_DITEMUKAN" };
+      if (wo.custodyClosedAt) return { ok: false, code: "CUSTODY_DITUTUP" };
+      const target = wo.stageEvents.find((e) => e.id === args.eventId);
+      if (!target) return { ok: false, code: "TIDAK_DITEMUKAN" };
+      if (target.voidedAt) return { ok: true };
+      const events = wo.stageEvents.map((e) => ({ ...toStageEvents([e])[0]!, id: e.id }));
+      if (
+        wouldVoidBreakLaterSteps({
+          steps: wo.steps,
+          events,
+          voidEventId: args.eventId,
+          getEventId: (e) => e.id,
+        })
+      ) {
+        return { ok: false, code: "TAHAP_BERIKUT_LEBIH" };
+      }
+      await tx.workOrderStageEvent.update({
+        where: { id: args.eventId },
+        data: { voidedAt: new Date(), voidedById: actorId, voidReason: alasan.data },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: actorId,
+          action: "WO_STAGE_EVENT_VOIDED",
+          entityType: "WorkOrder",
+          entityId: ev.woId,
+          reason: alasan.data,
+          changes: { eventId: args.eventId, stepId: target.stepId, qty: Number(target.qtyConfirmed) },
+        },
+      });
+      return { ok: true };
+    });
+  } catch (e) {
+    console.error("[voidWorkOrderStageEvent]", e);
+    return { ok: false, code: "GAGAL" };
+  } finally {
+    revalidatePath(`/backoffice/work-orders/${ev.woId}`);
+  }
+}
+
 export async function acknowledgeMaterialIssue(args: {
   issueId: string;
   ackPhotoUrl?: string | null;
@@ -153,155 +204,49 @@ export async function acknowledgeMaterialIssue(args: {
   if (!session?.user?.id || !hasPermission(session.user.permissions ?? [], PERMISSIONS.WORK_ORDERS_MANAGE)) {
     return { ok: false, code: "TANPA_AKSES" };
   }
-  const issue = await prisma.materialIssue.findUnique({
-    where: { id: args.issueId },
-    select: { id: true, woId: true, acknowledged: true },
-  });
+  const issue = await prisma.materialIssue.findUnique({ where: { id: args.issueId }, select: { woId: true } });
   if (!issue) return { ok: false, code: "TIDAK_DITEMUKAN" };
-  if (issue.acknowledged) return { ok: true };
-  await prisma.materialIssue.update({
-    where: { id: issue.id },
-    data: {
-      acknowledged: true,
-      ackAt: new Date(),
-      ackPhotoUrl: args.ackPhotoUrl?.trim() || null,
-    },
-  });
+  try {
+    await runSerializable(async (tx) => {
+      // Serializes with Tutup, which reads the acknowledged flags in its own transaction.
+      await lockWorkOrder(tx, issue.woId);
+      await tx.materialIssue.updateMany({
+        where: { id: args.issueId, acknowledged: false },
+        data: { acknowledged: true, ackAt: new Date(), ackPhotoUrl: args.ackPhotoUrl?.trim() || null },
+      });
+    });
+  } catch (e) {
+    console.error("[acknowledgeMaterialIssue]", e);
+    return { ok: false, code: "GAGAL" };
+  }
   revalidatePath(`/backoffice/work-orders/${issue.woId}`);
   return { ok: true };
 }
 
-async function loadCustodyProjection(woId: string): Promise<{
-  custodyMode: "LEGACY" | "CUSTODY";
-  custodyClosedAt: Date | null;
-  rows: CustodyProjectionRow[];
-  steps: Array<{ id: string; sequence: number; supplierId: string; stepName: string | null }>;
-  stageOk: Record<string, number>;
-  unackIssues: Array<{ id: string; supplierId: string; docHint: string }>;
-} | null> {
-  const wo = await prisma.workOrder.findUnique({
-    where: { id: woId },
-    select: {
-      custodyMode: true,
-      custodyClosedAt: true,
-      consumptionPlan: true,
-      steps: {
-        select: { id: true, sequence: true, supplierId: true, stepName: true },
-        orderBy: { sequence: "asc" },
-      },
-      issues: {
-        select: { id: true, issueType: true, supplierId: true, items: true, acknowledged: true },
-      },
-      receipts: { select: { qtyReceived: true } },
-      stageEvents: {
-        select: { stepId: true, disposition: true, qtyConfirmed: true, kind: true },
-      },
-    },
-  });
-  if (!wo) return null;
-
-  const planLines = parsePlan(wo.consumptionPlan);
-  const handoffOkByStepId: Record<string, number> = {};
-  const allOkEvents = wo.stageEvents.map((e) => ({
-    stepId: e.stepId,
-    disposition: e.disposition,
-    qtyConfirmed: Number(e.qtyConfirmed),
-  }));
-  // Consume base uses receiver handoffs only; unlock headroom counts every OK (incl. unlock reports).
-  const handoffOnly = wo.stageEvents
-    .filter((e) => e.kind === "HANDOFF")
-    .map((e) => ({
-      stepId: e.stepId,
-      disposition: e.disposition,
-      qtyConfirmed: Number(e.qtyConfirmed),
-    }));
-  for (const step of wo.steps) {
-    handoffOkByStepId[step.id] = sumOkQtyForStep(handoffOnly, step.id);
-  }
-  // Unlock headroom for issue writers uses all OK events (see issueMaterials).
-  void allOkEvents;
-
-  const issues: CustodyIssueRow[] = [];
-  for (const iss of wo.issues) {
-    const supplierId = iss.supplierId ?? "";
-    for (const b of barisHargaPengeluaran(iss.items)) {
-      issues.push({
-        id: iss.id,
-        supplierId,
-        itemId: b.itemId,
-        qty: Number(b.qty),
-        unitCost: b.harga ? Number(b.harga) : 0,
-        acknowledged: iss.acknowledged,
-        issueType: iss.issueType,
-      });
-    }
-  }
-
-  const returns = await prisma.stockAdjustment.findMany({
-    where: { source: "WO_MATERIAL_RETURN", externalRef: woId },
-    select: { itemId: true, qtyChange: true },
-  });
-  // Legacy returns are WO-scoped without supplier; attribute to header issues' suppliers via item only → use first issue supplier for item.
-  const supplierByItem = new Map<string, string>();
-  for (const i of issues) {
-    if (!supplierByItem.has(i.itemId) && i.supplierId) supplierByItem.set(i.itemId, i.supplierId);
-  }
-  const returnRows = returns.map((r) => ({
-    supplierId: supplierByItem.get(r.itemId) ?? "",
-    itemId: r.itemId,
-    qty: Math.abs(Number(r.qtyChange)),
-  }));
-
-  const waiversDb = await prisma.cmtMaterialClaimWaiver.findMany({
-    where: { woId },
-    select: { supplierId: true, itemId: true, qty: true },
-  });
-  const waivers: CustodyWaiverRow[] = waiversDb.map((w) => ({
-    supplierId: w.supplierId,
-    itemId: w.itemId,
-    qty: Number(w.qty),
-  }));
-
-  const fgQtyReceived = wo.receipts.reduce((s, r) => s + Number(r.qtyReceived), 0);
-  const rows = projectAccessoryCustody({
-    planLines,
-    steps: wo.steps,
-    handoffOkByStepId,
-    fgQtyReceived,
-    issues,
-    returns: returnRows,
-    waivers,
-  });
-
-  const unackIssues = wo.issues
-    .filter((i) => i.issueType === "ACCESSORIES" && !i.acknowledged)
-    .map((i) => ({ id: i.id, supplierId: i.supplierId ?? "", docHint: i.id.slice(-8) }));
-
-  return {
-    custodyMode: wo.custodyMode,
-    custodyClosedAt: wo.custodyClosedAt,
-    rows,
-    steps: wo.steps,
-    stageOk: handoffOkByStepId,
-    unackIssues,
-  };
-}
-
 export async function getWoAccessoryCustody(woId: string) {
-  const session = await auth();
-  if (!session?.user?.id) throw new Error("Unauthorized");
-  const boleh = [PERMISSIONS.WORK_ORDERS_VIEW, PERMISSIONS.WORK_ORDERS_CREATE, PERMISSIONS.WORK_ORDERS_MANAGE];
-  if (!boleh.some((p) => hasPermission(session.user.permissions ?? [], p))) {
-    throw Object.assign(new Error("Forbidden"), { status: 403 });
-  }
-  const loaded = await loadCustodyProjection(woId);
+  await sesiDengan(IZIN_BACA_WO);
+  const loaded = await loadCustodyProjection(prisma, woId);
   if (!loaded) return null;
   const gate = custodyCloseGate({
     custodyMode: loaded.custodyMode,
     custodyClosedAt: loaded.custodyClosedAt,
     rows: loaded.rows,
   });
-  return { ...loaded, gate };
+  const claims = await prisma.cmtMaterialClaim.findMany({
+    where: { woId },
+    orderBy: { finalizedAt: "asc" },
+    select: { id: true, docNumber: true, supplierId: true, status: true, totalAmount: true, openAmount: true, appliedAmount: true },
+  });
+  return {
+    ...loaded,
+    gate,
+    claims: claims.map((c) => ({
+      ...c,
+      totalAmount: Number(c.totalAmount),
+      openAmount: Number(c.openAmount),
+      appliedAmount: Number(c.appliedAmount),
+    })),
+  };
 }
 
 export type TutupCustodyResult =
@@ -309,12 +254,11 @@ export type TutupCustodyResult =
   | { ok: false; code: string; blockers?: string[] };
 
 /**
- * Finalize accessory custody. Phase 3a: mark closed when residuals are clear (no money).
- * Phase 3b: also posts CmtMaterialClaim debit notes for chargeable rows (after waive/return).
- * For 3a gates, chargeable must be 0 — so Tutup with money is 3b when we allow posting claims for residual.
- *
- * Implementation: if chargeable > 0 and `postClaims` true, create debit notes then close.
- * Close/cancel callers use gate with chargeable must be explained — for 3b, posting IS explaining.
+ * Finalize accessory custody. Without `postClaims` it only closes when nothing is chargeable; with it
+ * (`cmt_material_claims:decide`), each supplier's chargeable residual becomes a debit note
+ * (`CmtMaterialClaim`), rounded to 2 decimals. Read inside the transaction under the WO lock. A WO
+ * held at PARTIAL by the custody gate (`receiveFG`) becomes COMPLETED here when its target is met,
+ * with lead days to its last receipt.
  */
 export async function tutupCustodyWo(
   woId: string,
@@ -326,83 +270,79 @@ export async function tutupCustodyWo(
   }
   const userId = session.user.id;
   const postClaims = opts?.postClaims === true;
-  if (
-    postClaims &&
-    !hasPermission(session.user.permissions ?? [], PERMISSIONS.CMT_MATERIAL_CLAIMS_DECIDE)
-  ) {
+  if (postClaims && !hasPermission(session.user.permissions ?? [], PERMISSIONS.CMT_MATERIAL_CLAIMS_DECIDE)) {
     return { ok: false, code: "TANPA_AKSES_NOTA_DEBET" };
   }
 
   try {
     return await runSerializable(async (tx) => {
-      await tx.$queryRaw`SELECT \`id\` FROM \`WorkOrder\` WHERE \`id\` = ${woId} FOR UPDATE`;
-      const loaded = await loadCustodyProjection(woId);
+      await lockWorkOrder(tx, woId);
+      const loaded = await loadCustodyProjection(tx, woId);
       if (!loaded) return { ok: false, code: "WO_TIDAK_DITEMUKAN" };
 
-      if (!postClaims) {
-        const gate = custodyCloseGate({
-          custodyMode: loaded.custodyMode,
-          custodyClosedAt: loaded.custodyClosedAt,
-          rows: loaded.rows,
-        });
-        if (!gate.canTutup) {
-          return { ok: false, code: "GATE", blockers: gate.blockers };
-        }
-        await tx.workOrder.update({
-          where: { id: woId },
-          data: { custodyClosedAt: new Date(), custodyClosedById: userId },
-        });
-        return { ok: true, claimIds: [] };
-      }
-
-      // 3b: unack still blocks; unexplained residual becomes debit notes.
-      if (loaded.custodyMode === "LEGACY") return { ok: false, code: "LEGACY_MODE" };
-      if (loaded.custodyClosedAt) return { ok: false, code: "ALREADY_CLOSED" };
-      if (loaded.rows.some((r) => r.unackBlocker)) {
-        return { ok: false, code: "GATE", blockers: ["UNACK_ISSUE"] };
-      }
+      const gate = custodyCloseGate({
+        custodyMode: loaded.custodyMode,
+        custodyClosedAt: loaded.custodyClosedAt,
+        rows: loaded.rows,
+      });
+      const tersisa = gate.blockers.filter((b) => !(postClaims && b === "UNEXPLAINED_RESIDUAL"));
+      if (tersisa.length > 0) return { ok: false, code: "GATE", blockers: tersisa };
 
       const claimIds: string[] = [];
-      const bySupplier = new Map<string, CustodyProjectionRow[]>();
-      for (const row of loaded.rows) {
-        if (row.chargeableQty <= 0) continue;
-        const list = bySupplier.get(row.supplierId) ?? [];
-        list.push(row);
-        bySupplier.set(row.supplierId, list);
-      }
-
-      let seq = 0;
-      for (const [supplierId, lines] of bySupplier) {
-        seq += 1;
-        const totalAmount = lines.reduce((s, l) => s + l.chargeableRp, 0);
-        const docNumber = `NDB/${woId.slice(-6)}/${supplierId.slice(-4)}/${seq}`;
-        const claim = await tx.cmtMaterialClaim.create({
-          data: {
-            docNumber,
-            woId,
-            supplierId,
-            status: "DISETUJUI",
-            totalAmount,
-            openAmount: totalAmount,
-            appliedAmount: 0,
-            finalizedById: userId,
-            lines: {
-              create: lines.map((l) => ({
-                itemId: l.itemId,
-                qty: l.chargeableQty,
-                unitCost: l.avgUnitCost,
-                amount: l.chargeableRp,
-              })),
+      if (postClaims) {
+        const bySupplier = new Map<string, CustodyProjectionRow[]>();
+        for (const row of loaded.rows) {
+          if (row.chargeableQty <= EPS) continue;
+          const list = bySupplier.get(row.supplierId) ?? [];
+          list.push(row);
+          bySupplier.set(row.supplierId, list);
+        }
+        // Numbered after every claim the WO ever had, so reopening and closing again never reuses a number.
+        let seq = await tx.cmtMaterialClaim.count({ where: { woId } });
+        for (const [supplierId, lines] of bySupplier) {
+          seq += 1;
+          const baris = lines.map((l) => ({
+            itemId: l.itemId,
+            qty: l.chargeableQty,
+            unitCost: round2(l.avgUnitCost),
+            amount: round2(l.chargeableRp),
+          }));
+          const totalAmount = round2(baris.reduce((s, l) => s + l.amount, 0));
+          const claim = await tx.cmtMaterialClaim.create({
+            data: {
+              docNumber: `NDB/${woId.slice(-6)}/${supplierId.slice(-4)}/${seq}`,
+              woId,
+              supplierId,
+              status: "DISETUJUI",
+              totalAmount,
+              openAmount: totalAmount,
+              appliedAmount: 0,
+              finalizedById: userId,
+              lines: { create: baris },
             },
-          },
-          select: { id: true },
-        });
-        claimIds.push(claim.id);
+            select: { id: true },
+          });
+          claimIds.push(claim.id);
+        }
       }
 
+      const selesai = loaded.status === "PARTIAL" && loaded.actualQty >= loaded.plannedQty;
+      const completedAt = loaded.lastReceiptAt ?? new Date();
       await tx.workOrder.update({
         where: { id: woId },
-        data: { custodyClosedAt: new Date(), custodyClosedById: userId },
+        data: {
+          custodyClosedAt: new Date(),
+          custodyClosedById: userId,
+          ...(selesai
+            ? {
+                status: "COMPLETED",
+                completedAt,
+                ...(loaded.actualLeadDays == null && loaded.issuedAt
+                  ? { actualLeadDays: computeActualLeadDays(loaded.issuedAt, completedAt) }
+                  : {}),
+              }
+            : {}),
+        },
       });
       await tx.auditLog.create({
         data: {
@@ -410,7 +350,7 @@ export async function tutupCustodyWo(
           action: "WO_CUSTODY_CLOSED",
           entityType: "WorkOrder",
           entityId: woId,
-          changes: { claimIds },
+          changes: { claimIds, completed: selesai },
         },
       });
       return { ok: true, claimIds };
@@ -423,10 +363,134 @@ export async function tutupCustodyWo(
   }
 }
 
-export async function listStageEvents(woId: string) {
+/**
+ * "Buka lagi custody": cancels the WO's unapplied debit notes (DIBATALKAN) and reopens custody, so a
+ * late receipt, issue or return can be recorded and Tutup run again. Refused while any claim has an
+ * applied amount — void the bill that deducted it first. A WO that Tutup completed drops back to PARTIAL.
+ */
+export async function bukaLagiCustodyWo(args: {
+  woId: string;
+  reason: string;
+}): Promise<{ ok: true } | { ok: false; code: string }> {
   const session = await auth();
-  if (!session?.user?.id) throw new Error("Unauthorized");
-  return prisma.workOrderStageEvent.findMany({
+  if (!session?.user?.id || !hasPermission(session.user.permissions ?? [], PERMISSIONS.CMT_MATERIAL_CLAIMS_DECIDE)) {
+    return { ok: false, code: "TANPA_AKSES" };
+  }
+  const alasan = alasanSchema.safeParse(args.reason);
+  if (!alasan.success) return { ok: false, code: "ALASAN_WAJIB" };
+  const userId = session.user.id;
+  try {
+    return await runSerializable(async (tx) => {
+      await lockWorkOrder(tx, args.woId);
+      const wo = await tx.workOrder.findUnique({
+        where: { id: args.woId },
+        select: { custodyClosedAt: true, status: true },
+      });
+      if (!wo) return { ok: false, code: "WO_TIDAK_DITEMUKAN" };
+      if (!wo.custodyClosedAt) return { ok: false, code: "CUSTODY_BELUM_DITUTUP" };
+      if (wo.status === "CANCELLED") return { ok: false, code: "WO_STATUS" };
+      const ids = (
+        await tx.cmtMaterialClaim.findMany({
+          where: { woId: args.woId, status: { not: "DIBATALKAN" } },
+          select: { id: true },
+          orderBy: { id: "asc" },
+        })
+      ).map((c) => c.id);
+      // Same lock createVendorBill takes before applying a claim.
+      for (const id of ids) await tx.$queryRaw`SELECT \`id\` FROM \`CmtMaterialClaim\` WHERE \`id\` = ${id} FOR UPDATE`;
+      const locked = await tx.cmtMaterialClaim.findMany({ where: { id: { in: ids } }, select: { id: true, appliedAmount: true } });
+      if (locked.some((c) => Number(c.appliedAmount) > EPS)) return { ok: false, code: "NOTA_DEBET_SUDAH_DIPOTONG" };
+      if (ids.length > 0) {
+        await tx.cmtMaterialClaim.updateMany({ where: { id: { in: ids } }, data: { status: "DIBATALKAN", openAmount: 0 } });
+      }
+      await tx.workOrder.update({
+        where: { id: args.woId },
+        data: {
+          custodyClosedAt: null,
+          custodyClosedById: null,
+          ...(wo.status === "COMPLETED" ? { status: "PARTIAL", completedAt: null, actualLeadDays: null } : {}),
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: "WO_CUSTODY_REOPENED",
+          entityType: "WorkOrder",
+          entityId: args.woId,
+          reason: alasan.data,
+          changes: { cancelledClaimIds: ids, statusBefore: wo.status },
+        },
+      });
+      return { ok: true };
+    });
+  } catch (e) {
+    console.error("[bukaLagiCustodyWo]", e);
+    return { ok: false, code: "GAGAL" };
+  } finally {
+    revalidatePath(`/backoffice/work-orders/${args.woId}`);
+  }
+}
+
+/** Waive part of a supplier's unexplained accessory residual (audited, reason required). */
+export async function catatPembebasanAksesori(args: {
+  woId: string;
+  supplierId: string;
+  itemId: string;
+  qty: number;
+  reason: string;
+}): Promise<{ ok: true } | { ok: false; code: string; residual?: number }> {
+  const session = await auth();
+  if (!session?.user?.id || !hasPermission(session.user.permissions ?? [], PERMISSIONS.CMT_MATERIAL_CLAIMS_DECIDE)) {
+    return { ok: false, code: "TANPA_AKSES" };
+  }
+  const alasan = alasanSchema.safeParse(args.reason);
+  if (!alasan.success) return { ok: false, code: "ALASAN_WAJIB" };
+  if (!(Number.isFinite(args.qty) && args.qty > 0)) return { ok: false, code: "QTY_TIDAK_VALID" };
+  const userId = session.user.id;
+  try {
+    return await runSerializable(async (tx) => {
+      await lockWorkOrder(tx, args.woId);
+      const loaded = await loadCustodyProjection(tx, args.woId);
+      if (!loaded) return { ok: false, code: "WO_TIDAK_DITEMUKAN" };
+      if (loaded.custodyMode !== "CUSTODY") return { ok: false, code: "LEGACY_MODE" };
+      if (loaded.custodyClosedAt) return { ok: false, code: "CUSTODY_DITUTUP" };
+      const row = loaded.rows.find((r) => r.supplierId === args.supplierId && r.itemId === args.itemId);
+      const residual = row?.chargeableQty ?? 0;
+      if (args.qty > residual + EPS) return { ok: false, code: "MELEBIHI_SISA", residual };
+      const w = await tx.cmtMaterialClaimWaiver.create({
+        data: {
+          woId: args.woId,
+          supplierId: args.supplierId,
+          itemId: args.itemId,
+          qty: args.qty,
+          reason: alasan.data,
+          createdById: userId,
+        },
+        select: { id: true },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: "WO_ACCESSORY_WAIVED",
+          entityType: "WorkOrder",
+          entityId: args.woId,
+          reason: alasan.data,
+          changes: { waiverId: w.id, supplierId: args.supplierId, itemId: args.itemId, qty: args.qty },
+        },
+      });
+      return { ok: true };
+    });
+  } catch (e) {
+    console.error("[catatPembebasanAksesori]", e);
+    return { ok: false, code: "GAGAL" };
+  } finally {
+    revalidatePath(`/backoffice/work-orders/${args.woId}`);
+  }
+}
+
+export async function listStageEvents(woId: string) {
+  await sesiDengan(IZIN_BACA_WO);
+  const rows = await prisma.workOrderStageEvent.findMany({
     where: { woId },
     orderBy: { confirmedAt: "asc" },
     select: {
@@ -441,15 +505,18 @@ export async function listStageEvents(woId: string) {
       notes: true,
       confirmedAt: true,
       idempotencyKey: true,
+      reworkToStepId: true,
+      voidedAt: true,
+      voidReason: true,
     },
   });
+  return rows.map((r) => ({ ...r, qtyConfirmed: Number(r.qtyConfirmed) }));
 }
 
 /** Open debit notes for a supplier (for VendorBill deduction picker). */
 export async function listOpenCmtMaterialClaims(supplierId: string) {
-  const session = await auth();
-  if (!session?.user?.id) throw new Error("Unauthorized");
-  return prisma.cmtMaterialClaim.findMany({
+  await sesiDengan(IZIN_BACA_TAGIHAN);
+  const rows = await prisma.cmtMaterialClaim.findMany({
     where: {
       supplierId,
       status: { in: ["DISETUJUI", "SEBAGIAN"] },
@@ -459,10 +526,20 @@ export async function listOpenCmtMaterialClaims(supplierId: string) {
       id: true,
       docNumber: true,
       woId: true,
+      wo: { select: { docNumber: true } },
       openAmount: true,
       totalAmount: true,
       status: true,
     },
     orderBy: { finalizedAt: "asc" },
   });
+  return rows.map((r) => ({
+    id: r.id,
+    docNumber: r.docNumber,
+    woId: r.woId,
+    woDocNumber: r.wo.docNumber,
+    openAmount: Number(r.openAmount),
+    totalAmount: Number(r.totalAmount),
+    status: r.status,
+  }));
 }

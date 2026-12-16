@@ -38,6 +38,16 @@ export async function saveConsumptionRules(
       `Aturan BOM tumpang tindih: satu bahan punya dua aturan yang sama-sama berlaku untuk satu varian (${names.map((n) => n.nameId).join(', ')}). Bedakan warna/ukurannya atau gabungkan.`
     );
   }
+  // Planning takes one unlock/consume pointer per material, so variant-scoped rules of a material must agree.
+  const pointerPerMaterial = new Map<string, string>();
+  for (const r of rules) {
+    const key = `${r.unlockAfterServiceTypeId?.trim() || ''}|${r.consumedByServiceTypeId?.trim() || ''}`;
+    const prior = pointerPerMaterial.get(r.materialId);
+    if (prior !== undefined && prior !== key) {
+      throw new Error('Tahap pembuka dan tahap pemakaian satu bahan harus sama di semua aturan warna/ukurannya.');
+    }
+    pointerPerMaterial.set(r.materialId, key);
+  }
   const colorIds = [...new Set(rules.map((r) => r.colorId).filter((id): id is string => id != null))];
   if (colorIds.length > 0) {
     const found = await prisma.variantColor.count({ where: { id: { in: colorIds } } });

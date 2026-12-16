@@ -44,7 +44,10 @@ vi.mock("@/lib/notifications/events", () => ({
   notifyPOStatusUpdated: vi.fn(),
   notifyPOPaymentToggled: vi.fn(),
 }));
-vi.mock("@/lib/purchase-orders/mutations", () => ({ createPurchaseOrder: mockCreatePurchaseOrder }));
+vi.mock("@/lib/purchase-orders/mutations", async (importOriginal) => {
+  const asli = await importOriginal<typeof import("@/lib/purchase-orders/mutations")>();
+  return { ...asli, createPurchaseOrder: mockCreatePurchaseOrder };
+});
 vi.mock("@/lib/purchase-orders/queries", () => ({ listPOs: vi.fn(), getPOById: vi.fn() }));
 vi.mock("@/lib/items/validate-variant-lines", () => ({
   assertLinesVariantSkusMatchItemDefinitions: vi.fn(),
@@ -151,7 +154,7 @@ describe("updatePO payment terms", () => {
   });
 
   it("refuses changed terms on a paid PO inside the edit's transaction, writing nothing", async () => {
-    mockPoFindUnique.mockResolvedValue({ status: "DRAFT", paidAt: new Date(), paymentTermsDays: 30 });
+    mockPoFindUnique.mockResolvedValue({ status: "DRAFT", paidAt: new Date(), paymentTermsDays: 30, ppnMode: "EXCLUSIVE" });
     await expect(
       updatePO("po1", { supplierId: "s1", items: [], paymentTermsDays: 60 } as never, "u1")
     ).resolves.toEqual({ ok: false, code: "TERMIN_SUDAH_LUNAS" });
@@ -160,7 +163,7 @@ describe("updatePO payment terms", () => {
   });
 
   it("saves a paid PO whose terms are unchanged", async () => {
-    mockPoFindUnique.mockResolvedValue({ status: "DRAFT", paidAt: new Date(), paymentTermsDays: 30 });
+    mockPoFindUnique.mockResolvedValue({ status: "DRAFT", paidAt: new Date(), paymentTermsDays: 30, ppnMode: "EXCLUSIVE" });
     await expect(
       updatePO("po1", { supplierId: "s1", items: [], paymentTermsDays: 30 } as never, "u1")
     ).resolves.toEqual({ ok: true, id: "po1" });

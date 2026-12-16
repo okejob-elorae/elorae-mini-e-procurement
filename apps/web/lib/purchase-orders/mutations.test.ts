@@ -1,16 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma, seededId, seededIds } from "@elorae/db";
 
-/*
- * PO baru menghitung PPN dari tarif Pengaturan → Pajak dan menyimpannya:
- * `taxAmount`, `grandTotal` = subtotal + PPN, dan `ppnRatePercent` (tarif yang
- * dipakai, supaya PO tidak berubah nilai saat tarif diganti kemudian).
- */
-
 const tarif = vi.hoisted(() => ({ persen: 11 }));
 vi.mock("@/app/actions/settings/ppn", () => ({ getPpnRatePercent: async () => tarif.persen }));
 
-const { createPurchaseOrder } = await import("./mutations");
+const { createPurchaseOrder, PoWriterError } = await import("./mutations");
 
 const url = process.env.DATABASE_URL ?? "";
 const d = url.includes(":3307") || url.includes("api.elorae.cloud") ? describe.skip : describe;
@@ -26,12 +20,6 @@ d("createPurchaseOrder menghitung PPN (test bed only)", () => {
   let poIds: string[] = [];
 
   beforeAll(async () => {
-    userId = "";
-    typeId = "";
-    supplierId = "";
-    uomId = "";
-    kaosId = "";
-    celanaId = "";
     userId = (await prisma.user.create({ data: { email: `po-ppn-${token}@uji.local` }, select: { id: true } })).id;
     typeId = (
       await prisma.supplierType.create({ data: { code: `TPP-${token}`, name: `Jenis PPN ${token}` }, select: { id: true } })
@@ -78,47 +66,52 @@ d("createPurchaseOrder menghitung PPN (test bed only)", () => {
     await prisma.user.deleteMany({ where: { id: seededId(userId) } });
   });
 
-  async function buat() {
+  const barisCampur = () => [
+    { itemId: kaosId, variantSku: undefined, qty: 12, price: 85_000, ppnIncluded: false, uomId },
+    { itemId: celanaId, variantSku: undefined, qty: 10, price: 50_000, ppnIncluded: true, uomId },
+  ];
+
+  async function buatEksklusif() {
     const po = await createPurchaseOrder(
-      {
-        supplierId,
-        items: [
-          { itemId: kaosId, variantSku: undefined, qty: 12, price: 85_000, ppnIncluded: false, uomId },
-          { itemId: celanaId, variantSku: undefined, qty: 10, price: 50_000, ppnIncluded: true, uomId },
-        ],
-      },
+      { supplierId, ppnMode: "EXCLUSIVE", items: barisCampur() },
       userId,
       { applyLeadTime: false },
     );
     poIds.push(po.id);
     return prisma.purchaseOrder.findUniqueOrThrow({
       where: { id: seededId(po.id) },
-      select: { totalAmount: true, taxAmount: true, grandTotal: true, ppnRatePercent: true },
+      select: { totalAmount: true, taxAmount: true, grandTotal: true, ppnRatePercent: true, ppnMode: true },
     });
   }
 
-  it("12 kaos @85.000 tanpa PPN + 10 celana @50.000 termasuk PPN, tarif 11%", async () => {
-    const po = await buat();
+  it("menolak baris PPN campur tanpa mode header", async () => {
+    await expect(
+      createPurchaseOrder({ supplierId, items: barisCampur() }, userId, { applyLeadTime: false }),
+    ).rejects.toMatchObject({ name: "PoWriterError", code: "PPN_CAMPUR" });
+  });
+
+  it("12 kaos @85.000 + 10 celana @50.000 mode EXCLUSIVE, tarif 11%", async () => {
+    const po = await buatEksklusif();
     expect(Number(po.totalAmount)).toBe(1_520_000);
-    expect(Number(po.taxAmount)).toBe(112_200);
-    expect(Number(po.grandTotal)).toBe(1_632_200);
+    expect(Number(po.taxAmount)).toBe(167_200);
+    expect(Number(po.grandTotal)).toBe(1_687_200);
     expect(Number(po.ppnRatePercent)).toBe(11);
+    expect(po.ppnMode).toBe("EXCLUSIVE");
   });
 
   it("tarif mengikuti Pengaturan saat PO dibuat (12%)", async () => {
     tarif.persen = 12;
-    const po = await buat();
-    expect(Number(po.taxAmount)).toBe(122_400);
-    expect(Number(po.grandTotal)).toBe(1_642_400);
+    const po = await buatEksklusif();
+    expect(Number(po.taxAmount)).toBe(182_400);
+    expect(Number(po.grandTotal)).toBe(1_702_400);
     expect(Number(po.ppnRatePercent)).toBe(12);
   });
 
   it("tarif berdesimal tiga dibulatkan ke presisi kolom: PPN dihitung dari tarif yang TERSIMPAN", async () => {
-    // 12 × 85.000 = 1.020.000; 11,125% → disimpan 11,13% → PPN 113.526 (bukan 113.475).
     tarif.persen = 11.125;
-    const po = await buat();
+    const po = await buatEksklusif();
     expect(Number(po.ppnRatePercent)).toBe(11.13);
-    expect(Number(po.taxAmount)).toBe(113_526);
-    expect(Number(po.grandTotal)).toBe(1_633_526);
+    expect(Number(po.taxAmount)).toBe(169_176);
+    expect(Number(po.grandTotal)).toBe(1_689_176);
   });
 });

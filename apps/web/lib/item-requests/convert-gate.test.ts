@@ -46,14 +46,9 @@ describe("gateConvertPoDialog", () => {
     });
   });
 
-  it("refuses PO qty above the request (assessor screenshot case)", () => {
-    expect(gateConvertPoDialog({ supplierId: "s1", lines: [line({ poQtyRaw: "25000", requestQty: 22251 })] })).toEqual({
-      ok: false,
-      code: "QTY_OVER",
-      lineId: "l1",
-      itemName: "Kain Utama",
-      requestQty: 22251,
-      poQty: 25000,
-    });
+  it("allows PO qty above the request (non-blocking note in the dialog)", () => {
+    expect(
+      gateConvertPoDialog({ supplierId: "s1", lines: [line({ poQtyRaw: "25000", requestQty: 22251 })] }),
+    ).toEqual({ ok: true });
   });
 });

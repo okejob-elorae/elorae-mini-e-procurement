@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   canEditStepSupplier,
+  effectiveOkQtyForStep,
   sumOkQtyForStep,
   validateStageEventInput,
+  wouldVoidBreakLaterSteps,
   type ExistingStageEvent,
   type StageStepSnapshot,
 } from "./stage-events";
@@ -115,6 +117,34 @@ describe("sumOkQtyForStep / canEditStepSupplier", () => {
         "s1"
       )
     ).toBe(13);
+  });
+
+  it("effective OK is the larger of handoff and unlock-report sums, never their total", () => {
+    const events: ExistingStageEvent[] = [
+      { stepId: "s1", disposition: "OK", qtyConfirmed: 60, kind: "HANDOFF" },
+      { stepId: "s1", disposition: "OK", qtyConfirmed: 80, kind: "UNLOCK_REPORT" },
+      { stepId: "s1", disposition: "OK", qtyConfirmed: 30, kind: "HANDOFF" },
+    ];
+    expect(effectiveOkQtyForStep(events, "s1")).toBe(90);
+  });
+
+  it("voided events count nowhere", () => {
+    const events: ExistingStageEvent[] = [
+      { stepId: "s1", disposition: "OK", qtyConfirmed: 50, kind: "HANDOFF" },
+      { stepId: "s1", disposition: "OK", qtyConfirmed: 40, kind: "HANDOFF", voidedAt: new Date() },
+    ];
+    expect(effectiveOkQtyForStep(events, "s1")).toBe(50);
+  });
+
+  it("refuses a void that would leave a later step above this one", () => {
+    const events = [
+      { id: "e1", stepId: "s1", disposition: "OK" as const, qtyConfirmed: 60, kind: "HANDOFF" as const },
+      { id: "e2", stepId: "s1", disposition: "OK" as const, qtyConfirmed: 40, kind: "HANDOFF" as const },
+      { id: "e3", stepId: "s2", disposition: "OK" as const, qtyConfirmed: 70, kind: "HANDOFF" as const },
+    ];
+    const getEventId = (e: { id?: string }) => e.id;
+    expect(wouldVoidBreakLaterSteps({ steps, events, voidEventId: "e2", getEventId })).toBe(true);
+    expect(wouldVoidBreakLaterSteps({ steps, events, voidEventId: "e3", getEventId })).toBe(false);
   });
 
   it("blocks supplier edit once events or issues exist", () => {

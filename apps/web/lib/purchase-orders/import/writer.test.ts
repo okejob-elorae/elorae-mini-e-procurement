@@ -93,6 +93,7 @@ d("createPurchaseOrdersFromImport (test bed only)", () => {
             paymentDueDate: null,
             notes: "Import batch 1",
             terms: "Net 14",
+            ppnMode: "EXCLUSIVE",
             items: [
               {
                 itemId: itemVariantId,
@@ -108,7 +109,7 @@ d("createPurchaseOrdersFromImport (test bed only)", () => {
                 variantSku: undefined,
                 qty: 20,
                 price: 5_000,
-                ppnIncluded: true,
+                ppnIncluded: false,
                 uomId,
                 notes: undefined,
               },
@@ -123,6 +124,7 @@ d("createPurchaseOrdersFromImport (test bed only)", () => {
             paymentDueDate: null,
             notes: undefined,
             terms: undefined,
+            ppnMode: "INCLUSIVE",
             items: [
               {
                 itemId: itemSimpleId,
@@ -145,8 +147,8 @@ d("createPurchaseOrdersFromImport (test bed only)", () => {
     expect(created[0].docNumber).toBeTruthy();
     expect(created[1].docNumber).toBeTruthy();
     expect(created[0].docNumber).not.toBe(created[1].docNumber);
-    // 10*100k (excl 11% -> 110k) + 20*5k (incl) = subtotal 1,100,000 + tax 110,000 = 1,210,000
-    expect(created[0].grandTotal).toBe(1_210_000);
+    // EXCLUSIVE both lines: 10*100k + 20*5k = 1,100,000; tax 11% = 121,000 → 1,221,000
+    expect(created[0].grandTotal).toBe(1_221_000);
     expect(created[1].grandTotal).toBe(50_000);
 
     const dbPo1 = await prisma.purchaseOrder.findUniqueOrThrow({
