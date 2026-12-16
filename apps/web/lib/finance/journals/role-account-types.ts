@@ -78,6 +78,8 @@ export const POSTING_ROLE_ACCOUNT_TYPES: Record<PostingRole, readonly AccountTyp
   OTHER_INCOME: ["PENDAPATAN"],
   PREPAID_EXPENSE: ["ASET"],
   ACCRUED_EXPENSE: ["LIABILITAS"],
+  // Accessories lost at a CMT and charged back on its bill: a recovery of production cost or other income.
+  CMT_MATERIAL_CLAIM: ["HPP", "BEBAN", "PENDAPATAN"],
 };
 
 export function isAccountTypeValidForRole(role: PostingRole, type: AccountType): boolean {

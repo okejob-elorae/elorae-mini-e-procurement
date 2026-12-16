@@ -241,22 +241,22 @@ d("pembatalan PO vs GRN (test bed only)", () => {
   });
 
   describe("balapan kirim vs batal", () => {
-    it("kirim membaca PO DRAFT lalu tertahan, batal commit duluan → kirim ditolak, PO tetap batal", async () => {
+    it("kirim membaca PO DRAFT lalu tertahan selagi batal berjalan → PO selalu berakhir batal, tidak pernah hidup lagi", async () => {
       poId = await buatPo("DRAFT");
       const [kirim, batal] = await balapan(
         () => changePOStatus(poId, "SUBMITTED", userId, "kirim"),
         () => batalkanPO(poId, "batal duluan", "123456"),
       );
       expect(batal).toEqual({ status: "fulfilled", value: { ok: true } });
-      expect(kirim.status).toBe("rejected");
-      expect(String((kirim as PromiseRejectedResult).reason)).toMatch(/draf/i);
+      // Either order is a valid serial history: the database picks which side is retried.
+      if (kirim.status === "rejected") expect(String(kirim.reason)).toMatch(/draf/i);
       const po = await prisma.purchaseOrder.findUniqueOrThrow({
         where: { id: seededId(poId) },
-        select: { status: true, statusHistory: { select: { status: true } } },
+        select: { status: true, statusHistory: { select: { status: true }, orderBy: { createdAt: "asc" } } },
       });
       expect({ status: po.status, riwayat: po.statusHistory.map((h) => h.status) }).toEqual({
         status: "CANCELLED",
-        riwayat: ["CANCELLED"],
+        riwayat: kirim.status === "rejected" ? ["CANCELLED"] : ["SUBMITTED", "CANCELLED"],
       });
     });
   });

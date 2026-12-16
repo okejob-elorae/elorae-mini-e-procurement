@@ -100,6 +100,7 @@ vi.mock("@/lib/vendor-billing/belum-ditagih-queries", () => ({ hitungPenerimaanB
 vi.mock("@/lib/vendor-billing/permintaan-invoice-queries", () => ({ hitungPermintaanInvoiceTerlambat: tiruHitung("permintaanTerlambat", 21) }));
 vi.mock("@/lib/vendor-billing/koreksi-utang-queries", () => ({ hitungSelisihHargaMenunggu: tiruHitung("selisihHarga", 22) }));
 vi.mock("@/lib/grn/grn-tanpa-po-writer", () => ({ hitungGrnTanpaPoMenunggu: tiruHitung("grnTanpaPo", 23) }));
+vi.mock("@/lib/grn/grn-tahan-writer", () => ({ hitungGrnDitahanMenunggu: tiruHitung("grnDitahan", 7) }));
 // Selisih retur dihitung dari daftar kerja Retur & pencocokan itu sendiri (langkah "keputusan").
 vi.mock("@/lib/receivables/return-queries", () => ({
   daftarKerjaRetur: vi.fn(async (lingkup?: { tanpaYatim?: boolean }) => {
@@ -137,10 +138,21 @@ vi.mock("@/lib/receivables/koreksi", () => ({
 
 const { getAntreanKantor, KUNCI_ANTREAN } = await import("./antrean-kantor");
 
-beforeEach(() => {
+beforeEach(async () => {
   catatan.dipanggil = [];
   catatan.gagal.clear();
-  vi.restoreAllMocks();
+  // Warm shared mocked modules once so parallel HITUNG imports share one instance
+  // (vitest can otherwise resolve a second import() of the same path to the real module).
+  await Promise.all([
+    import("@/lib/jubelio/harga/queries"),
+    import("@/lib/spg/koreksi-queries"),
+    import("@/lib/spg/utang-queries"),
+    import("@/lib/spg/hilang-queries"),
+    import("@/lib/spg/absen-catatan-hadir-queries"),
+    import("@/lib/production/jadwal-queries"),
+    import("@/lib/finance/pajak/kalender-queries"),
+    import("@/lib/grn/grn-tahan-writer"),
+  ]);
 });
 
 describe("getAntreanKantor", () => {
@@ -155,14 +167,17 @@ describe("getAntreanKantor", () => {
       "damagedDeliveriesOpen",
       "damagedWarehouseOpen",
       "exchangesPendingCompletion",
+      "grnOverReceivePending",
     ]);
     expect(catatan.dipanggil.sort()).toEqual([
       "damagedStockMovement.groupBy",
+      "grnDitahan",
       "storeExchange.count",
       "storeReceiptLine.count",
     ]);
     // Saldo nol tidak menunggu keputusan apa pun.
     expect(hasil.damagedWarehouseOpen).toBe(1);
+    expect(hasil.grnOverReceivePending).toBe(7);
   });
 
   it("keuangan: koreksi BKM dan biaya yang menunggu dibayar", async () => {
@@ -211,6 +226,7 @@ describe("getAntreanKantor", () => {
     expect(hasil.invoiceRequestsOverdue).toBe(21);
     expect(hasil.vendorBillPriceDifferences).toBe(22);
     expect(hasil.grnNoPoPending).toBe(23);
+    expect(hasil.grnOverReceivePending).toBe(7);
     // Hanya nota di langkah "keputusan", dan penerimaan yatim tidak dimuat.
     expect(hasil.returnShortfallsUndecided).toBe(2);
     expect(catatan.dipanggil).toContain("daftarKerjaRetur:tanpaYatim");

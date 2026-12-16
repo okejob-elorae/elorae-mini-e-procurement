@@ -2,6 +2,7 @@ import { prisma } from '@elorae/db';
 import { cariTeks } from '@/lib/db/cari-teks';
 import { whereWoTerlambat } from '@/lib/production/terlambat';
 import { angkaSetoranWo } from '@/lib/production/setoran-wo';
+import { distinctWoVendors } from '@/lib/work-orders/vendor-resolve';
 
 export type ListWorkOrdersFilters = {
   status?: string;
@@ -22,9 +23,17 @@ export type ListWorkOrdersOpts = {
 const workOrderListInclude = {
   vendor: {
     select: {
+      id: true,
       name: true,
       code: true,
     },
+  },
+  steps: {
+    select: {
+      supplierId: true,
+      supplier: { select: { id: true, name: true, code: true } },
+    },
+    orderBy: { sequence: "asc" as const },
   },
   finishedGood: {
     select: {
@@ -70,11 +79,16 @@ function serializeWorkOrderRow(wo: {
   updatedAt: Date;
   chainSnapshot?: unknown;
   chainConfirmedStepIndex?: number | null;
-  vendor: { name: string; code: string };
+  vendor: { id?: string; name: string; code: string };
+  steps?: Array<{ supplierId?: string; supplier?: { id: string; name: string; code: string } | null }>;
   finishedGood: { id: string; sku: string; nameId: string; nameEn: string };
   _count: { issues: number; receipts: number };
   receipts?: Array<{ qtyReceived: unknown; qtyRejected: unknown; qtyAccepted: unknown }>;
 }) {
+  const vendors = distinctWoVendors(
+    wo.vendor?.id ? { id: wo.vendor.id, name: wo.vendor.name, code: wo.vendor.code } : { id: wo.vendorId, name: wo.vendor.name, code: wo.vendor.code },
+    (wo.steps ?? []).map((s) => s.supplier ?? null),
+  );
   return {
     id: wo.id,
     docNumber: wo.docNumber,
@@ -96,6 +110,8 @@ function serializeWorkOrderRow(wo: {
     chainSnapshot: wo.chainSnapshot ?? null,
     chainConfirmedStepIndex: wo.chainConfirmedStepIndex ?? null,
     vendor: wo.vendor,
+    /** Distinct header + step vendors for list/print (#604). */
+    vendors,
     finishedGood: wo.finishedGood,
     _count: wo._count,
     setoran: angkaSetoranWo({ plannedQty: wo.plannedQty, actualQty: wo.actualQty, receipts: wo.receipts ?? [] }),
@@ -112,7 +128,14 @@ export async function listWorkOrders(
     where.status = filters.status;
   }
   if (filters?.vendorId) {
-    where.vendorId = filters.vendorId;
+    // Header summary or any step supplier (#604).
+    const vendorMatch = {
+      OR: [
+        { vendorId: filters.vendorId },
+        { steps: { some: { supplierId: filters.vendorId } } },
+      ],
+    };
+    where.AND = [...(Array.isArray(where.AND) ? (where.AND as unknown[]) : []), vendorMatch];
   }
   const q = filters?.q?.trim();
   if (q) {

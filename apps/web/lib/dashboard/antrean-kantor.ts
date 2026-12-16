@@ -70,6 +70,7 @@ export const KUNCI_ANTREAN = [
   "invoiceRequestsOverdue",
   "vendorBillPriceDifferences",
   "grnNoPoPending",
+  "grnOverReceivePending",
   "productionStepsOverdue",
   "productionStepsDueToday",
   "ledgerDocsWithoutJournal",
@@ -351,6 +352,11 @@ export const ANTREAN_KANTOR: Readonly<Record<KunciAntrean, DefinisiAntrean>> = {
     bolehBuka: izinTunggal(PERMISSIONS.INVENTORY_VIEW),
     bolehBertindak: izinTunggal(PERMISSIONS.GOODS_RECEIPTS_CONFIRM_NO_PO),
   },
+  grnOverReceivePending: {
+    href: "/backoffice/inventory?tab=grn&persetujuan=menunggu",
+    bolehBuka: izinTunggal(PERMISSIONS.INVENTORY_VIEW),
+    bolehBertindak: izinTunggal(PERMISSIONS.INVENTORY_MANAGE),
+  },
   // Jadwal produksi per tahap: langkah yang belum selesai padahal targetnya
   // sudah lewat / jatuh hari ini. Tindak lanjutnya menanyai pemasok (WA dari
   // halaman follow-up), jadi izin lihat sudah cukup untuk bertindak.
@@ -541,6 +547,7 @@ const HITUNG_ANTREAN: Readonly<Record<KunciAntrean, () => Promise<number>>> = {
   invoiceRequestsOverdue: async () => (await import("@/lib/vendor-billing/permintaan-invoice-queries")).hitungPermintaanInvoiceTerlambat(),
   vendorBillPriceDifferences: async () => (await import("@/lib/vendor-billing/koreksi-utang-queries")).hitungSelisihHargaMenunggu(),
   grnNoPoPending: async () => (await import("@/lib/grn/grn-tanpa-po-writer")).hitungGrnTanpaPoMenunggu(),
+  grnOverReceivePending: async () => (await import("@/lib/grn/grn-tahan-writer")).hitungGrnDitahanMenunggu(),
   // Satu definisi dengan tab "Terlambat"/"Hari ini" follow-up produksi (`whereFollowUp`).
   productionStepsOverdue: async () => (await import("@/lib/production/jadwal-queries")).hitungLangkahTelat(),
   productionStepsDueToday: async () => (await import("@/lib/production/jadwal-queries")).hitungLangkahHariIni(),

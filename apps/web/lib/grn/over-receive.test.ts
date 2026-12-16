@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { overReceiveBy, sumRollLengths } from "./over-receive";
+import { overReceiveAllowance, overReceiveBy, sumRollLengths } from "./over-receive";
 
 describe("sumRollLengths", () => {
   it("sums decimal lengths exactly", () => {
@@ -26,5 +26,16 @@ describe("overReceiveBy", () => {
   it("is positive when over, negative when under", () => {
     expect(overReceiveBy(0, 101, 100).toNumber()).toBe(1);
     expect(overReceiveBy(0, 99, 100).toNumber()).toBe(-1);
+  });
+});
+
+describe("overReceiveAllowance", () => {
+  it("uses absolute threshold when percent is null", () => {
+    expect(overReceiveAllowance(100, 5, null).toNumber()).toBe(5);
+  });
+
+  it("takes the larger of absolute and percent of ordered", () => {
+    expect(overReceiveAllowance(100, 5, 10).toNumber()).toBe(10);
+    expect(overReceiveAllowance(100, 15, 10).toNumber()).toBe(15);
   });
 });

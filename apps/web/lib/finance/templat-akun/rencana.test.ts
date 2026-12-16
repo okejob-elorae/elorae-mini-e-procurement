@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { POSTING_ROLES } from "@/lib/constants/journal-roles";
 import { isAccountTypeValidForRole } from "@/lib/finance/journals/role-account-types";
-import { TEMPLAT_DAGANG_FESYEN, tipeAkunTemplat } from "./templat";
+import { PERAN_TANPA_AKUN_TEMPLAT, TEMPLAT_DAGANG_FESYEN, tipeAkunTemplat } from "./templat";
 import { KEDALAMAN_MAKS, rencanaKosong, rencanaPasangTemplat, type AkunAda, type KeadaanBagan, type RencanaTemplat } from "./rencana";
 
 const T = TEMPLAT_DAGANG_FESYEN;
@@ -43,11 +43,13 @@ function terapkan(keadaan: KeadaanBagan, r: RencanaTemplat): KeadaanBagan {
   return { akun: akunList, peranTerpetakan: [...keadaan.peranTerpetakan, ...r.pemetaanBaru.map((p) => p.peran)] };
 }
 
+const PERAN_TEMPLAT = POSTING_ROLES.filter((p) => !PERAN_TANPA_AKUN_TEMPLAT.includes(p));
+
 describe("templat Dagang & produksi fesyen", () => {
-  it("memetakan SETIAP peran posting tepat satu kali", () => {
+  it("memetakan setiap peran posting tepat satu kali, kecuali yang akunnya belum diputuskan", () => {
     const peran = T.flatMap((a) => a.peran ?? []);
     expect(new Set(peran).size).toBe(peran.length);
-    expect([...peran].sort()).toEqual([...POSTING_ROLES].sort());
+    expect([...peran].sort()).toEqual([...PERAN_TEMPLAT].sort());
   });
 
   it("tipe akun setiap peran adalah tipe yang diizinkan peran itu", () => {
@@ -88,7 +90,7 @@ describe("rencanaPasangTemplat", () => {
   it("bagan kosong: semua akun dibuat dan semua peran dipetakan ke akun baru", () => {
     const r = rencanaPasangTemplat(T, { akun: [], peranTerpetakan: [] });
     expect(r.akunBaru).toHaveLength(T.length);
-    expect(r.pemetaanBaru).toHaveLength(POSTING_ROLES.length);
+    expect(r.pemetaanBaru).toHaveLength(PERAN_TEMPLAT.length);
     expect(r.pemetaanBaru.every((p) => p.akunBaru)).toBe(true);
     expect(r.konflik).toEqual([]);
     expect(r.akunSudahAda).toBe(0);
@@ -101,7 +103,7 @@ describe("rencanaPasangTemplat", () => {
     expect(r.akunBaru.map((a) => a.kode)).not.toContain("1101");
     expect(r.pemetaanBaru.find((p) => p.peran === "CASH")).toMatchObject({ kode: "1101", akunBaru: false });
     expect(r.pemetaanBaru.find((p) => p.peran === "BANK")).toMatchObject({ kode: "1102", akunBaru: false });
-    expect(r.pemetaanBaru).toHaveLength(POSTING_ROLES.length);
+    expect(r.pemetaanBaru).toHaveLength(PERAN_TEMPLAT.length);
     expect(r.konflik).toEqual([]);
     // "21" adalah daun tanpa jurnal di kerangka — boleh mendapat anak.
     expect(r.akunBaru.find((a) => a.kode === "2101")).toMatchObject({ kodeInduk: "21", kedalaman: 3 });
@@ -117,7 +119,7 @@ describe("rencanaPasangTemplat", () => {
     expect(r.pemetaanBaru.map((p) => p.peran)).not.toContain("CASH");
     expect(r.pemetaanBaru.map((p) => p.peran)).not.toContain("AP");
     expect(r.peranSudahDipetakan).toEqual(expect.arrayContaining(["BANK", "CASH", "AP"]));
-    expect(r.pemetaanBaru).toHaveLength(POSTING_ROLES.length - 3);
+    expect(r.pemetaanBaru).toHaveLength(PERAN_TEMPLAT.length - 3);
   });
 
   it("akun lama bertipe beda → konflik, anak-anak templatnya tidak dibuat dan perannya tidak dipetakan", () => {

@@ -37,11 +37,12 @@ function angka(v: Angka): number {
 export function keadaanBatalPo(po: {
   status: string;
   items: ReadonlyArray<{ receivedQty: Angka }>;
-  grns?: ReadonlyArray<unknown>;
+  grns?: ReadonlyArray<{ keadaanPemilik?: string | null }>;
   jumlahGrn?: number;
 }): "boleh" | "mati" | "sembunyi" {
   if (!STATUS_BISA_BATAL.includes(po.status)) return "sembunyi";
-  const adaGrn = (po.grns?.length ?? 0) > 0 || (po.jumlahGrn ?? 0) > 0;
+  // GRN yang ditolak pemilik tidak memasukkan barang, jadi tidak menghalangi pembatalan.
+  const adaGrn = (po.grns ?? []).some((g) => g.keadaanPemilik !== "ditolak") || (po.jumlahGrn ?? 0) > 0;
   const adaDiterima = po.items.some((l) => angka(l.receivedQty) > 0);
   return adaGrn || adaDiterima ? "mati" : "boleh";
 }

@@ -37,6 +37,8 @@ export const KELOMPOK_PERAN: readonly KelompokPeran[] = [
       "PURCHASE_PRICE_VARIANCE",
       // Jasa proses WO (CMT, cuci, sablon) dari tagihan vendor, dikredit ke utang.
       "PRODUCTION_SERVICE_COST",
+      // Potongan nota debet kekurangan aksesori CMT di tagihan vendor.
+      "CMT_MATERIAL_CLAIM",
       "AP",
     ],
   },

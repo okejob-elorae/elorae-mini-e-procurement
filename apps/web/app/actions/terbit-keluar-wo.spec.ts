@@ -258,31 +258,25 @@ d("terbitkan WO & keluarkan bahan (test bed only)", () => {
   });
 
   describe("issueWorkOrder: penjaga DRAFT di dalam transaksi", () => {
-    it("terbitkan membaca WO draf lalu tertahan, batal commit duluan → terbitkan ditolak, WO tetap batal tanpa tanggal terbit", async () => {
+    it("terbitkan memegang kunci baris WO, batal menunggu → keduanya berurutan, WO berakhir batal", async () => {
       woId = await buatWo("DRAFT");
       const [terbit, batal] = await balapan(
         () => issueWorkOrder(woId, userId),
         () => cancelWorkOrder(woId, userId, "uji balapan"),
       );
       expect(batal).toEqual({ status: "fulfilled", value: { ok: true } });
-      expect(terbit.status).toBe("rejected");
-      expect((terbit as PromiseRejectedResult).reason).toMatchObject({ code: "WO_SUDAH_DIBATALKAN" });
-      expect(await keadaanWo(woId)).toEqual({
-        status: "CANCELLED",
-        sudahTerbit: false,
-        alasanBatal: "uji balapan",
-        pengeluaran: 0,
-      });
+      expect(terbit.status).toBe("fulfilled");
+      expect(await keadaanWo(woId)).toMatchObject({ status: "CANCELLED", alasanBatal: "uji balapan", pengeluaran: 0 });
     });
 
-    it("terbitkan ganda: yang tertahan kalah → WO_SUDAH_TERBIT, WO ISSUED sekali", async () => {
+    it("terbitkan ganda: yang kedua menunggu kunci → WO_SUDAH_TERBIT, WO ISSUED sekali", async () => {
       woId = await buatWo("DRAFT");
       const [pertama, kedua] = await balapan(
         () => terbitkanWorkOrder(woId),
         () => terbitkanWorkOrder(woId),
       );
-      expect(kedua).toEqual({ status: "fulfilled", value: { ok: true } });
-      expect(pertama).toEqual({ status: "fulfilled", value: { ok: false, code: "WO_SUDAH_TERBIT" } });
+      expect(pertama).toEqual({ status: "fulfilled", value: { ok: true } });
+      expect(kedua).toEqual({ status: "fulfilled", value: { ok: false, code: "WO_SUDAH_TERBIT" } });
       expect((await keadaanWo(woId)).status).toBe("ISSUED");
     });
 
@@ -382,15 +376,16 @@ d("terbitkan WO & keluarkan bahan (test bed only)", () => {
       expect(await stok(kancingId)).toEqual([100]);
     });
 
-    it("keluarkan tertahan, batal commit duluan → { ok:false, BAHAN_WO_DIBATALKAN }, stok tetap 100", async () => {
+    it("keluarkan memegang kunci baris WO, batal menunggu → bahan keluar, batal ditolak karena bahan sudah di CMT", async () => {
       woId = await buatWo("ISSUED");
       const [keluar, batal] = await balapan(
         () => keluarkanBahan(kancing(woId)),
         () => cancelWorkOrder(woId, userId, "uji balapan"),
       );
-      expect(batal).toEqual({ status: "fulfilled", value: { ok: true } });
-      expect(keluar).toEqual({ status: "fulfilled", value: { ok: false, code: "BAHAN_WO_DIBATALKAN" } });
-      expect(await stok(kancingId)).toEqual([100]);
+      expect(keluar).toMatchObject({ status: "fulfilled", value: { ok: true } });
+      expect(batal).toMatchObject({ status: "fulfilled", value: { ok: false } });
+      expect(await stok(kancingId)).toEqual([90]);
+      expect(await keadaanWo(woId)).toMatchObject({ status: "IN_PRODUCTION", pengeluaran: 1 });
     });
   });
 
@@ -402,4 +397,117 @@ d("terbitkan WO & keluarkan bahan (test bed only)", () => {
       expect(await stok(kancingId)).toEqual([0]);
     });
   });
+
+  describe("fabric gate #576 (Terbitkan + keluarkan kain DRAFT)", () => {
+    beforeAll(async () => {
+      await prisma.consumptionRule.create({
+        data: { finishedGoodId: fgId, materialId: kainId, qtyRequired: 1, wastePercent: 0, isActive: true },
+      });
+      await prisma.consumptionRule.create({
+        data: { finishedGoodId: fgId, materialId: kancingId, qtyRequired: 1, wastePercent: 0, isActive: true },
+      });
+    });
+
+    // Roll uji cukup panjang, supaya yang diuji stok kain, bukan alokasi roll.
+    beforeEach(async () => {
+      await prisma.fabricRoll.update({ where: { id: seededId(rollId) }, data: { initialLength: 500, remainingLength: 500 } });
+    });
+
+    afterAll(async () => {
+      await prisma.consumptionRule.deleteMany({ where: { finishedGoodId: seededId(fgId) } });
+      const reqs = await prisma.itemRequest.findMany({
+        where: { sourceWoId: { in: seededIds(woIds) } },
+        select: { id: true },
+      });
+      if (reqs.length > 0) {
+        await prisma.itemRequestLine.deleteMany({ where: { requestId: { in: reqs.map((r) => r.id) } } });
+        await prisma.itemRequest.deleteMany({ where: { id: { in: reqs.map((r) => r.id) } } });
+      }
+    });
+
+    async function buatWoDenganRencana(status: "DRAFT" | "ISSUED" = "DRAFT", plannedQty = 100) {
+      urut += 1;
+      const wo = await prisma.workOrder.create({
+        data: {
+          docNumber: `WO-TK-FG-${token}-${urut}`,
+          vendorId,
+          finishedGoodId: fgId,
+          consumptionMaterialId: kainId,
+          plannedQty,
+          rollBreakdown: [{ itemId: kainId, rollRef: kodeRoll, qty: plannedQty }],
+          consumptionPlan: [
+            { itemId: kainId, itemName: "Kain uji", itemType: "FABRIC", uomId, uomCode: "PCS", qtyRequired: 1, wastePercent: 0, plannedQty, issuedQty: 0 },
+            { itemId: kancingId, itemName: "Kancing uji", itemType: "ACCESSORIES", uomId, uomCode: "PCS", qtyRequired: 1, wastePercent: 0, plannedQty, issuedQty: 0 },
+          ],
+          createdById: userId,
+          status,
+          issuedAt: status === "DRAFT" ? null : new Date(),
+        },
+        select: { id: true },
+      });
+      woIds.push(wo.id);
+      return wo.id;
+    }
+
+    it("kain pendek menolak Terbitkan; aksesoris pendek tetap terbit dan membuat satu baris Request Item", async () => {
+      await prisma.inventoryValue.updateMany({ where: { itemId: seededId(kainId) }, data: { qtyOnHand: 100 } });
+      woId = await buatWoDenganRencana("DRAFT", 150);
+      expect(await terbitkanWorkOrder(woId)).toMatchObject({ ok: false, code: "KAIN_BELUM_CUKUP" });
+      expect((await keadaanWo(woId)).status).toBe("DRAFT");
+
+      await prisma.inventoryValue.updateMany({ where: { itemId: seededId(kainId) }, data: { qtyOnHand: 200 } });
+      await prisma.inventoryValue.updateMany({ where: { itemId: seededId(kancingId) }, data: { qtyOnHand: 10 } });
+      woId = await buatWoDenganRencana("DRAFT", 100);
+      expect(await terbitkanWorkOrder(woId)).toEqual({ ok: true });
+      const ir1 = await prisma.itemRequest.findMany({
+        where: { sourceWoId: seededId(woId), status: "OPEN" },
+        include: { lines: { where: { status: "OPEN" } } },
+      });
+      expect(ir1).toHaveLength(1);
+      expect(ir1[0].lines.filter((l) => l.itemId === kancingId)).toHaveLength(1);
+
+      expect(await terbitkanWorkOrder(woId)).toEqual({ ok: false, code: "WO_SUDAH_TERBIT" });
+      const { syncRequestForWo } = await import("@/lib/item-requests/mutations");
+      await prisma.$transaction(async (tx) => { await syncRequestForWo(tx, woId); });
+      const ir2 = await prisma.itemRequest.findMany({
+        where: { sourceWoId: seededId(woId), status: "OPEN" },
+        include: { lines: { where: { status: "OPEN", itemId: seededId(kancingId) } } },
+      });
+      expect(ir2).toHaveLength(1);
+      expect(ir2[0].lines).toHaveLength(1);
+    });
+
+    it("kain punya roll tetapi WO belum memilih roll → Terbitkan ditolak walau stoknya cukup", async () => {
+      woId = await buatWoDenganRencana("DRAFT", 50);
+      await prisma.workOrder.update({ where: { id: seededId(woId) }, data: { rollBreakdown: [] } });
+      expect(await terbitkanWorkOrder(woId)).toMatchObject({ ok: false, code: "KAIN_BELUM_CUKUP", kain: [{ reason: "rolls", shortfall: 50 }] });
+    });
+
+    it("DRAFT kainnya kurang: bahan apa pun belum bisa keluar; kain cukup → aksesoris keluar dan Request Item terbuat", async () => {
+      await prisma.inventoryValue.updateMany({ where: { itemId: seededId(kainId) }, data: { qtyOnHand: 5 } });
+      await prisma.inventoryValue.updateMany({ where: { itemId: seededId(kancingId) }, data: { qtyOnHand: 20 } });
+      woId = await buatWoDenganRencana("DRAFT", 50);
+      expect(await keluarkanBahan(kain(woId, 5, 5))).toMatchObject({
+        ok: false,
+        code: "KAIN_BELUM_CUKUP",
+        daftarKain: [{ reason: "stock", shortfall: 45 }],
+      });
+      expect(await keluarkanBahan(kancing(woId, 10))).toMatchObject({ ok: false, code: "KAIN_BELUM_CUKUP" });
+      expect(await stok(kainId)).toEqual([5]);
+      expect(await stok(kancingId)).toEqual([20]);
+      expect((await keadaanWo(woId)).status).toBe("DRAFT");
+
+      await prisma.inventoryValue.updateMany({ where: { itemId: seededId(kainId) }, data: { qtyOnHand: 50 } });
+      expect(await keluarkanBahan(kancing(woId, 10))).toMatchObject({ ok: true });
+      expect(await stok(kancingId)).toEqual([10]);
+      expect((await keadaanWo(woId)).status).toBe("IN_PRODUCTION");
+      const baris = await prisma.itemRequestLine.findMany({
+        where: { request: { sourceWoId: seededId(woId) } },
+        select: { itemId: true, qty: true, status: true },
+      });
+      // Butuh 50, keluar 10, sisa stok 10 → 30 belum tertutup.
+      expect(baris.map((b) => ({ ...b, qty: Number(b.qty) }))).toEqual([{ itemId: kancingId, qty: 30, status: "OPEN" }]);
+    });
+  });
+
 });

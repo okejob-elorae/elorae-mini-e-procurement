@@ -114,6 +114,23 @@ describe("hitungTotalPo", () => {
     expect(() => hitungTotalPo([{ qty: 1, price: 1, ppnIncluded: false }], -1)).toThrow();
     expect(() => hitungTotalPo([{ qty: 1, price: 1, ppnIncluded: false }], Number.NaN)).toThrow();
   });
+
+  it("mode NONE: no added PPN and no DPP base", () => {
+    const hasil = hitungTotalPo([{ qty: 12, price: 85_000, ppnIncluded: false }], 11, { ppnMode: "NONE" });
+    expect(hasil).toMatchObject({ subtotal: 1_020_000, dasarPpn: 0, taxAmount: 0, grandTotal: 1_020_000 });
+  });
+
+  it("mode EXCLUSIVE stamps all lines as exclude", () => {
+    const hasil = hitungTotalPo([{ qty: 10, price: 100_000, ppnIncluded: true }], 11, { ppnMode: "EXCLUSIVE" });
+    expect(hasil.taxAmount).toBe(110_000);
+    expect(hasil.grandTotal).toBe(1_110_000);
+  });
+
+  it("mode INCLUSIVE stamps all lines as include", () => {
+    const hasil = hitungTotalPo([{ qty: 10, price: 100_000, ppnIncluded: false }], 11, { ppnMode: "INCLUSIVE" });
+    expect(hasil.taxAmount).toBe(0);
+    expect(hasil.grandTotal).toBe(1_000_000);
+  });
 });
 
 describe("bulatkanTarifPpn", () => {

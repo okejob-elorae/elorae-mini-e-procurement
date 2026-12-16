@@ -129,6 +129,8 @@ const CATEGORY_PERMISSION: Record<string, string> = {
   SUPPLIER_INVOICE_OVERDUE: PERMISSIONS.VENDOR_BILLS_MANAGE,
   // Penerimaan barang tanpa PO menunggu konfirmasi admin sebelum diproses (P51a).
   GRN_NO_PO_PENDING: PERMISSIONS.GOODS_RECEIPTS_CONFIRM_NO_PO,
+  // Over-receipt held for owner approval before anything posts (#597).
+  GRN_OVER_RECEIVE_PENDING: PERMISSIONS.INVENTORY_MANAGE,
   // Jadwal bulanan yang diajukan SPG — ke penyetujunya (P7c).
   SPG_SCHEDULE_SUBMITTED: PERMISSIONS.SPG_SCHEDULES_APPROVE,
   /*

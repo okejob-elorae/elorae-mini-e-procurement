@@ -32,7 +32,8 @@ vi.mock("@elorae/db", () => ({
   prisma: {
     workOrder: { findUnique: mockWoFindUnique, update: mockWoUpdate },
     item: { findMany: mockItemFindMany },
-    inventoryValue: { aggregate: mockAggregate, findUnique: mockFindUnique },
+    inventoryValue: { aggregate: mockAggregate, findUnique: mockFindUnique, findMany: vi.fn(async () => []) },
+    fabricRoll: { findMany: vi.fn(async () => []) },
     $transaction: mockTransaction,
   },
 }));
@@ -76,6 +77,7 @@ vi.mock("@/lib/production/biaya-penerimaan-queries", async () => {
 vi.mock("@/lib/jubelio/antre-push-stok", () => ({ antrekanPushStok: vi.fn(async () => ({})) }));
 vi.mock("@/lib/item-requests/mutations", () => ({
   cancelOpenLinesForWo: vi.fn(async () => {}),
+  ensureRequestForWo: vi.fn(async () => null),
   getUncoveredShortages: vi.fn(async () => []),
   syncRequestForWo: vi.fn(async () => {}),
 }));
@@ -149,6 +151,7 @@ describe("additional materials on an accessory whose stock is split across varia
   /** The issue transaction: stock is checked there, from the rows it reads, not from a stale pre-check. */
   function issueTx(rows: Array<{ id: string; variantSku: string | null; qtyOnHand: string }>) {
     return {
+      $queryRaw: vi.fn(),
       workOrder: {
         findUnique: vi.fn().mockResolvedValue({
           status: "IN_PRODUCTION",
@@ -157,6 +160,10 @@ describe("additional materials on an accessory whose stock is split across varia
           poId: null,
           consumptionMaterialId: null,
           rollBreakdown: null,
+          custodyMode: "LEGACY",
+          custodyClosedAt: null,
+          vendorId: "v1",
+          steps: [],
         }),
         update: vi.fn(),
       },
@@ -382,13 +389,40 @@ describe("receiveFG on a work order closed short", () => {
   });
 });
 
-describe("issueWorkOrder publish (stock shortage allowed)", () => {
-  const draftWo = { id: "wo1", docNumber: "WO-1", status: "DRAFT", vendorId: "v1", finishedGoodId: "fg1", plannedQty: "10", outputMode: "GENERIC", skuBreakdown: null };
-  const planLine = (shortage: number) => ({ itemId: "m1", itemName: "Kain", uomId: "u1", uomCode: "MTR", shortage: new Decimal(shortage) });
+describe("issueWorkOrder publish (fabric gate #576)", () => {
+  const draftWo = {
+    id: "wo1",
+    docNumber: "WO-1",
+    status: "DRAFT",
+    vendorId: "v1",
+    finishedGoodId: "fg1",
+    plannedQty: "10",
+    outputMode: "GENERIC",
+    skuBreakdown: null,
+    consumptionMaterialId: null,
+    rollBreakdown: null,
+  };
+  const planLine = (shortage: number, itemType = "ACCESSORIES") => ({
+    itemId: "m1",
+    itemName: itemType === "FABRIC" ? "Kain" : "Kancing",
+    itemType,
+    uomId: "u1",
+    uomCode: itemType === "FABRIC" ? "MTR" : "PCS",
+    qtyRequired: new Decimal(1),
+    wastePercent: new Decimal(0),
+    plannedQty: new Decimal(10),
+    availableStock: new Decimal(Math.max(0, 10 - shortage)),
+    shortage: new Decimal(shortage),
+  });
 
   /** The issue transaction: the row lock, then the re-read the guards and the write work from. */
   function issueTx(wo: Record<string, unknown>) {
-    return { $queryRaw: vi.fn(), workOrder: { findUnique: vi.fn().mockResolvedValue(wo), update: vi.fn() } };
+    return {
+      $queryRaw: vi.fn(),
+      workOrder: { findUnique: vi.fn().mockResolvedValue(wo), update: vi.fn() },
+      inventoryValue: { findMany: vi.fn().mockResolvedValue([]) },
+      fabricRoll: { findMany: vi.fn().mockResolvedValue([]) },
+    };
   }
 
   beforeEach(() => {
@@ -397,7 +431,7 @@ describe("issueWorkOrder publish (stock shortage allowed)", () => {
     mockWoFindUnique.mockResolvedValue(draftWo);
   });
 
-  it("publishes even while the BOM is short and still takes the lead-time snapshot", async () => {
+  it("publishes while accessories are short and still takes the lead-time snapshot", async () => {
     const { generateMaterialPlan } = await import("@/lib/production/planning");
     vi.mocked(generateMaterialPlan).mockResolvedValue([planLine(12.001)] as never);
     const { resolveWoLeadTimeFields } = await import("@/lib/leadtime/wo-snapshot");
@@ -413,7 +447,21 @@ describe("issueWorkOrder publish (stock shortage allowed)", () => {
     );
   });
 
+  it("refuses Terbitkan when fabric stock is short", async () => {
+    const { generateMaterialPlan } = await import("@/lib/production/planning");
+    vi.mocked(generateMaterialPlan).mockResolvedValue([planLine(5, "FABRIC")] as never);
+    const tx = issueTx(draftWo);
+    tx.inventoryValue.findMany.mockResolvedValue([{ itemId: "m1", qtyOnHand: 5 }] as never);
+    tx.fabricRoll.findMany.mockResolvedValue([] as never);
+    mockTransaction.mockImplementation((cb: (tx: unknown) => unknown) => cb(tx));
+    await expect(issueWorkOrder("wo1", "u1")).rejects.toMatchObject({ code: "KAIN_BELUM_CUKUP" });
+    expect(tx.workOrder.update).not.toHaveBeenCalled();
+    expect(tx.inventoryValue.findMany).toHaveBeenCalled();
+  });
+
   it("flips status only from DRAFT", async () => {
+    const { generateMaterialPlan } = await import("@/lib/production/planning");
+    vi.mocked(generateMaterialPlan).mockResolvedValue([] as never);
     const { resolveWoLeadTimeFields } = await import("@/lib/leadtime/wo-snapshot");
     vi.mocked(resolveWoLeadTimeFields).mockResolvedValue({} as never);
     const tx = issueTx(draftWo);

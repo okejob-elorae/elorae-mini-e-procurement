@@ -363,8 +363,8 @@ describe("payment due date wiring", () => {
         pOItem: {
           findMany: vi
             .fn()
-            .mockResolvedValue([{ itemId: "i1", variantSku: null, qty: 5, receivedQty: 0 }]),
-          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+            .mockResolvedValue([{ id: "pi1", itemId: "i1", variantSku: null, qty: 5, receivedQty: 0, price: 1, lineNo: 1, createdAt: new Date() }]),
+          update: vi.fn().mockResolvedValue({}),
         },
         fabricRoll: { createMany: vi.fn().mockResolvedValue({ count: 0 }) },
         purchaseOrder: {

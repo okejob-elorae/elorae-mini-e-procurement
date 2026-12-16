@@ -1,7 +1,7 @@
 /**
  * Client checks for Item Request → Create PO dialog. Kept pure so the button can stay
  * clickable and the dialog toast a specific reason instead of silent-disable (#587).
- * Cap at request qty is still the product rule until #588 decides otherwise.
+ * PO qty may exceed the request (#588); the dialog shows a non-blocking note instead.
  */
 
 export type ConvertLineInput = {
@@ -16,8 +16,7 @@ export type ConvertGateOk = { ok: true };
 export type ConvertGateFail =
   | { ok: false; code: "SUPPLIER" }
   | { ok: false; code: "PRICE"; lineId: string; itemName: string }
-  | { ok: false; code: "QTY"; lineId: string; itemName: string }
-  | { ok: false; code: "QTY_OVER"; lineId: string; itemName: string; requestQty: number; poQty: number };
+  | { ok: false; code: "QTY"; lineId: string; itemName: string };
 
 export type ConvertGate = ConvertGateOk | ConvertGateFail;
 
@@ -33,16 +32,6 @@ export function gateConvertPoDialog(input: {
     const qty = Number(line.poQtyRaw);
     if (line.poQtyRaw.trim() === "" || !Number.isFinite(qty) || !(qty > 0)) {
       return { ok: false, code: "QTY", lineId: line.id, itemName: line.itemName };
-    }
-    if (qty > line.requestQty) {
-      return {
-        ok: false,
-        code: "QTY_OVER",
-        lineId: line.id,
-        itemName: line.itemName,
-        requestQty: line.requestQty,
-        poQty: qty,
-      };
     }
 
     const price = Number(line.priceRaw);

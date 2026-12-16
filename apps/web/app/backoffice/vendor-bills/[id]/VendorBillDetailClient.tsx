@@ -162,6 +162,15 @@ export function VendorBillDetailClient({
                       <Link className="hover:underline" href={`/backoffice/work-orders/${l.woStep.wo.id}`}>
                         {l.woStep.wo.docNumber}
                       </Link>
+                    ) : l.cmtMaterialClaim ? (
+                      <>
+                        {l.cmtMaterialClaim.docNumber}
+                        <div className="text-xs text-muted-foreground">
+                          <Link className="hover:underline" href={`/backoffice/work-orders/${l.cmtMaterialClaim.wo.id}`}>
+                            {l.cmtMaterialClaim.wo.docNumber}
+                          </Link>
+                        </div>
+                      </>
                     ) : (
                       "-"
                     )}
@@ -175,12 +184,14 @@ export function VendorBillDetailClient({
                             serviceTypeName: l.woStep.serviceType?.name,
                             stepName: l.woStep.stepName,
                           })}`
-                        : "-"}
+                        : l.cmtMaterialClaim
+                          ? t("cmtClaimLine")
+                          : "-"}
                   </TableCell>
                   <TableCell className="text-right">{l.qty.toLocaleString()}</TableCell>
                   <TableCell className="text-right">
                     {formatIDR(l.price)}
-                    {Math.abs(l.price - l.refPrice) > 0.005 && (
+                    {!l.cmtMaterialClaim && Math.abs(l.price - l.refPrice) > 0.005 && (
                       <Badge variant="secondary" className="ml-2">
                         {t("variance", { ref: formatIDR(l.refPrice) })}
                       </Badge>

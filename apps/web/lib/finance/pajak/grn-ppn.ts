@@ -70,11 +70,20 @@ export async function hitungPpnMasukanGrn(
   const [po, pengaturan] = await Promise.all([
     client.purchaseOrder.findUnique({
       where: { id: input.poId },
-      select: { ppnRatePercent: true, items: { select: { itemId: true, variantSku: true, ppnIncluded: true } } },
+      select: {
+        ppnRatePercent: true,
+        ppnMode: true,
+        items: { select: { itemId: true, variantSku: true, ppnIncluded: true } },
+      },
     }),
     bacaPengaturanPpn(client),
   ]);
   if (!po) return { ppn: 0, dpp: 0, kenaPpn: new Set(), barisPo: null };
+  // NONE: no input PPN and no DPP split (#594).
+  if (po.ppnMode === "NONE") {
+    const barisPo = po.items.map((i) => ({ itemId: i.itemId, variantSku: i.variantSku, ppnIncluded: true }));
+    return { ppn: 0, dpp: 0, kenaPpn: new Set(), barisPo };
+  }
   const barisPo = po.items.map((i) => ({ itemId: i.itemId, variantSku: i.variantSku, ppnIncluded: i.ppnIncluded }));
   const r = ppnMasukanGrn({
     baris: input.baris,

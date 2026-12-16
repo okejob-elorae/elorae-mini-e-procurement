@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { prisma, seededId } from "@elorae/db";
 import {
   createRequestFromWo,
+  ensureRequestForWo,
   cancelRequestLines,
   convertLinesToPo,
   cancelOpenLinesForWo,
@@ -156,20 +157,27 @@ d("Request Item writers (test bed only)", () => {
     ).rejects.toThrow("sudah diproses");
   });
 
-  it("refuses a qty override above the request line", async () => {
+  it("orders more than the request line when purchasing raises the qty; nothing stays open for it", async () => {
     const req = await createRequestFromWo(ids.wo, ids.user);
     const fabric = (await linesOf(req.id)).find((l) => l.itemId === ids.fabric)!;
+    const qty = Number(fabric.qty) + 5;
+    const po = await convertLinesToPo(
+      { lineIds: [fabric.id], supplierId: ids.supplier, prices: { [fabric.id]: 1 }, qtys: { [fabric.id]: qty } },
+      ids.user,
+    );
+    const created = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po.id }, include: { items: true } });
+    expect(created.items.map((i) => Number(i.qty))).toEqual([qty]);
+    expect(created.status).toBe("DRAFT");
+    expect((await linesOf(req.id)).filter((l) => l.itemId === ids.fabric).map((l) => l.status)).toEqual(["CONVERTED"]);
+  });
+
+  it("refuses two lines of one SKU at the same price on one PO", async () => {
+    const req = await createRequestFromWo(ids.wo, ids.user);
+    const fabric = (await linesOf(req.id)).find((l) => l.itemId === ids.fabric)!;
+    const extra = await prisma.itemRequestLine.create({ data: { requestId: req.id, itemId: ids.fabric, qty: 5, uomId: ids.uom } });
     await expect(
-      convertLinesToPo(
-        {
-          lineIds: [fabric.id],
-          supplierId: ids.supplier,
-          prices: { [fabric.id]: 1 },
-          qtys: { [fabric.id]: Number(fabric.qty) + 5 },
-        },
-        ids.user,
-      ),
-    ).rejects.toThrow("tidak boleh melebihi");
+      convertLinesToPo({ lineIds: [fabric.id, extra.id], supplierId: ids.supplier, prices: {} }, ids.user),
+    ).rejects.toThrow("terpilih dua kali dengan harga sama");
   });
 
   it("converts open lines into one DRAFT PO, links each line, and refuses a second conversion", async () => {
@@ -268,7 +276,10 @@ d("Request Item writers (test bed only)", () => {
     const req = await createRequestFromWo(ids.wo, ids.user);
     const fabric = (await linesOf(req.id)).find((l) => l.itemId === ids.fabric)!;
     const extra = await prisma.itemRequestLine.create({ data: { requestId: req.id, itemId: ids.fabric, qty: 5, uomId: ids.uom } });
-    const po = await convertLinesToPo({ lineIds: [fabric.id, extra.id], supplierId: ids.supplier, prices: {} }, ids.user);
+    const po = await convertLinesToPo(
+      { lineIds: [fabric.id, extra.id], supplierId: ids.supplier, prices: { [fabric.id]: 1, [extra.id]: 2 } },
+      ids.user,
+    );
     await prisma.$transaction(async (tx) => {
       await unlinkPoItems(tx, po.id);
       await tx.pOItem.deleteMany({ where: { poId: po.id } });
@@ -278,6 +289,18 @@ d("Request Item writers (test bed only)", () => {
     const after = await prisma.itemRequestLine.findMany({ where: { id: { in: [fabric.id, extra.id] } } });
     expect(after.every((l) => l.status === "CONVERTED" && l.poId === po.id)).toBe(true);
     expect(after.filter((l) => l.poItemId).length).toBe(1);
+  });
+
+  it("raises a request at publish once, and not for a material purchasing cancelled", async () => {
+    const ensure = () => prisma.$transaction((tx) => ensureRequestForWo(tx, ids.wo, ids.user));
+    const first = await ensure();
+    expect(first?.docNumber).toMatch(/^REQ\//);
+    expect((await linesOf(first!.id)).map((l) => [l.itemId, Number(l.qty)])).toEqual([[ids.fabric, 15], [ids.button, 40]]);
+    expect(await ensure()).toBeNull();
+    expect(await prisma.itemRequest.count({ where: { sourceWoId: seededId(ids.wo) } })).toBe(1);
+
+    await cancelRequestLines((await linesOf(first!.id)).map((l) => l.id));
+    expect(await ensure()).toBeNull();
   });
 
   it("does not bring back a line purchasing cancelled when the request is synced", async () => {
@@ -301,7 +324,14 @@ d("Request Item writers (test bed only)", () => {
     const r1 = await createRequestFromWo(ids.wo, ids.user);
     const r2 = await createRequestFromWo(ids.wo2, ids.user);
     const fabricLines = await prisma.itemRequestLine.findMany({ where: { requestId: { in: [r1.id, r2.id] }, itemId: ids.fabric } });
-    const po = await convertLinesToPo({ lineIds: fabricLines.map((l) => l.id), supplierId: ids.supplier, prices: {} }, ids.user);
+    const po = await convertLinesToPo(
+      {
+        lineIds: fabricLines.map((l) => l.id),
+        supplierId: ids.supplier,
+        prices: Object.fromEntries(fabricLines.map((l, i) => [l.id, i + 1])),
+      },
+      ids.user,
+    );
     // Two 15 m lines merged and cut to 20 m: the older request keeps 15, the newer gets the last 5.
     await prisma.$transaction(async (tx) => {
       await unlinkPoItems(tx, po.id);

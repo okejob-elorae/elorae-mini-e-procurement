@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDisplayDateTime } from "@/lib/date-only";
@@ -40,8 +41,11 @@ export function KartuBahanWo({
   alasanTidakBoleh,
   versi,
   onBerubah,
+  pemasok = [],
 }: {
   woId: string;
+  /** Pemasok di WO (vendor header + pemasok langkah) — pilihan "dikembalikan oleh". */
+  pemasok?: Array<{ id: string; name: string }>;
   bolehKelola: boolean;
   /** WO belum batal. */
   bolehKembali: boolean;
@@ -59,6 +63,8 @@ export function KartuBahanWo({
   const [buka, setBuka] = useState(false);
   const [isian, setIsian] = useState<Record<string, string>>({});
   const [catatan, setCatatan] = useState("");
+  /** "" = otomatis (pemegang tunggal, atau vendor header). */
+  const [pengembali, setPengembali] = useState("");
   const [kunci, setKunci] = useState(() => newLocalId());
   const [sibuk, mulai] = useTransition();
 
@@ -94,9 +100,14 @@ export function KartuBahanWo({
           kunci,
           catatan,
           baris: barisDiCmt.map((b) => ({ itemId: b.itemId, qty: isian[b.itemId] ?? "0" })),
+          supplierId: pengembali || null,
         });
         if (!hasil.ok) {
-          if (hasil.code === "MELEBIHI_SISA") {
+          if (hasil.code === "PILIH_PEMASOK") {
+            toast.error(`${namaBarang(hasil.itemId)} dipegang lebih dari satu pemasok — pilih pemasok yang mengembalikan.`);
+          } else if (hasil.code === "MELEBIHI_SISA_PEMASOK") {
+            toast.error(`${namaBarang(hasil.itemId)}: pemasok ini hanya memegang ${angka(hasil.sisa)}.`);
+          } else if (hasil.code === "MELEBIHI_SISA") {
             toast.error(t("tolakMelebihi", { barang: namaBarang(hasil.itemId), sisa: angka(hasil.sisa) }));
           } else if (hasil.code === "QTY_TIDAK_VALID" || hasil.code === "BUKAN_BAHAN_WO" || hasil.code === "BARANG_GANDA") {
             toast.error(t(`tolak.${hasil.code}`, { barang: namaBarang(hasil.itemId) }));
@@ -224,6 +235,30 @@ export function KartuBahanWo({
             <DialogDescription>{t("dialogDeskripsi")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
+            {pemasok.length > 1 ? (
+              <div className="space-y-1">
+                <Label>{t("dikembalikanOleh")}</Label>
+                <Select
+                  value={pengembali || "otomatis"}
+                  onValueChange={(v) => {
+                    setPengembali(v === "otomatis" ? "" : v);
+                    setKunci(newLocalId());
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="otomatis">{t("otomatisPemegangTunggal")}</SelectItem>
+                    {pemasok.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
             {barisDiCmt.map((b) => (
               <div key={b.itemId} className="grid grid-cols-[1fr_8rem] items-center gap-3">
                 <Label htmlFor={`kembali-${b.itemId}`} className="block font-normal">
