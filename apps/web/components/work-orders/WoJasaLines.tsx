@@ -40,22 +40,23 @@ export function idJenisJahit(types: Array<{ id: string; code: string }>): string
   return types.find((t) => t.code.trim().toUpperCase() === KODE_JASA_JAHIT)?.id ?? "";
 }
 
-/** Sewing stays on row 1. A sewing row further down moves up with its supplier. */
+/**
+ * Sewing stays on row 1. The first sewing row moves up with its supplier.
+ * Later sewing rows stay; dropping them would erase a second Jahit step on the next save.
+ * An already-leading sewing row is returned as the same array so the form effect settles.
+ */
 export function denganJahitDiDepan(
   steps: WoJasaLineForm[],
   jahit: { id: string; name: string },
 ): WoJasaLineForm[] {
   if (!jahit.id) return steps;
-  const sudah =
-    steps.filter((s) => s.serviceTypeId === jahit.id).length === 1 &&
-    steps[0]?.serviceTypeId === jahit.id &&
-    (steps[0].stepName || "") === jahit.name;
-  if (sudah) return steps;
-  const kept = steps.find((s) => s.serviceTypeId === jahit.id);
-  const rest = steps.filter((s) => s.serviceTypeId !== jahit.id);
-  const baris: WoJasaLineForm = kept
-    ? { ...kept, stepName: jahit.name }
+  const pertama = steps[0];
+  if (pertama?.serviceTypeId === jahit.id && (pertama.stepName || "") === jahit.name) return steps;
+  const idx = steps.findIndex((s) => s.serviceTypeId === jahit.id);
+  const baris: WoJasaLineForm = idx >= 0
+    ? { ...steps[idx], stepName: jahit.name }
     : { ...emptyJasaLine(), serviceTypeId: jahit.id, stepName: jahit.name };
+  const rest = idx >= 0 ? steps.filter((_, i) => i !== idx) : steps;
   return [baris, ...rest].map((s, i) => ({ ...s, sequence: i + 1 }));
 }
 

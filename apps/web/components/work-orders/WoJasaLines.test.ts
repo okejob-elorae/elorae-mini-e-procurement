@@ -48,5 +48,11 @@ describe("WoJasaLines helpers", () => {
     expect(naik[0].supplierId).toBe("v1");
     expect(naik[0].stepName).toBe("Jahit/CMT");
     expect(denganJahitDiDepan(naik, { id: "jahit", name: "Jahit/CMT" })).toBe(naik);
+
+    const jahitLagi = { ...emptyJasaLine("v3"), sequence: 3, serviceTypeId: "jahit", stepName: "Jahit lagi", servicePrice: 9 };
+    const dua = denganJahitDiDepan([bordir, jahitBawah, jahitLagi], { id: "jahit", name: "Jahit/CMT" });
+    expect(dua.map((s) => s.supplierId)).toEqual(["v1", "v2", "v3"]);
+    expect(dua[2].servicePrice).toBe(9);
+    expect(denganJahitDiDepan(dua, { id: "jahit", name: "Jahit/CMT" })).toBe(dua);
   });
 });

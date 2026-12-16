@@ -186,6 +186,9 @@ export default function EditWorkOrderPage() {
   const jenisJahitId = idJenisJahit(serviceTypes);
   const jenisJahit = serviceTypes.find((t) => t.id === jenisJahitId) ?? null;
   const pemasokJahitId = steps[0]?.serviceTypeId === jenisJahitId && jenisJahitId ? steps[0].supplierId : "";
+  const woTerkunci = wo as { langkahTerkunci?: boolean; vendorId?: string } | null;
+  const langkahTerkunci = woTerkunci?.langkahTerkunci === true;
+  const vendorTersimpan = woTerkunci?.vendorId ?? "";
   const fabricRules: FabricRuleRow[] = consumptionRules.map((r) => ({
     materialId: r.materialId,
     materialName: r.materialName,
@@ -201,9 +204,9 @@ export default function EditWorkOrderPage() {
   );
 
   useEffect(() => {
-    if (!jenisJahit) return;
+    if (!jenisJahit || langkahTerkunci) return;
     setSteps((prev) => denganJahitDiDepan(prev, jenisJahit));
-  }, [jenisJahit, steps]);
+  }, [jenisJahit, steps, langkahTerkunci]);
 
   // The material plan follows the variant ratio: colour/size-scoped BOM rules only count the
   // pieces of the variants they cover (#437). Passed as a JSON key so effects re-run on change.
@@ -607,7 +610,7 @@ export default function EditWorkOrderPage() {
     menghitung: isComputingConsumption && !pakaiWarna,
     adaHasil: pakaiWarna ? colourPcsTotal > 0 : consumptionResult != null,
     jumlahRencana: plannedNum,
-    jasa: jasaLinesValid(steps, jenisJahitId),
+    jasa: langkahTerkunci || jasaLinesValid(steps, jenisJahitId),
   };
   const alasan = alasanSimpanWo(keadaan);
   const halangan1 = halanganLanjutWo(1, keadaan);
@@ -628,7 +631,7 @@ export default function EditWorkOrderPage() {
       const hasil = await updateWorkOrder(
         id,
         {
-          vendorId: pemasokJahitId,
+          vendorId: langkahTerkunci ? vendorTersimpan || pemasokJahitId : pemasokJahitId,
           finishedGoodId,
           outputMode,
           plannedQty: plannedNum,

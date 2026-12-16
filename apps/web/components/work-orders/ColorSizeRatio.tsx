@@ -314,6 +314,7 @@ export function ColorSizeRatio({
           />
         </TableCell>
         <TableCell className="w-16 py-1 text-right text-sm tabular-nums">{sizePcs}</TableCell>
+        <TableCell className="py-1">{stockLabel(variantSku)}</TableCell>
       </TableRow>
     );
   };
@@ -448,9 +449,10 @@ export function ColorSizeRatio({
                         <TableHead className="h-8 text-xs">{t("ratio.colSize")}</TableHead>
                         <TableHead className="h-8 text-xs">{t("ratio.colSku")}</TableHead>
                         <TableHead className="h-8 text-xs">{mode === "ratio" ? t("ratio.colWeight") : t("ratio.colPercent")}</TableHead>
-                        <TableHead className={cn("h-8 text-xs", mode === "ratio" && "text-right")}>
-                          {mode === "ratio" ? t("ratio.colPcs") : t("ratio.colStock")}
-                        </TableHead>
+                        {mode === "ratio" && (
+                          <TableHead className="h-8 text-right text-xs">{t("ratio.colPcs")}</TableHead>
+                        )}
+                        <TableHead className="h-8 text-xs">{t("ratio.colStock")}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -478,6 +480,7 @@ export function ColorSizeRatio({
                         <TableCell className="max-w-48 truncate py-1 font-mono text-xs text-muted-foreground">{r.variantSku}</TableCell>
                         <TableCell className="py-1 text-sm tabular-nums">{formatRatioPercent(r.ratioPercent)}%</TableCell>
                         <TableCell className="py-1" />
+                        <TableCell className="py-1">{stockLabel(r.variantSku)}</TableCell>
                       </TableRow>
                     ),
                   )}

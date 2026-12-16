@@ -56,7 +56,6 @@ import { opsiBarangJadi } from '@/lib/work-orders/finished-good-label';
 import { KeteranganSimpanWo } from '../KeteranganSimpanWo';
 import {
   WoJasaLines,
-  emptyJasaLine,
   denganJahitDiDepan,
   idJenisJahit,
   jasaLinesValid,
@@ -158,7 +157,7 @@ export default function NewWorkOrderPage() {
   const [isLoadingVariants, setIsLoadingVariants] = useState(false);
   const [variantStock, setVariantStock] = useState<Record<string, { onHand: number; available: number }> | null>(null);
   const [variantStockState, setVariantStockState] = useState<"loading" | "ready" | "error">("loading");
-  const [steps, setSteps] = useState<WoJasaLineForm[]>([emptyJasaLine()]);
+  const [steps, setSteps] = useState<WoJasaLineForm[]>([]);
   const [serviceTypes, setServiceTypes] = useState<Array<{ id: string; name: string; code: string }>>([]);
   const [isLoadingTypes, setIsLoadingTypes] = useState(true);
   const [colourPcsTotal, setColourPcsTotal] = useState(0);

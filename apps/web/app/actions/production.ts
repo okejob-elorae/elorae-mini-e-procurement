@@ -602,6 +602,7 @@ export async function updateWorkOrder(woId: string, data: WOFormData, _userId?: 
         select: {
           status: true,
           docNumber: true,
+          vendorId: true,
           consumptionPlan: true,
           steps: { select: { id: true, sequence: true, supplierId: true, serviceTypeId: true } },
         },
@@ -643,7 +644,9 @@ export async function updateWorkOrder(woId: string, data: WOFormData, _userId?: 
         select: { id: true, name: true, code: true },
       });
       if (types.length !== typeIds.length) throw new Error("Jenis jasa tidak valid");
-      const vendorJahit = pemasokJahit(data.steps, types);
+      // Locked steps keep the stored CMT. Requiring Jahit here would refuse a draft whose
+      // first step is not sewing, and the form is not allowed to reorder those steps.
+      const vendorJahit = langkahTerkunci && langkahSama ? existing.vendorId : pemasokJahit(data.steps, types);
       const namaJenis = new Map(types.map((t) => [t.id, t.name]));
 
       if (langkahTerkunci) {
@@ -2510,6 +2513,11 @@ export async function getWorkOrderById(id: string) {
   });
   if (!raw) return null;
   const serialized = serializeWorkOrder(raw as Parameters<typeof serializeWorkOrder>[0]) as Record<string, unknown>;
+  const [jumlahTahap, jumlahIsuLangkah] = await Promise.all([
+    prisma.workOrderStageEvent.count({ where: { woId: id } }),
+    prisma.materialIssue.count({ where: { woId: id, stepId: { not: null } } }),
+  ]);
+  serialized.langkahTerkunci = jumlahTahap > 0 || jumlahIsuLangkah > 0;
 
   const receiptRows = (serialized.receipts ?? []) as Array<{ id: string; qtyAccepted: number; totalCostValue: number | null }>;
   const receiptIds = receiptRows.map((r) => r.id);
