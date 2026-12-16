@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { matchKey } from "@/lib/items/match-key";
 import { getFinishedGoodVariantAxes } from "@/app/actions/work-order-variant-stock";
@@ -260,62 +261,60 @@ export function ColorSizeRatio({
     );
   };
 
-  const renderPercentRow = (variantSku: string, label: string) => {
+  const renderPercentRow = (variantSku: string, sizeLabel: string) => {
     const ratio = ratioOf(variantSku);
     return (
-      <div key={variantSku} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="w-32 min-w-0 truncate text-sm sm:w-48">
-          {label}
-          {label !== variantSku && <span className="ml-2 text-xs text-muted-foreground">{variantSku}</span>}
-        </span>
-        <Input
-          type="number"
-          min={0}
-          max={100}
-          step={0.01}
-          value={ratio === 0 ? "" : roundRatioPercent(ratio)}
-          onChange={(e) => {
-            const raw = e.target.value;
-            if (raw === "" || raw === ".") {
-              setRatio(variantSku, 0);
-              return;
-            }
-            const n = Number(raw);
-            setRatio(variantSku, Number.isFinite(n) ? n : 0);
-          }}
-          onBlur={() => setRatio(variantSku, storeRatioPercent(ratioOf(variantSku)))}
-          className="w-20 shrink-0"
-          aria-label={`${label} %`}
-        />
-        %
-        {stockLabel(variantSku)}
-      </div>
+      <TableRow key={variantSku}>
+        <TableCell className="py-1 text-sm">{sizeLabel}</TableCell>
+        <TableCell className="max-w-48 truncate py-1 font-mono text-xs text-muted-foreground">{variantSku}</TableCell>
+        <TableCell className="w-24 py-1">
+          <Input
+            type="number"
+            min={0}
+            max={100}
+            step={0.01}
+            value={ratio === 0 ? "" : roundRatioPercent(ratio)}
+            onChange={(e) => {
+              const raw = e.target.value;
+              if (raw === "" || raw === ".") {
+                setRatio(variantSku, 0);
+                return;
+              }
+              const n = Number(raw);
+              setRatio(variantSku, Number.isFinite(n) ? n : 0);
+            }}
+            onBlur={() => setRatio(variantSku, storeRatioPercent(ratioOf(variantSku)))}
+            className="h-8 w-16"
+            aria-label={`${sizeLabel} %`}
+          />
+        </TableCell>
+        <TableCell className="py-1">{stockLabel(variantSku)}</TableCell>
+      </TableRow>
     );
   };
 
-  const renderRatioRow = (variantSku: string, label: string, sizePcs: number) => {
+  const renderRatioRow = (variantSku: string, sizeLabel: string, sizePcs: number) => {
     const w = weights[variantSku] ?? 1;
     return (
-      <div key={variantSku} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="w-32 min-w-0 truncate text-sm sm:w-48">
-          {label}
-          {label !== variantSku && <span className="ml-2 text-xs text-muted-foreground">{variantSku}</span>}
-        </span>
-        <Input
-          type="number"
-          min={0}
-          step={1}
-          value={w === 0 ? "" : w}
-          onChange={(e) => {
-            const n = Number(e.target.value);
-            setWeight(variantSku, e.target.value === "" ? 0 : Number.isFinite(n) ? n : 0);
-          }}
-          className="w-20 shrink-0"
-          aria-label={`${label} ratio`}
-        />
-        <span className="text-xs text-muted-foreground">{t("ratio.sizePcs", { pcs: sizePcs })}</span>
-        {stockLabel(variantSku)}
-      </div>
+      <TableRow key={variantSku}>
+        <TableCell className="py-1 text-sm">{sizeLabel}</TableCell>
+        <TableCell className="max-w-48 truncate py-1 font-mono text-xs text-muted-foreground">{variantSku}</TableCell>
+        <TableCell className="w-20 py-1">
+          <Input
+            type="number"
+            min={0}
+            step={1}
+            value={w === 0 ? "" : w}
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              setWeight(variantSku, e.target.value === "" ? 0 : Number.isFinite(n) ? n : 0);
+            }}
+            className="h-8 w-16"
+            aria-label={`${sizeLabel} ratio`}
+          />
+        </TableCell>
+        <TableCell className="w-16 py-1 text-right text-sm tabular-nums">{sizePcs}</TableCell>
+      </TableRow>
     );
   };
 
@@ -365,15 +364,18 @@ export function ColorSizeRatio({
           {mode === "percent" && (
             <div className="space-y-1">
               <Label className="text-xs" htmlFor="wo-total-pcs">{t("ratio.totalPcs")}</Label>
-              <Input
-                id="wo-total-pcs"
-                type="number"
-                min={0}
-                step={1}
-                value={percentTotal === 0 ? "" : percentTotal}
-                onChange={(e) => setTotal(Number(e.target.value))}
-                className="w-24"
-              />
+              <div className="flex items-center gap-1.5">
+                <Input
+                  id="wo-total-pcs"
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={percentTotal === 0 ? "" : percentTotal}
+                  onChange={(e) => setTotal(Number(e.target.value))}
+                  className="h-8 w-24"
+                />
+                <span className="text-xs text-muted-foreground">{t("ratio.unitPcs")}</span>
+              </div>
             </div>
           )}
           <Label>{mode === "ratio" ? t("ratio.labelRatio") : t("ratio.label")}</Label>
@@ -386,84 +388,101 @@ export function ColorSizeRatio({
               const sizeSplit = mode === "ratio" ? splitPiecesByRatio(pcs, sizeWeights(g.variants)) : [];
               const sizePcsOf = (sku: string) => sizeSplit.find((s) => s.key === sku)?.qty ?? 0;
               return (
-                <div key={g.colorKey} className="space-y-2 rounded-md border p-3">
-                  <p className="text-sm font-medium">
-                    {g.colorName ?? t("ratio.noColor")}
-                    <span className="ml-2 font-normal text-muted-foreground">
-                      {mode === "percent"
-                        ? t("ratio.subtotal", { percent: formatRatioPercent(subtotal) })
-                        : t("ratio.subtotalPcs", { pcs })}
-                    </span>
-                  </p>
-                  {mode === "ratio" && (
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap items-end gap-2">
-                        <div className="space-y-1">
-                          <Label className="text-xs" htmlFor={`pcs-${g.colorKey}`}>{t("ratio.colorPcs")}</Label>
-                          <Input
-                            id={`pcs-${g.colorKey}`}
-                            type="number"
-                            min={0}
-                            step={1}
-                            value={pcs === 0 ? "" : pcs}
-                            onChange={(e) => setPieces(g.colorKey, Number(e.target.value) || 0)}
-                            className="w-24"
-                          />
-                        </div>
-                      </div>
-                      {fabrics.length > 0 && (
-                        <div className="flex flex-wrap items-end gap-2">
-                          {fabrics.map((r) => {
-                            const fk = fabricKey(g.colorKey, r.key);
-                            return (
-                              <div key={r.key} className="space-y-1">
-                                <Label className="text-xs" htmlFor={fk}>{t("ratio.fabricQtyNamed", { name: r.label })}</Label>
-                                <Input
-                                  id={fk}
-                                  type="number"
-                                  min={0}
-                                  step="any"
-                                  value={fabricQty[fk] ? fabricQty[fk] : ""}
-                                  onChange={(e) =>
-                                    setFabricQty((prev) => ({
-                                      ...prev,
-                                      [fk]: Number(e.target.value) || 0,
-                                    }))
-                                  }
-                                  className="w-28"
-                                />
-                              </div>
-                            );
-                          })}
-                          <Button type="button" size="sm" variant="outline" onClick={() => hitungDariKain(g.colorKey, g.variants)}>
+                <div key={g.colorKey} className="overflow-hidden rounded-md border">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-muted/30 px-3 py-2">
+                    <p className="text-sm font-medium">
+                      {g.colorName ?? t("ratio.noColor")}
+                      <span className="ml-2 font-normal text-muted-foreground">
+                        {mode === "percent"
+                          ? t("ratio.subtotal", { percent: formatRatioPercent(subtotal) })
+                          : t("ratio.subtotalPcs", { pcs })}
+                      </span>
+                    </p>
+                    {mode === "ratio" && (
+                      <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                        <Label className="text-xs" htmlFor={`pcs-${g.colorKey}`}>{t("ratio.colorPcs")}</Label>
+                        <Input
+                          id={`pcs-${g.colorKey}`}
+                          type="number"
+                          min={0}
+                          step={1}
+                          value={pcs === 0 ? "" : pcs}
+                          onChange={(e) => setPieces(g.colorKey, Number(e.target.value) || 0)}
+                          className="h-8 w-20"
+                        />
+                        <span className="text-xs text-muted-foreground">{t("ratio.unitPcs")}</span>
+                        {fabrics.map((r) => {
+                          const fk = fabricKey(g.colorKey, r.key);
+                          return (
+                            <div key={r.key} className="flex items-center gap-1.5">
+                              <Label className="text-xs" htmlFor={fk}>{t("ratio.fabricQtyNamed", { name: r.label })}</Label>
+                              <Input
+                                id={fk}
+                                type="number"
+                                min={0}
+                                step="any"
+                                value={fabricQty[fk] ? fabricQty[fk] : ""}
+                                onChange={(e) =>
+                                  setFabricQty((prev) => ({
+                                    ...prev,
+                                    [fk]: Number(e.target.value) || 0,
+                                  }))
+                                }
+                                className="h-8 w-24"
+                              />
+                              {r.uomCode ? <span className="text-xs text-muted-foreground">{r.uomCode}</span> : null}
+                            </div>
+                          );
+                        })}
+                        {fabrics.length > 0 && (
+                          <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => hitungDariKain(g.colorKey, g.variants)}>
                             {t("ratio.hitungPcsDariKain")}
                           </Button>
-                        </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="h-8 text-xs">{t("ratio.colSize")}</TableHead>
+                        <TableHead className="h-8 text-xs">{t("ratio.colSku")}</TableHead>
+                        <TableHead className="h-8 text-xs">{mode === "ratio" ? t("ratio.colWeight") : t("ratio.colPercent")}</TableHead>
+                        <TableHead className={cn("h-8 text-xs", mode === "ratio" && "text-right")}>
+                          {mode === "ratio" ? t("ratio.colPcs") : t("ratio.colStock")}
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {g.variants.map((v) =>
+                        mode === "ratio"
+                          ? renderRatioRow(v.variantSku, v.size ?? "—", sizePcsOf(v.variantSku))
+                          : renderPercentRow(v.variantSku, v.size ?? "—"),
                       )}
-                    </div>
-                  )}
-                  {g.variants.map((v) =>
-                    mode === "ratio"
-                      ? renderRatioRow(v.variantSku, v.size ?? v.variantSku, sizePcsOf(v.variantSku))
-                      : renderPercentRow(v.variantSku, v.size ?? v.variantSku),
-                  )}
+                    </TableBody>
+                  </Table>
                 </div>
               );
             })}
           {others.length > 0 && (
-            <div className="space-y-2 rounded-md border p-3">
-              <p className="text-sm font-medium">{t("ratio.otherVariants")}</p>
-              {others.map((r) =>
-                mode === "percent" ? (
-                  renderPercentRow(r.variantSku, r.variantSku)
-                ) : (
-                  <div key={r.variantSku} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-                    <span className="w-32 min-w-0 truncate sm:w-48">{r.variantSku}</span>
-                    <span>{formatRatioPercent(r.ratioPercent)}%</span>
-                    {stockLabel(r.variantSku)}
-                  </div>
-                ),
-              )}
+            <div className="overflow-hidden rounded-md border">
+              <p className="border-b bg-muted/30 px-3 py-2 text-sm font-medium">{t("ratio.otherVariants")}</p>
+              <Table>
+                <TableBody>
+                  {others.map((r) =>
+                    mode === "percent" ? (
+                      renderPercentRow(r.variantSku, "—")
+                    ) : (
+                      <TableRow key={r.variantSku}>
+                        <TableCell className="py-1 text-sm text-muted-foreground">—</TableCell>
+                        <TableCell className="max-w-48 truncate py-1 font-mono text-xs text-muted-foreground">{r.variantSku}</TableCell>
+                        <TableCell className="py-1 text-sm tabular-nums">{formatRatioPercent(r.ratioPercent)}%</TableCell>
+                        <TableCell className="py-1" />
+                      </TableRow>
+                    ),
+                  )}
+                </TableBody>
+              </Table>
             </div>
           )}
           {mode === "percent" && (

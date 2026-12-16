@@ -1,13 +1,37 @@
 /**
- * Header vendor is an optional summary (#604). The DB column stays non-null: when the
- * header is empty the server fills it from the first step (by sequence) that has a
- * supplier. Steps left without a vendor keep falling back to the header.
+ * `WorkOrder.vendorId` stays non-null. It is the sewing supplier: the CMT who receives
+ * fabric and starts the finished good. The form no longer has a separate summary vendor.
+ * A saved header that differs from sewing is left as stored until the draft is saved again.
  *
  * Callers: createWorkOrder / updateWorkOrder in app/actions/production.ts;
- * new/edit WO forms; list/detail serializers; vendor-resolve.test.ts.
+ * list/detail serializers; vendor-resolve.test.ts.
  */
 
+/** Service type that must be step 1. Seeded as Jahit/CMT. */
+export const KODE_JASA_JAHIT = "JAHIT";
+
 export type VendorRef = { id: string; name: string; code: string };
+
+export class WoTanpaJahitError extends Error {
+  constructor() {
+    super("Perintah kerja harus dimulai dari jasa Jahit/CMT dan pemasoknya");
+    this.name = "WoTanpaJahitError";
+  }
+}
+
+/** Supplier of the first step when that step is sewing. Throws otherwise. */
+export function pemasokJahit(
+  steps: Array<{ sequence: number; supplierId?: string | null; serviceTypeId?: string | null }>,
+  types: Array<{ id: string; code: string }>,
+): string {
+  const codeOf = new Map(types.map((t) => [t.id, t.code.trim().toUpperCase()]));
+  const first = [...steps].sort((a, b) => a.sequence - b.sequence)[0];
+  const supplier = first?.supplierId?.trim() ?? "";
+  if (!first || codeOf.get(first.serviceTypeId ?? "") !== KODE_JASA_JAHIT || !supplier) {
+    throw new WoTanpaJahitError();
+  }
+  return supplier;
+}
 
 /** Pick the header vendor id, or the first step supplier by sequence. */
 export function resolveWoHeaderVendorId(

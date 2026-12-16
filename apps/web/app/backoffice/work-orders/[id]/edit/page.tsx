@@ -34,7 +34,7 @@ import {
   SelectTrigger,
   SelectValue
 } from '@/components/ui/select';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import {
   getWorkOrderById,
@@ -52,15 +52,18 @@ import { getFinishedGoodVariantStock } from "@/app/actions/work-order-variant-st
 import { ColorSizeRatio } from "@/components/work-orders/ColorSizeRatio";
 import { ItemType } from '@/lib/constants/enums';
 import { TombolBantuan } from '@/components/bantuan/TombolBantuan';
-import { alasanSimpanWo } from '@/lib/production/rencana-wo';
+import { alasanSimpanWo, halanganLanjutWo, type KeadaanFormulirWo } from '@/lib/production/rencana-wo';
+import { BilahLangkahWo, type LangkahWo } from '@/components/work-orders/BilahLangkahWo';
+import { hariIniWib, labelTanggal } from '@/lib/tanggal-isian';
 import type { FabricRuleRow } from '@/lib/work-orders/color-ratio';
-import { headerLooksAutomatic, resolveWoHeaderVendorId } from '@/lib/work-orders/vendor-resolve';
+import { opsiBarangJadi } from '@/lib/work-orders/finished-good-label';
 import { KeteranganSimpanWo } from '../../KeteranganSimpanWo';
 import { WoTidakDitemukan } from '../../WoTidakDitemukan';
 import {
   WoJasaLines,
   emptyJasaLine,
-  syncJasaWithVendor,
+  denganJahitDiDepan,
+  idJenisJahit,
   jasaLinesValid,
   toWriterSteps,
   type WoJasaLineForm,
@@ -125,6 +128,7 @@ export default function EditWorkOrderPage() {
   const tWO = useTranslations('workOrders');
   const tF = useTranslations('workOrders.form');
   const tR = useTranslations('workOrders.formulir');
+  const locale = useLocale();
   const tTolak = useTranslations('productionErrors');
   const router = useRouter();
   const { data: session } = useSession();
@@ -141,7 +145,6 @@ export default function EditWorkOrderPage() {
   const [isLoadingPlan, setIsLoadingPlan] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [vendorId, setVendorId] = useState('');
   const [finishedGoodId, setFinishedGoodId] = useState('');
   const [outputMode, setOutputMode] = useState<'GENERIC' | 'SKU'>('GENERIC');
   const [consumptionRules, setConsumptionRules] = useState<ConsumptionRuleOption[]>([]);
@@ -177,14 +180,12 @@ export default function EditWorkOrderPage() {
   const [isLoadingTypes, setIsLoadingTypes] = useState(true);
 
   const [colourPcsTotal, setColourPcsTotal] = useState(0);
-  const [vendorTouched, setVendorTouched] = useState(false);
+  const [langkah, setLangkah] = useState<LangkahWo>(1);
   const pakaiWarna = outputMode === "SKU" && finishedGoodVariants.length > 1;
   const plannedNum = pakaiWarna ? colourPcsTotal : (consumptionResult?.plannedQty ?? 0);
-  const resolvedVendorId =
-    resolveWoHeaderVendorId(
-      vendorId,
-      steps.map((s, i) => ({ sequence: s.sequence || i + 1, supplierId: s.supplierId })),
-    ) ?? "";
+  const jenisJahitId = idJenisJahit(serviceTypes);
+  const jenisJahit = serviceTypes.find((t) => t.id === jenisJahitId) ?? null;
+  const pemasokJahitId = steps[0]?.serviceTypeId === jenisJahitId && jenisJahitId ? steps[0].supplierId : "";
   const fabricRules: FabricRuleRow[] = consumptionRules.map((r) => ({
     materialId: r.materialId,
     materialName: r.materialName,
@@ -193,16 +194,16 @@ export default function EditWorkOrderPage() {
     size: r.size,
     qtyRequired: r.qtyRequired,
     wastePercent: r.wastePercent,
+    uomCode: r.uomCode,
   }));
   const driverOptions = consumptionRules.filter(
     (r, i, all) => all.findIndex((x) => x.materialId === r.materialId) === i,
   );
 
   useEffect(() => {
-    if (vendorTouched) return;
-    if (!resolvedVendorId || resolvedVendorId === vendorId) return;
-    setVendorId(resolvedVendorId);
-  }, [resolvedVendorId, vendorId, vendorTouched]);
+    if (!jenisJahit) return;
+    setSteps((prev) => denganJahitDiDepan(prev, jenisJahit));
+  }, [jenisJahit, steps]);
 
   // The material plan follows the variant ratio: colour/size-scoped BOM rules only count the
   // pieces of the variants they cover (#437). Passed as a JSON key so effects re-run on change.
@@ -290,15 +291,6 @@ export default function EditWorkOrderPage() {
     prefillDoneRef.current = true;
 
     const w = wo as any;
-    setVendorId(w.vendorId ?? '');
-    // User-chosen header (≠ first step) stays sticky; auto header may refill from steps (#604).
-    const stepSuppliers = (Array.isArray(w.steps) ? w.steps : []).map(
-      (s: { sequence?: number; supplierId?: string }, i: number) => ({
-        sequence: s.sequence ?? i + 1,
-        supplierId: s.supplierId ?? "",
-      }),
-    );
-    setVendorTouched(!!w.vendorId && !headerLooksAutomatic(w.vendorId, stepSuppliers));
     setFinishedGoodId(w.finishedGoodId ?? '');
     setOutputMode((w.outputMode ?? 'GENERIC') as 'GENERIC' | 'SKU');
     setTargetDate(w.targetDate ? formatDateOnly(new Date(w.targetDate)) : '');
@@ -337,7 +329,7 @@ export default function EditWorkOrderPage() {
         notes: s.notes ?? "",
       }))
       .sort((a: WoJasaLineForm, b: WoJasaLineForm) => a.sequence - b.sequence);
-    setSteps(mapped.length > 0 ? mapped : [emptyJasaLine(w.vendorId ?? "")]);
+    setSteps(mapped.length > 0 ? mapped : [emptyJasaLine()]);
     setServiceTypes((prev) => {
       const ada = new Set(prev.map((p) => p.id));
       const ekstra: Array<{ id: string; name: string; code: string }> = [];
@@ -369,9 +361,6 @@ export default function EditWorkOrderPage() {
     }
     return [...tailors, ...tambahan];
   }, [tailors, wo]);
-  const labelVendor = (v: TailorSupplier) =>
-    `${v.name}${v.code ? ` (${v.code})` : ''}${v.belumDisetujui ? ` · ${tF('vendorBelumDisetujui')}` : ''}`;
-
   useEffect(() => {
     if (!finishedGoodId) {
       setConsumptionRules([]);
@@ -555,7 +544,7 @@ export default function EditWorkOrderPage() {
   }, [finishedGoodId, plannedNum, planSkuKey, t]);
 
   useEffect(() => {
-    if (!vendorId) {
+    if (!pemasokJahitId) {
       setTargetPreview(null);
       return;
     }
@@ -563,14 +552,14 @@ export default function EditWorkOrderPage() {
       void (async () => {
         try {
           const preview = await previewChainDays(
-            vendorId,
+            pemasokJahitId,
             plannedNum > 0 ? plannedNum : null
           );
           if (preview.totalDays <= 0 || !preview.suggestedEta) {
             setTargetPreview(null);
             return;
           }
-          const vendor = pilihanVendor.find((x) => x.id === vendorId);
+          const vendor = pilihanVendor.find((x) => x.id === pemasokJahitId);
           const suggested = new Date(preview.suggestedEta);
           setTargetPreview({
             totalDays: preview.totalDays,
@@ -586,7 +575,7 @@ export default function EditWorkOrderPage() {
       })();
     }, 400);
     return () => clearTimeout(handle);
-  }, [vendorId, plannedNum, pilihanVendor, targetTouched, targetDate]);
+  }, [pemasokJahitId, plannedNum, pilihanVendor, targetTouched, targetDate]);
 
   const hasShortage = materialPlan.some((m) => m.shortage > 0);
   // Rolls per material and per finished-good colour of the plan (#437, #410); a section left
@@ -603,8 +592,7 @@ export default function EditWorkOrderPage() {
   const noVariantsForSku = outputMode === 'SKU' && !!finishedGoodId && !isLoadingVariants && finishedGoodVariants.length === 0;
   // Satu aturan untuk tombol simpan dan kalimat di bawahnya (lib/production/rencana-wo.ts), sama dengan formulir baru.
   // Stok / roll kurang tidak menghalangi simpan DRAFT (#576 / #586); hard-block belongs at Issue.
-  const alasan = alasanSimpanWo({
-    vendor: !!resolvedVendorId,
+  const keadaan: KeadaanFormulirWo = {
     barangJadi: !!finishedGoodId,
     modeSku: outputMode === 'SKU',
     tanpaVarian: noVariantsForSku,
@@ -619,8 +607,12 @@ export default function EditWorkOrderPage() {
     menghitung: isComputingConsumption && !pakaiWarna,
     adaHasil: pakaiWarna ? colourPcsTotal > 0 : consumptionResult != null,
     jumlahRencana: plannedNum,
-    jasa: jasaLinesValid(steps, resolvedVendorId),
-  });
+    jasa: jasaLinesValid(steps, jenisJahitId),
+  };
+  const alasan = alasanSimpanWo(keadaan);
+  const halangan1 = halanganLanjutWo(1, keadaan);
+  const halangan2 = halanganLanjutWo(2, keadaan);
+  const bolehLangkah = (n: LangkahWo) => n === 1 || (n === 2 ? halangan1 === null : halangan1 === null && halangan2 === null);
   const canSubmit =
     !!session?.user?.id &&
     !isSubmitting &&
@@ -636,7 +628,7 @@ export default function EditWorkOrderPage() {
       const hasil = await updateWorkOrder(
         id,
         {
-          vendorId: vendorTouched ? vendorId : "",
+          vendorId: pemasokJahitId,
           finishedGoodId,
           outputMode,
           plannedQty: plannedNum,
@@ -659,7 +651,7 @@ export default function EditWorkOrderPage() {
                   ? { variantSku: selectedVariantSku, attributes: selectedVariantAttributes ?? undefined }
                   : undefined
               : undefined,
-          steps: toWriterSteps(steps, resolvedVendorId),
+          steps: toWriterSteps(steps),
         },
         session.user.id
       );
@@ -712,110 +704,37 @@ export default function EditWorkOrderPage() {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
-        <Card>
+        <BilahLangkahWo
+          langkah={langkah}
+          judul={[tR('langkahKepala'), tR('langkahHasil'), tR('langkahBahan')]}
+          onPilih={setLangkah}
+          boleh={bolehLangkah}
+        />
+        <Card className={langkah === 1 ? undefined : 'hidden'}>
           <CardHeader>
             <CardTitle>{tF('cardTitle')}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label>{tR('labelVendor')}</Label>
-                <SearchableCombobox
-                  options={pilihanVendor.map((v) => ({ value: v.id, label: labelVendor(v) }))}
-                  value={vendorId}
-                  onValueChange={(v) => {
-                    if (!v) {
-                      setVendorTouched(false);
-                      setVendorId("");
-                      return;
-                    }
-                    setVendorTouched(true);
-                    setSteps((prev) => syncJasaWithVendor(prev, vendorId, v));
-                    setVendorId(v);
-                  }}
-                  placeholder={tF('selectVendor')}
-                  disabled={isLoadingSuppliers}
-                />
-                <p className="text-xs text-muted-foreground">{tR('labelVendorHint')}</p>
-                {!vendorTouched &&
-                  headerLooksAutomatic(
-                    vendorId,
-                    steps.map((s, i) => ({ sequence: s.sequence || i + 1, supplierId: s.supplierId })),
-                  ) && <p className="text-xs text-muted-foreground">{tR('vendorOtomatis')}</p>}
-              </div>
-              <div className="space-y-2">
                 <Label>{tR('labelBarangJadi')}</Label>
                 <SearchableCombobox
-                  options={finishedGoods.map((fg) => ({ value: fg.id, label: `${fg.nameId} (${fg.sku})` }))}
+                  options={finishedGoods.map((fg) => {
+                    const opsi = opsiBarangJadi(fg, locale);
+                    return { value: fg.id, label: opsi.label, keywords: opsi.keywords };
+                  })}
                   value={finishedGoodId}
                   onValueChange={setFinishedGoodId}
                   placeholder={tF('selectFinishedGood')}
                   disabled={isLoadingFG}
                 />
               </div>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label>{tR('labelModeHasil')}</Label>
-                <Select
-                  value={outputMode}
-                  onValueChange={(v) => setOutputMode(v as 'GENERIC' | 'SKU')}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="GENERIC">{tWO('genericPieces')}</SelectItem>
-                    <SelectItem value="SKU">{tWO('skuByVariant')}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {pakaiWarna && (
-                <ColorSizeRatio
-                  key={finishedGoodId}
-                  finishedGoodId={finishedGoodId}
-                  rows={variantRatios}
-                  onRowsChange={setVariantRatios}
-                  stock={variantStock}
-                  stockState={variantStockState}
-                  fabricRules={fabricRules}
-                  initialPlannedQty={
-                    wo && (wo as { finishedGoodId?: string }).finishedGoodId === finishedGoodId
-                      ? Number((wo as { plannedQty?: unknown }).plannedQty) || 0
-                      : 0
-                  }
-                  onTotalPiecesChange={setColourPcsTotal}
-                />
-              )}
-              {outputMode === 'SKU' && finishedGoodVariants.length <= 1 && (
-                <div className="space-y-2">
-                  <Label>{tWO('variantSku')}</Label>
-                  <SearchableCombobox
-                    options={finishedGoodVariants.map((v, idx) => {
-                      const label = v.sku ? `${v.sku} (${Object.entries(v.attributes ?? {}).map(([k, val]) => `${k}: ${val}`).join(', ')})` : Object.entries(v.attributes ?? {}).map(([k, val]) => `${k}: ${val}`).join(', ');
-                      const value = v.sku ?? `variant-${idx}`;
-                      return { value, label };
-                    })}
-                    value={selectedVariantSku}
-                    onValueChange={(val) => {
-                      const v = finishedGoodVariants.find((x, i) => {
-                        const valueForVariant = x.sku ?? `variant-${i}`;
-                        return valueForVariant === val;
-                      });
-                      if (v) {
-                        setSelectedVariantSku(v.sku ?? '');
-                        setSelectedVariantAttributes(v.attributes ?? null);
-                      }
-                    }}
-                    placeholder={noVariantsForSku ? tWO('noVariantsDefineFirst') : tWO('selectVariant')}
-                    disabled={isLoadingVariants || finishedGoodVariants.length === 0}
-                  />
+                <Label>{tR('labelTanggal')}</Label>
+                <div className="flex h-9 items-center rounded-md border bg-muted/40 px-3 text-sm">
+                  {labelTanggal(hariIniWib(new Date((wo as { createdAt?: string | Date }).createdAt ?? Date.now())), locale)}
                 </div>
-              )}
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
+              </div>
               <div className="space-y-2">
                 <Label htmlFor="targetDate">{tR('labelTanggalTarget')}</Label>
                 <DatePicker
@@ -867,6 +786,7 @@ export default function EditWorkOrderPage() {
               onChange={setSteps}
               suppliers={pilihanVendor}
               serviceTypes={serviceTypes}
+              sewingTypeId={jenisJahitId}
               onServiceTypesChange={setServiceTypes}
               loadingSuppliers={isLoadingSuppliers}
               loadingTypes={isLoadingTypes}
@@ -874,8 +794,76 @@ export default function EditWorkOrderPage() {
           </CardContent>
         </Card>
 
+        <Card className={langkah === 2 ? undefined : 'hidden'}>
+          <CardHeader>
+            <CardTitle>{tR('langkahHasil')}</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="max-w-sm space-y-2">
+              <Label>{tR('labelModeHasil')}</Label>
+              <Select
+                value={outputMode}
+                onValueChange={(v) => setOutputMode(v as 'GENERIC' | 'SKU')}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="GENERIC">{tWO('genericPieces')}</SelectItem>
+                  <SelectItem value="SKU">{tWO('skuByVariant')}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {outputMode === 'GENERIC' && (
+              <p className="text-sm text-muted-foreground">{tR('hasilUmum')}</p>
+            )}
+            {pakaiWarna && (
+              <ColorSizeRatio
+                key={finishedGoodId}
+                finishedGoodId={finishedGoodId}
+                rows={variantRatios}
+                onRowsChange={setVariantRatios}
+                stock={variantStock}
+                stockState={variantStockState}
+                fabricRules={fabricRules}
+                initialPlannedQty={
+                  wo && (wo as { finishedGoodId?: string }).finishedGoodId === finishedGoodId
+                    ? Number((wo as { plannedQty?: unknown }).plannedQty) || 0
+                    : 0
+                }
+                onTotalPiecesChange={setColourPcsTotal}
+              />
+            )}
+            {outputMode === 'SKU' && finishedGoodVariants.length <= 1 && (
+              <div className="max-w-sm space-y-2">
+                <Label>{tWO('variantSku')}</Label>
+                <SearchableCombobox
+                  options={finishedGoodVariants.map((v, idx) => {
+                    const label = v.sku ? `${v.sku} (${Object.entries(v.attributes ?? {}).map(([k, val]) => `${k}: ${val}`).join(', ')})` : Object.entries(v.attributes ?? {}).map(([k, val]) => `${k}: ${val}`).join(', ');
+                    const value = v.sku ?? `variant-${idx}`;
+                    return { value, label };
+                  })}
+                  value={selectedVariantSku}
+                  onValueChange={(val) => {
+                    const v = finishedGoodVariants.find((x, i) => {
+                      const valueForVariant = x.sku ?? `variant-${i}`;
+                      return valueForVariant === val;
+                    });
+                    if (v) {
+                      setSelectedVariantSku(v.sku ?? '');
+                      setSelectedVariantAttributes(v.attributes ?? null);
+                    }
+                  }}
+                  placeholder={noVariantsForSku ? tWO('noVariantsDefineFirst') : tWO('selectVariant')}
+                  disabled={isLoadingVariants || finishedGoodVariants.length === 0}
+                />
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
         {finishedGoodId && (
-          <Card>
+          <Card className={langkah === 3 ? undefined : 'hidden'}>
             <CardHeader>
               <CardTitle>{tF('materialPlanTitle')}</CardTitle>
               <CardDescription>{tF('materialPlanDesc')}</CardDescription>
@@ -1032,16 +1020,31 @@ export default function EditWorkOrderPage() {
         )}
 
         <div className="space-y-2">
-          <div className="flex gap-4">
-            <Button type="submit" disabled={!canSubmit}>
-              {isSubmitting ? tF('updating') : tR('tombolSimpan')}
-            </Button>
+          <div className="flex flex-wrap gap-2">
+            {langkah > 1 && (
+              <Button type="button" variant="outline" onClick={() => setLangkah(langkah === 3 ? 2 : 1)}>
+                {tR('kembaliLangkah')}
+              </Button>
+            )}
+            {langkah < 3 ? (
+              <Button
+                type="button"
+                disabled={langkah === 1 ? halangan1 !== null : halangan1 !== null || halangan2 !== null}
+                onClick={() => setLangkah(langkah === 1 ? 2 : 3)}
+              >
+                {tR('lanjut')}
+              </Button>
+            ) : (
+              <Button type="submit" disabled={!canSubmit}>
+                {isSubmitting ? tF('updating') : tR('tombolSimpan')}
+              </Button>
+            )}
             <Button asChild variant="outline">
               <Link href={`/backoffice/work-orders/${id}`}>{tF('cancel')}</Link>
             </Button>
           </div>
           {/* Tombol mati menyebut kekurangan pertamanya. */}
-          <KeteranganSimpanWo alasan={isSubmitting ? null : alasan} />
+          <KeteranganSimpanWo alasan={isSubmitting ? null : langkah === 3 ? alasan : langkah === 1 ? halangan1 : (halangan1 ?? halangan2)} />
         </div>
       </form>
     </div>

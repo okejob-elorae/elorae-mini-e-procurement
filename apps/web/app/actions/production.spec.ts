@@ -536,7 +536,7 @@ describe("markup per WO dihapus (P4a): harga rekomendasi hanya dari pengaturan b
     mockTransaction.mockImplementation(async (cb: (tx: unknown) => unknown) =>
       cb({
         workOrder: { create },
-        serviceType: { findMany: async () => [{ id: "svc1", name: "Jahit/CMT" }] },
+        serviceType: { findMany: async () => [{ id: "svc1", name: "Jahit/CMT", code: "JAHIT" }] },
         workOrderStep: { createMany: vi.fn() },
       }),
     );

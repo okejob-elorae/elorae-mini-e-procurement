@@ -1,5 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { distinctWoVendors, headerLooksAutomatic, resolveWoHeaderVendorId } from "./vendor-resolve";
+import { distinctWoVendors, headerLooksAutomatic, pemasokJahit, resolveWoHeaderVendorId, WoTanpaJahitError } from "./vendor-resolve";
+
+const JENIS = [
+  { id: "jahit", code: "JAHIT" },
+  { id: "bordir", code: "BORDIR" },
+];
+
+describe("pemasokJahit", () => {
+  it("returns the sewing supplier when sewing is the first step", () => {
+    expect(
+      pemasokJahit(
+        [
+          { sequence: 2, supplierId: "v2", serviceTypeId: "bordir" },
+          { sequence: 1, supplierId: "v1", serviceTypeId: "jahit" },
+        ],
+        JENIS,
+      ),
+    ).toBe("v1");
+  });
+
+  it("refuses a work order that does not start with sewing", () => {
+    expect(() =>
+      pemasokJahit([{ sequence: 1, supplierId: "v2", serviceTypeId: "bordir" }], JENIS),
+    ).toThrow(WoTanpaJahitError);
+    expect(() =>
+      pemasokJahit([{ sequence: 1, supplierId: "", serviceTypeId: "jahit" }], JENIS),
+    ).toThrow(WoTanpaJahitError);
+  });
+});
 
 describe("WO header vendor (#604)", () => {
   it("keeps a chosen header and falls back to the first step supplier", () => {

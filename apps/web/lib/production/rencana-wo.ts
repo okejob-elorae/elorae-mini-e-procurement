@@ -30,7 +30,6 @@ export function caraIsiAwalWo(m: {
 }
 
 export type KeadaanFormulirWo = {
-  vendor: boolean;
   barangJadi: boolean;
   /** Mode hasil "SKU (per varian)". */
   modeSku: boolean;
@@ -50,12 +49,11 @@ export type KeadaanFormulirWo = {
   /** Hasil hitungan sudah ada. */
   adaHasil: boolean;
   jumlahRencana: number;
-  /** Minimal satu baris jasa dengan jenis + pemasok. */
+  /** Jahit/CMT di urutan pertama beserta pemasoknya, dan setiap jasa lain punya pemasok sendiri. */
   jasa: boolean;
 };
 
 export type AlasanSimpanWo =
-  | "VENDOR"
   | "BARANG_JADI"
   | "TANPA_VARIAN"
   | "RASIO"
@@ -78,7 +76,6 @@ export type AlasanSimpanWo =
  * formulir menampilkan peringatan; hard-block di Terbitkan / Keluarkan kain.
  */
 export function alasanSimpanWo(k: KeadaanFormulirWo): AlasanSimpanWo | null {
-  if (!k.vendor) return "VENDOR";
   if (!k.barangJadi) return "BARANG_JADI";
   if (k.modeSku) {
     if (k.tanpaVarian) return "TANPA_VARIAN";
@@ -97,5 +94,22 @@ export function alasanSimpanWo(k: KeadaanFormulirWo): AlasanSimpanWo | null {
   if (k.menghitung || (!k.adaHasil && !k.pakaiRasio)) return "MENGHITUNG";
   if (!(k.jumlahRencana > 0)) return "BAHAN_KURANG_SATU_PCS";
   if (!k.jasa) return "JASA";
+  return null;
+}
+
+/** What still blocks leaving this step. Step 3 uses `alasanSimpanWo`. */
+export function halanganLanjutWo(langkah: 1 | 2, k: KeadaanFormulirWo): AlasanSimpanWo | null {
+  if (!k.barangJadi) return "BARANG_JADI";
+  if (!k.jasa) return "JASA";
+  if (langkah === 1) return null;
+  if (k.modeSku) {
+    if (k.tanpaVarian) return "TANPA_VARIAN";
+    if (k.pakaiRasio) {
+      if (!(k.jumlahRencana > 0)) return "PCS_WARNA";
+      if (Math.abs(k.totalRasio - 100) >= 0.01) return "RASIO";
+    } else if (!k.varianTerpilih) {
+      return "VARIAN";
+    }
+  }
   return null;
 }
