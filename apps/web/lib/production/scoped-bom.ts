@@ -64,6 +64,16 @@ function share(variants: Array<Record<string, string>>, index: ColorIndex, varia
   return { variantSku, colorId: axes.colorId, size: axes.size, qty };
 }
 
+/**
+ * A variant's pieces from its share. The share is stored rounded, so a whole count comes back as
+ * 65.99999999; it is put back on the whole piece, or every material quantity carries the tail.
+ */
+function piecesOfShare(plannedOutput: Decimal, ratioPercent: Decimal.Value): Decimal {
+  const pieces = plannedOutput.mul(ratioPercent).div(100);
+  const whole = pieces.toDecimalPlaces(0);
+  return pieces.minus(whole).abs().lt(0.0001) ? whole : pieces;
+}
+
 /** The work order's pieces per variant, from its SKU breakdown; null when it has none (GENERIC). */
 export function buildVariantMix(
   plannedOutput: Decimal,
@@ -76,7 +86,7 @@ export function buildVariantMix(
     return [share(variants, index, skuBreakdown.variantSku, plannedOutput)];
   }
   return skuBreakdown.map((r) =>
-    share(variants, index, r.variantSku, plannedOutput.mul(r.ratioPercent).div(100)),
+    share(variants, index, r.variantSku, piecesOfShare(plannedOutput, r.ratioPercent)),
   );
 }
 

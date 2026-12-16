@@ -25,7 +25,9 @@ export type KunciCatatanRiwayat =
   | "dibatalkan"
   | "statusBerubah"
   | "ditutup"
-  | "returDiproses";
+  | "returDiproses"
+  | "skuGandaHargaBeda"
+  | "dikirimKePemasok";
 
 /** Teks tetap → kunci. Satu tempat: penulis baru cukup menambah barisnya di sini. */
 const TEKS_TETAP: Record<string, KunciCatatanRiwayat> = {
@@ -37,6 +39,8 @@ const TEKS_TETAP: Record<string, KunciCatatanRiwayat> = {
   // Ditulis data seed (packages/db/prisma/seed.ts) untuk PO yang tuntas diterima.
   "Fully received": "grnLengkap",
   "PO Cancelled": "dibatalkan",
+  "PO Submitted to supplier": "dikirimKePemasok",
+  "Same-SKU different prices confirmed": "skuGandaHargaBeda",
 };
 
 /** Awalan + nama nilai sisanya. */

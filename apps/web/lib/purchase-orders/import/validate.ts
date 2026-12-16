@@ -1,6 +1,7 @@
 import { skuMatchKey } from "@/lib/items/sku-match-key";
 import { PAYMENT_TERMS_DAYS_MAX } from "@/lib/purchase-orders/payment-terms";
-import { bulatkanTarifPpn, hitungTotalPo } from "@/lib/purchase-orders/ppn";
+import { temukanBarisGanda } from "@/lib/purchase-orders/baris-ganda";
+import { bulatkanTarifPpn, hitungTotalPo, modeDariBarisSeragam } from "@/lib/purchase-orders/ppn";
 import {
   PO_IMPORT_MAX_DOC_NUMBER_LENGTH,
   PO_IMPORT_MAX_GROUP_LENGTH,
@@ -42,7 +43,7 @@ export type PoImportLookups = {
   activeItemsBySku: Map<string, PoImportItemLookup>;
   inactiveItemSkus: Set<string>;
   activeUomsByCode: Map<string, { id: string; code: string }>;
-  /** Exact `PurchaseOrder.docNumber` values already in the database (for the candidates in this file). */
+  /** `skuMatchKey` of the No. PO values in this file that already exist (the unique index ignores case and accents). */
   existingDocNumbers: Set<string>;
 };
 
@@ -214,7 +215,7 @@ export function validatePoImport(
 
   const errors: PoImportError[] = [];
   const groups = new Map<string, PoImportRow[]>();
-  /** First row that claimed each exact No. PO — used to reject cross-group duplicates. */
+  /** First row that claimed each No. PO — used to reject cross-group duplicates. */
   const docNumberOwners = new Map<string, { row: number; poGroup: string }>();
 
   for (const r of rows) {
@@ -258,8 +259,7 @@ export function validatePoImport(
     const parsedDueFirst = parseOptionalYmd(first.paymentDueDate);
 
     for (const r of groupRows) {
-      if (r.docNumber === "") push("REQUIRED", r, "docNumber");
-      else if (r.docNumber.length > PO_IMPORT_MAX_DOC_NUMBER_LENGTH) {
+      if (r.docNumber.length > PO_IMPORT_MAX_DOC_NUMBER_LENGTH) {
         push("TOO_LONG", r, "docNumber", String(PO_IMPORT_MAX_DOC_NUMBER_LENGTH));
       }
       if (r.supplierCode === "") push("REQUIRED", r, "supplierCode");
@@ -306,13 +306,14 @@ export function validatePoImport(
 
     const docNumber = first.docNumber;
     if (docNumber !== "" && docNumber.length <= PO_IMPORT_MAX_DOC_NUMBER_LENGTH) {
-      const owner = docNumberOwners.get(docNumber);
+      const docKey = skuMatchKey(docNumber);
+      const owner = docNumberOwners.get(docKey);
       if (owner && owner.poGroup.toLowerCase() !== poGroup.toLowerCase()) {
         push("DUPLICATE_DOC_NUMBER", first, "docNumber", String(owner.row));
       } else if (!owner) {
-        docNumberOwners.set(docNumber, { row: first.row, poGroup });
+        docNumberOwners.set(docKey, { row: first.row, poGroup });
       }
-      if (lookups.existingDocNumbers.has(docNumber)) {
+      if (lookups.existingDocNumbers.has(docKey)) {
         push("DOC_NUMBER_EXISTS", first, "docNumber", docNumber);
       }
     }
@@ -429,9 +430,32 @@ export function validatePoImport(
       }
     }
 
+    const ppnModeGroup =
+      plannedLines.length > 0 ? modeDariBarisSeragam(plannedLines) : modeDariBarisSeragam(previewLines);
+    if (plannedLines.length > 0 && ppnModeGroup == null) {
+      push("PPN_CAMPUR", first, "ppnIncluded");
+    }
+    const ganda = temukanBarisGanda(
+      plannedLines.map((l, idx) => ({
+        itemId: l.itemId,
+        variantSku: l.variantSku,
+        price: l.price,
+        baris: idx + 1,
+      })),
+    );
+    if (ganda.hargaSama.length > 0) {
+      push(
+        "SKU_GANDA_HARGA_SAMA",
+        first,
+        "itemSku",
+        ganda.hargaSama.map((p) => `baris ${p.barisA}+${p.barisB}`).join(", "),
+      );
+    }
+
     const totals = hitungTotalPo(
       previewLines.map((l) => ({ qty: l.qty, price: l.price, ppnIncluded: l.ppnIncluded })),
       roundedPpn,
+      { ppnMode: ppnModeGroup },
     );
 
     const effectiveTerms =
@@ -461,14 +485,7 @@ export function validatePoImport(
       continue;
     }
 
-    if (
-      supplier &&
-      docNumber !== "" &&
-      docNumber.length <= PO_IMPORT_MAX_DOC_NUMBER_LENGTH &&
-      parsedEtaFirst.ok &&
-      parsedTermsFirst.ok &&
-      parsedDueFirst.ok
-    ) {
+    if (supplier && parsedEtaFirst.ok && parsedTermsFirst.ok && parsedDueFirst.ok && ppnModeGroup) {
       plannedOrders.push({
         docNumber,
         poGroup,
@@ -479,6 +496,7 @@ export function validatePoImport(
         paymentDueDate: parsedDueFirst.value,
         notes: first.notes || undefined,
         terms: first.terms || undefined,
+        ppnMode: ppnModeGroup,
         items: plannedLines,
       });
     }

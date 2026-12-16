@@ -2861,7 +2861,7 @@
     "summary": "{pos} PO(s), {lines} line item(s)",
     "errorsTitle": "{count} error(s) found",
     "fixAndReupload": "Fix {count} error(s) in the file and upload again. No POs are created while errors remain.",
-    "readyToCommit": "All references match master data. Each No. PO will be created as DRAFT; progress is shown per PO.",
+    "readyToCommit": "All references match master data. POs are created one by one as DRAFT. Blank No. PO cells get an automatic number.",
     "colRow": "Row",
     "colColumn": "Column",
     "colMessage": "Issue",
@@ -2878,6 +2878,9 @@
     "grandTotal": "Grand Total",
     "previewTitle": "PO Preview",
     "lineCount": "{count} line(s)",
+    "autoNumber": "Automatic number",
+    "similar": "This PO is identical to {docNumber}. It may have been imported already.",
+    "similarSummary": "{count} PO(s) are identical to existing POs. Check them to avoid duplicates; if they are new orders, continue.",
     "hasErrors": "Has errors",
     "metaEta": "ETA: {value}",
     "metaTerms": "Terms: {days} days",
@@ -2898,7 +2901,7 @@
     "doneTitle": "{count} PO(s) ({lines} line items) created",
     "donePartialTitle": "{ok} created, {fail} failed ({lines} line items saved)",
     "doneSubtitle": "All POs were created in DRAFT status. Open each PO to review or submit to the supplier.",
-    "donePartialSubtitle": "Successful POs were saved as DRAFT. Fix the failed No. PO values and re-import only those rows.",
+    "donePartialSubtitle": "Successful POs were saved as DRAFT. Fix the failed POs and re-import only their rows.",
     "failedListTitle": "Failed POs",
     "importAnother": "Import another file",
     "err": {
@@ -2930,10 +2933,18 @@
       "INCONSISTENT_PO_HEADER": "Differs from row {detail} for the same PO Group.",
       "DUPLICATE_DOC_NUMBER": "No. PO matches row {detail} in another PO Group in this file.",
       "DOC_NUMBER_EXISTS": "No. PO \"{detail}\" already exists in the Purchase Order list.",
-      "COMMIT_FAILED": "Could not create PO \"{detail}\". Try again."
+      "COMMIT_FAILED": "Could not create this PO. Try again.",
+      "COMMIT_UNKNOWN": "The connection dropped, so it is not certain this PO was saved. Check the PO list before importing it again.",
+      "PPN_CAMPUR": "One PO Group cannot mix VAT-included and VAT-excluded lines. Make them the same, or split into two POs.",
+      "SKU_GANDA_HARGA_SAMA": "The same SKU at the same price appears more than once ({detail}). Merge the lines or use different prices."
     }
   },
   "workOrders": {
+    "custody": {
+      "HEADROOM_AKSESORIS": "Accessory qty exceeds the allowance from stage results (BOM × OK qty) for this work order.",
+      "WO_CUSTODY_BELUM_TUTUP": "Close accessory custody first (ack every issue and explain residuals) before completing or cancelling the WO.",
+      "TANPA_AKSES_NOTA_DEBET": "You do not have permission to post CMT accessory shortfall debit notes."
+    },
     "completeWOBack": "Back",
     "completeWOReason": "Reason (required)",
     "completeWODescription": "The CMT will not deliver the rest. The work order closes at {actual} of {planned}. Stock and journals are not changed.",
@@ -3025,15 +3036,24 @@
     },
     "ratio": {
       "label": "Variant ratio % (sum = 100%)",
+      "labelRatio": "Size ratio (e.g. 1:2:2:1)",
+      "modeRatio": "Ratio",
+      "modePercent": "Percent",
+      "colorPcs": "Colour pcs",
+      "totalPcs": "WO total pcs",
+      "hitungPcsDariKain": "Calculate pcs from fabric",
+      "subtotalPcs": "{pcs} pcs",
       "sum": "Sum:",
       "stock": "<a>{available} avail</a> · {onHand} on hand",
       "stockUnavailable": "Stock unavailable",
       "colors": "Colours to produce",
-      "colorsHint": "Pick one or more colours; each colour's sizes appear below. Changing colours splits the ratio evenly again.",
+      "colorsHint": "Pick one or more colours; each colour's sizes appear below. In percent mode, changing colours splits the percentages evenly again.",
       "pickColor": "Pick at least one colour.",
       "subtotal": "{percent}% of this WO",
       "noColor": "No colour",
-      "otherVariants": "Other variants"
+      "otherVariants": "Other variants",
+      "sizePcs": "{pcs} pcs",
+      "fabricQtyNamed": "Qty {name}"
     },
     "pageTitle": "Work Orders",
     "pageDescription": "Production orders to tailors or CMT vendors. Materials are issued and finished goods received against these, forming cost of goods.",
@@ -3076,6 +3096,8 @@
       "additionalCostLabel": "Additional cost",
       "saveHpp": "Save HPP",
       "productionSteps": "Services",
+      "totalBiayaJasa": "Total service cost",
+      "tabTagihan": "Vendor bills",
       "colStep": "Type",
       "colServicePrice": "Price/pc",
       "colTotal": "Total",
@@ -3176,7 +3198,7 @@
       "ppnInclude": "Include PPN",
       "remove": "Remove",
       "materialPlanTitle": "Material plan",
-      "materialPlanDesc": "Required materials from BOM. A short plan can still be saved and issued; material issue uses on-hand stock and Request Item covers the rest.",
+      "materialPlanDesc": "Required materials from BOM. A short plan can still be saved as a draft. Fabric must be covered before publishing; short accessories become an Item Request.",
       "calculating": "Calculating…",
       "loadingPlan": "Loading plan...",
       "wasteSuffix": "(waste %)",
@@ -3280,7 +3302,10 @@
       "alasanRollKurang": "The roll total is still below the fabric quantity being issued.",
       "materialsIssuedDocs": "Materials issued: {docs}",
       "materialsIssuedPartial": "Materials partly issued ({docs}). Qty capped to on-hand stock; the Item Request was synced.",
-      "materialsIssuedPartialFail": "Some materials already issued ({docs}), then failed: {detail}. Check those documents before retrying."
+      "materialsIssuedPartialFail": "Some materials already issued ({docs}), then failed: {detail}. Check those documents before retrying.",
+      "sisaJatah": "Allowance left",
+      "penerima": "Accessory receiver",
+      "pilihPenerima": "Choose the receiving supplier"
     },
     "kebutuhanTotalRencana": "Total requirement (planned)",
     "colBarangJadi": "Finished good",
@@ -3305,6 +3330,11 @@
     "terbit": {
       "judul": "Issue {docNumber}?",
       "deskripsi": "Once issued, the work order can no longer be edited and materials can be sent to the CMT.",
+      "memuatKain": "Checking fabric availability…",
+      "kainKurangJudul": "Fabric is short — publishing is blocked:",
+      "kainKurangRoll": "{kain}: needs {need}, picked rolls are short by {shortfall}",
+      "kainKurangStok": "{kain}: needs {need}, warehouse stock is short by {shortfall}",
+      "aksesorisHint": "Accessory shortages do not block issue; an Item Request is created after publishing.",
       "jangan": "Not yet",
       "ya": "Yes, issue",
       "berhasil": "{docNumber} issued",
@@ -3346,7 +3376,9 @@
       },
       "berhasilDibatasi": "Materials returned to the warehouse, valued at {nilai} (capped: the material cost was already charged to finished goods)",
       "hargaDariDokumen": "The price of {barang} was taken from the material issue document, because the stock card does not hold its value.",
-      "riwayatHargaDokumen": "price from the issue document"
+      "riwayatHargaDokumen": "price from the issue document",
+      "dikembalikanOleh": "Returned by",
+      "otomatisPemegangTunggal": "Automatic (single holder)"
     },
     "setoran": {
       "target": "Target {qty} pcs",
@@ -3367,7 +3399,9 @@
     "formulir": {
       "judulBaru": "New work order",
       "judulUbah": "Edit work order",
-      "labelVendor": "Vendor (tailor)",
+      "labelVendor": "Summary vendor (optional)",
+      "labelVendorHint": "Summary only; each service step vendor is the detailed source.",
+      "vendorOtomatis": "(automatic from stage)",
       "labelBarangJadi": "Finished good",
       "labelModeHasil": "Output mode",
       "labelTanggalTarget": "Target date",
@@ -3378,12 +3412,13 @@
       "pilihBahanUtama": "Choose main material",
       "bahanKurangSatuPcs": "This amount of material is not enough for one piece. Increase it or choose another main material.",
       "stokKurang": "Not enough material in stock. Add stock or reduce the planned quantity.",
-      "alokasiRoll": "Allocation per roll (optional)",
+      "alokasiRoll": "Allocation per roll",
+      "stokKurang": "Stock is short. The WO can still be saved as a draft. Short fabric blocks publishing; short accessories become an Item Request.",
       "rollMinimal": "The total per roll must be at least the material requirement ({kebutuhan}); more is allowed.",
       "rollKurang": "Roll total ({roll}) is below the material requirement ({kebutuhan}).",
       "catatanRoll": "Note for roll {ref}",
       "alasan": {
-        "VENDOR": "Choose a vendor (tailor) first.",
+        "VENDOR": "Pick a vendor in the header or on at least one service step.",
         "BARANG_JADI": "Choose a finished good first.",
         "TANPA_VARIAN": "This finished good has no variants yet. Choose the General (pcs) output mode, or add variants in the item data.",
         "RASIO": "Variant ratios must total 100%.",
@@ -3396,11 +3431,136 @@
         "BAHAN_KURANG_SATU_PCS": "The material amount is not enough for one piece.",
         "STOK": "Not enough material in stock for this plan.",
         "ROLL": "The roll total is still below the material requirement.",
-        "JASA": "Add at least one service line (type + supplier)."
+        "JASA": "Add at least one service line (type + supplier).",
+        "PCS_WARNA": "Pick a colour and enter its pieces, or calculate from fabric."
       }
     },
     "terimaBarangJadi": "Receive finished goods",
-    "penerimaanBarangJadi": "Finished goods receipts"
+    "penerimaanBarangJadi": "Finished goods receipts",
+    "stageCard": {
+      "title": "Stage results (WIP)",
+      "titleShort": "Stage output",
+      "legacy": "This WO does not use stage recording or accessory custody.",
+      "stepFallback": "Step {n}",
+      "disposition": {
+        "OK": "OK",
+        "REJECT": "Reject",
+        "LOST": "Lost",
+        "REWORK": "Rework"
+      },
+      "kind": {
+        "HANDOFF": "Handoff",
+        "UNLOCK_REPORT": "CMT report"
+      },
+      "badgeEffective": "OK (max) {qty}",
+      "badgeHandoff": "Handoff {qty}",
+      "badgeReport": "CMT report {qty}",
+      "qty": "Qty",
+      "result": "Result",
+      "reworkTo": "Rework to stage",
+      "pickStage": "Choose a stage",
+      "btnHandoff": "Handoff (counted by receiver)",
+      "btnReport": "CMT report",
+      "voided": "Record voided",
+      "void": "Void",
+      "voidPrompt": "Reason for voiding this record?",
+      "empty": "No stage output recorded yet.",
+      "toastSaved": "Stage output saved",
+      "toastAlready": "Already recorded",
+      "toastVoided": "Record voided",
+      "err": {
+        "TANPA_AKSES": "You do not have permission to manage work orders.",
+        "WO_TIDAK_DITEMUKAN": "Work order not found.",
+        "WO_DRAF": "WO is still a draft. Publish it before recording stage results.",
+        "WO_STATUS": "WO is completed or cancelled.",
+        "CUSTODY_DITUTUP": "Accessory custody is closed. Reopen custody first.",
+        "KUNCI_BENTROK": "This record clashes with a record on another work order. Reload the page and try again.",
+        "IDEMPOTENCY_REQUIRED": "The record is incomplete. Reload the page and try again.",
+        "QTY_INVALID": "Qty must be greater than 0.",
+        "NOTES_TOO_LONG": "The note is too long (191 characters max).",
+        "STEP_NOT_FOUND": "This stage is not on the work order. Reload the page.",
+        "SUPPLIER_MISMATCH": "Supplier does not match this stage.",
+        "REWORK_TARGET_INVALID": "Choose a prior stage as the rework target.",
+        "HANDOFF_COUNTED_BY_WRONG": "A handoff must be counted by the receiver, not taken from a CMT report.",
+        "COUNTED_BY_REQUIRED": "Choose who counted.",
+        "UNLOCK_COUNTED_BY_WRONG": "A CMT report must be recorded from the CMT's report.",
+        "PRIOR_STEP_SHORT": "OK qty exceeds the prior stage OK qty.",
+        "TIDAK_DITEMUKAN": "Record not found. Reload the page.",
+        "TAHAP_BERIKUT_LEBIH": "Cannot void: a later stage already recorded more OK qty than would remain.",
+        "ALASAN_WAJIB": "Enter a void reason first (max 191 characters).",
+        "GAGAL": "Could not process. Try again."
+      }
+    },
+    "custodyCard": {
+      "title": "Accessory custody at CMT",
+      "closed": "Closed",
+      "open": "Open",
+      "unackTitle": "Accessory issues not yet acknowledged (blocks Tutup)",
+      "ack": "Confirm received",
+      "toastAcked": "Issue confirmed received",
+      "empty": "No accessories are held by CMT on this WO yet.",
+      "col": {
+        "supplier": "Supplier",
+        "item": "Item",
+        "received": "Received",
+        "unack": "Unconfirmed",
+        "returned": "Returned",
+        "allowed": "Usage allowance",
+        "waived": "Waived",
+        "chargeable": "Chargeable",
+        "value": "Value",
+        "waive": "Waive"
+      },
+      "overProduction": "(output exceeds allowance)",
+      "waiveQtyAria": "Waived qty for {item}",
+      "waiveReasonAria": "Waiver reason for {item}",
+      "qtyPlaceholder": "Qty",
+      "reasonPlaceholder": "Reason",
+      "waive": "Waive",
+      "toastWaived": "Waiver recorded",
+      "claimsTitle": "Debit notes",
+      "claimRemaining": "open {amount}",
+      "claimStatus": {
+        "DISETUJUI": "Approved",
+        "SEBAGIAN": "Partly deducted",
+        "LUNAS": "Fully deducted",
+        "DIBATALKAN": "Cancelled"
+      },
+      "close": "Close custody",
+      "closeWithClaims": "Close + create debit notes",
+      "blockedHint": "Cannot close without debit notes yet: {reasons}.",
+      "blockedToast": "Cannot close yet: {reasons}",
+      "toastClosed": "Custody closed",
+      "toastClosedClaims": "Custody closed · {count} debit notes created",
+      "reopenAria": "Reason for reopening custody",
+      "reopenPlaceholder": "Reason for reopening",
+      "reopen": "Reopen custody",
+      "toastReopened": "Custody reopened",
+      "blocker": {
+        "UNACK_ISSUE": "unacknowledged accessory issues remain",
+        "UNEXPLAINED_RESIDUAL": "unexplained accessory residual remains (return, waive, or create a debit note)",
+        "ALREADY_CLOSED": "custody is already closed",
+        "LEGACY_MODE": "this WO does not use custody"
+      },
+      "err": {
+        "TANPA_AKSES": "You do not have permission for this action.",
+        "TANPA_AKSES_NOTA_DEBET": "You do not have permission to create debit notes.",
+        "ALASAN_WAJIB": "Enter a reason first (max 191 characters).",
+        "QTY_TIDAK_VALID": "Qty must be greater than 0.",
+        "MELEBIHI_SISA": "Qty exceeds the unexplained residual.",
+        "CUSTODY_DITUTUP": "Custody is closed.",
+        "CUSTODY_BELUM_DITUTUP": "Custody is not closed yet.",
+        "NOTA_DEBET_SUDAH_DIPOTONG": "A debit note was already deducted on a bill. Void that bill first.",
+        "WO_STATUS": "WO status does not allow this action.",
+        "WO_TIDAK_DITEMUKAN": "Work order not found.",
+        "TIDAK_DITEMUKAN": "Not found. Reload the page.",
+        "LEGACY_MODE": "This work order does not use custody.",
+        "GAGAL": "Could not process. Try again."
+      },
+      "colSupplier": "Supplier",
+      "colItem": "Item",
+      "colValue": "Value"
+    }
   },
   "serviceTypes": {
     "pageTitle": "Service types",
@@ -3722,7 +3882,9 @@
       "terimaBarang": "Receive goods",
       "kartuStok": "Stock card",
       "cetakLaporan": "Print report",
-      "grnKosongMenungguKonfirmasi": "No goods receipt without a PO is waiting for admin confirmation."
+      "grnKosongMenungguPersetujuan": "No over-receipt is waiting for the owner.",
+      "grnKosongMenungguKonfirmasi": "No goods receipt without a PO is waiting for admin confirmation.",
+      "awaitingOwnerApprovalHeld": "Awaiting approval — not yet in stock"
     },
     "adjNew": {
       "title": "Stock Adjustment",
@@ -3868,7 +4030,9 @@
       "isiSisa": "Fill remainder ({sisa})",
       "melebihiSisa": "Exceeds the PO remainder ({sisa}). An over-receipt waits for the owner's approval.",
       "judulHalaman": "Create goods receipt (GRN)",
-      "judulKartu": "Goods receipt (GRN)"
+      "judulKartu": "Goods receipt (GRN)",
+      "angkaPoMenunggu": "Ordered {dipesan} · already received {sudah} · awaiting approval {menunggu} · remaining {sisa} {satuan}",
+      "hargaPerBarisPo": "This SKU has several PO lines — each line uses that line's own price when booked."
     },
     "stockMoveKind": {
       "GRN": "Goods receipt (GRN)",
@@ -3932,7 +4096,10 @@
       "jurnal": "Journal and returns",
       "returPemasok": "Supplier returns from this GRN",
       "ppnMasukan": "Input VAT {ppn} · payable to supplier {hutang}",
-      "returKePemasok": "Return to supplier"
+      "returKePemasok": "Return to supplier",
+      "bannerDitahan": "Awaiting approval — not yet in stock",
+      "bannerDitahanIsi": "This receipt exceeds the tolerance. The goods, photos, and PO reference are saved, but stock, payables, and journals are not written until the owner decides.",
+      "alasanTolak": "Reason: {alasan}"
     },
     "grnPemilik": {
       "setujui": "Approve",
@@ -3952,8 +4119,24 @@
         "STOK_KURANG": "Cannot decline: there is not enough stock left (the goods may have been issued).",
         "DATA_TIDAK_KONSISTEN": "This GRN's or PO's data do not match, so the receipt cannot be reversed. Contact the admin.",
         "GAGAL": "The decision could not be saved. Try again.",
-        "SUDAH_DITAGIH": "Cannot decline: a vendor bill names this receipt. Void that bill first."
-      }
+        "SUDAH_DITAGIH": "Cannot decline: a vendor bill names this receipt. Void that bill first.",
+        "PO_DIBATALKAN": "The PO was cancelled while this receipt waited. Decision refused.",
+        "PO_DITUTUP": "The PO was closed while this receipt waited. Decision refused.",
+        "ALASAN_WAJIB": "A decline reason is required.",
+        "BUKAN_DITAHAN": "This GRN is not a held over-receipt.",
+        "KEPUTUSAN_TIDAK_SAH": "Unknown decision.",
+        "PO_TIDAK_DITEMUKAN": "PO not found.",
+        "KELEBIHAN_NOL": "No excess against remaining PO qty right now — cannot create an excess return"
+      },
+      "setujuiSemua": "Approve all",
+      "setujuiRetur": "Approve and return excess",
+      "setujuReturJudul": "Approve {doc} and draft a return for the excess?",
+      "setujuIsiDitahan": "The full quantity enters stock and becomes payable. Nothing has moved until this decision.",
+      "setujuReturIsi": "The full quantity enters stock, then a draft vendor return is created for the excess. Stock only leaves when that return is processed.",
+      "tolakIsiDitahan": "The receipt is declined with no stock movement. The reason is recorded.",
+      "disetujuiReturToast": "Approved; a draft return for the excess was created.",
+      "kelebihanRinci": "Excess: {detail}",
+      "alasanLabel": "Decline reason"
     },
     "grnTanpaPo": {
       "catatanForm": "A receipt without a PO only enters stock and becomes a payable once an admin confirms it.",
@@ -4708,6 +4891,10 @@
     "colPrice": "Price",
     "colReceived": "Received",
     "statusHistoryTitle": "Status History",
+    "tabs": {
+      "related": "Receipts & Bills",
+      "history": "Status History ({count})"
+    },
     "byUser": "by {name}",
     "editPO": "Edit PO",
     "submitPO": "Submit PO",
@@ -4793,7 +4980,10 @@
         "TAHAP_TIDAK_ADA": "The selected production stage no longer exists. Remove the stage, then save again.",
         "TERMIN_TIDAK_SAH": "Payment terms must be a whole number of days from 0 to 365.",
         "TERMIN_SUDAH_LUNAS": "This purchase order has been paid, so its payment terms can no longer be changed.",
-        "SUDAH_DITAGIH": "This purchase order has already been billed in Vendor Bills. Void the bill before editing the purchase order."
+        "SUDAH_DITAGIH": "This purchase order has already been billed in Vendor Bills. Void the bill before editing the purchase order.",
+        "PPN_CAMPUR": "VAT flags differ across lines. Pick one VAT mode for the whole PO.",
+        "PPN_MODE_WAJIB": "Pick a VAT mode before saving.",
+        "SKU_GANDA_HARGA_SAMA": "SKU {sku} appears on lines {a} and {b} at the same price. Merge them or change a price."
       }
     },
     "riwayat": {
@@ -4809,7 +4999,9 @@
       "statusBerubah": "Status changed to {status}",
       "ditutup": "Closed before complete: {alasan}",
       "returDiproses": "Vendor return {retur} processed (work order {wo})",
-      "grnLengkap": "Fully received"
+      "grnLengkap": "Fully received",
+      "skuGandaHargaBeda": "Same SKU at different prices confirmed when submitted to supplier",
+      "dikirimKePemasok": "PO submitted to supplier"
     },
     "terimaBarang": "Receive goods",
     "penerimaan": {
@@ -4847,7 +5039,27 @@
       "simpanPerubahan": "Save changes",
       "simpanDiPerangkat": "Save on this device",
       "menyimpan": "Saving...",
-      "errVarian": "Select a variant for every item that has variants."
+      "errVarian": "Select a variant for every item that has variants.",
+      "cariBarisPo": "Search PO lines (SKU, item name, variant, notes)…",
+      "menampilkanBaris": "Showing {shown} of {total} lines (PO total still includes all lines)",
+      "barisTidakDitemukan": "No PO lines match your search.",
+      "resetPencarian": "Show all lines",
+      "hapusPencarian": "Clear search",
+      "nomorBaris": "Line #{n}",
+      "modePpn": "VAT mode",
+      "modeInclusive": "VAT included",
+      "modeExclusive": "VAT excluded",
+      "modeNone": "No VAT",
+      "dpp": "Taxable base (DPP)",
+      "errPpnCampur": "VAT flags differ across lines. Pick one VAT mode for the whole PO.",
+      "errPpnModeWajib": "Pick a VAT mode before saving.",
+      "errSkuGandaHargaSama": "SKU {sku} appears on lines {a} and {b} at the same price. Merge them or change a price.",
+      "warnSkuGandaHargaBeda": "The same SKU appears on more than one line at different prices. Saving is allowed; submitting will need confirmation.",
+      "konfirmasiSkuGandaJudul": "Same SKU, different prices",
+      "konfirmasiSkuGandaIsi": "This PO has duplicate SKU lines with different prices. Submit anyway?",
+      "skuGandaHargaBedaBaris": "{sku}: lines {a} and {b}",
+      "konfirmasiSkuGandaLanjut": "Submit with confirmation",
+      "pilihModePpn": "Choose a VAT mode"
     },
     "tahap": {
       "label": "Production stage",
@@ -4940,7 +5152,8 @@
       "batal": "Cancel",
       "cetak": "Print"
     },
-    "judulHalaman": "Purchase orders"
+    "judulHalaman": "Purchase orders",
+    "receivedMenunggu": "{diterima} / {dipesan} · awaiting approval {menunggu}"
   },
   "workOrdersList": {
     "noWorkOrdersFound": "No work orders found"
@@ -12598,7 +12811,8 @@
       "OTHER_INCOME": "Other Income",
       "PREPAID_EXPENSE": "Prepaid Expenses",
       "ACCRUED_EXPENSE": "Accrued Expenses",
-      "PURCHASE_PRICE_VARIANCE": "Purchase & Service Price Variance"
+      "PURCHASE_PRICE_VARIANCE": "Purchase & Service Price Variance",
+      "CMT_MATERIAL_CLAIM": "CMT Accessory Shortfall Deduction"
     },
     "desc": {
       "INVENTORY": "Raw-material inventory (fabric, accessories): debited when received from a supplier, credited when used in production or reduced by an opname.",
@@ -12659,7 +12873,8 @@
       "OTHER_INCOME": "Income outside sales, e.g. bank interest.",
       "PREPAID_EXPENSE": "Expenses paid for future periods (rent, subscriptions), expensed over time.",
       "ACCRUED_EXPENSE": "Expenses incurred but not yet billed or paid; offset of accrual journals reversed at the start of the next month.",
-      "PURCHASE_PRICE_VARIANCE": "Cost of goods sold account for the part of an accepted supplier or service (CMT) invoice price difference on goods no longer in the main warehouse or a van (sold, lost, or sent to a consignment store): debited when the invoice is higher, credited when it is lower. The part on goods still in the main warehouse or a van revalues that stock instead of reaching this account. Goods at a consignment store's warehouse use this account for now, until the consignment cost carries their revaluation."
+      "PURCHASE_PRICE_VARIANCE": "Cost of goods sold account for the part of an accepted supplier or service (CMT) invoice price difference on goods no longer in the main warehouse or a van (sold, lost, or sent to a consignment store): debited when the invoice is higher, credited when it is lower. The part on goods still in the main warehouse or a van revalues that stock instead of reaching this account. Goods at a consignment store's warehouse use this account for now, until the consignment cost carries their revaluation.",
+      "CMT_MATERIAL_CLAIM": "The account credited when a CMT accessory shortfall debit note is deducted from a supplier bill (debiting Accounts Payable): a recovery of production cost (COGS), an expense reduction, or other income."
     },
     "error": {
       "FORBIDDEN": "You do not have permission to change account mappings.",
@@ -13954,7 +14169,7 @@
     "createPo": "Create PO ({count})",
     "createPoDetail": "Create PO",
     "convertTitle": "Create purchase order",
-    "convertSubtitle": "One DRAFT PO for the selected lines. PO qty may be changed, up to the request qty.",
+    "convertSubtitle": "One DRAFT PO for the selected lines. PO qty may be changed, including above the request qty.",
     "supplier": "Supplier",
     "pickSupplier": "Pick a supplier",
     "eta": "ETA",
@@ -13972,7 +14187,7 @@
     "createdBy": "Created by",
     "linesTitle": "Lines",
     "woShortageTitle": "Short on materials",
-    "woShortageBody": "This WO is short on materials. You can still publish it; material issue uses only available stock. Create an Item Request for the rest.",
+    "woShortageBody": "This WO is short on materials. Fabric must be covered before publishing. Short accessories do not block it and become an Item Request.",
     "woShortageBodyRunning": "This WO is still short on materials. Further issues use only available stock; create or continue an Item Request for the rest.",
     "woStaleRequestTitle": "Item Request needs an update",
     "woStaleRequestBody": "Stock now covers the shortage, but an Item Request is still open. Update it so OPEN lines are cleared.",
@@ -13982,7 +14197,7 @@
     "woUpdateRequest": "Update Item Request",
     "woRequestUpdated": "{docNumber} updated",
     "woIssueBlocked": "Stock is not enough yet",
-    "woIssueDespiteShortage": "Still short on stock — WO can still be published",
+    "woIssueDespiteShortage": "Still short on stock. Fabric must be covered to publish; accessories do not block",
     "woSavedShort": "Saved as DRAFT: {count} material(s) short",
     "woRequestDialogCreateTitle": "Create Item Request",
     "woRequestDialogUpdateTitle": "Update Item Request",
@@ -13992,7 +14207,8 @@
     "woRequestDialogSuggested": "Suggested",
     "woRequestDialogCancel": "Cancel",
     "woRequestDialogConfirmCreate": "Create request",
-    "woRequestDialogConfirmUpdate": "Update request"
+    "woRequestDialogConfirmUpdate": "Update request",
+    "diAtasPermintaan": "Above request (+{lebih})"
   },
   "vendorBills": {
     "title": "Vendor Bills",
@@ -14034,7 +14250,9 @@
     "dueDateHint": "Empty: bill date plus the PO or supplier payment terms",
     "notes": "Notes",
     "fieldOptional": "optional",
-    "linesRequiredHint": "At least one ticked GRN line or WO step is required; bill qty and price are required on each ticked row.",
+    "linesRequiredHint": "At least one ticked GRN line, WO step, or accessory debit note is required; bill qty/price (or deduction amount) are required on each ticked row.",
+    "cmtClaimsTitle": "Accessory shortfall debit notes",
+    "cmtClaimsSubtitle": "Offsets from WO accessory custody (CmtMaterialClaim). A positive amount here reduces what you owe the supplier; any remaining open balance can be offset on a later bill.",
     "colItem": "Item",
     "colReceived": "Received",
     "colBilled": "Billed",
@@ -14065,6 +14283,7 @@
     "voided": "{docNumber} voided",
     "voidedOn": "Voided on {date}",
     "linkedTitle": "Vendor bills",
+    "linkedKosong": "No vendor bills yet.",
     "linkedBayar": "Pay",
     "linkedWoStatus": {
       "BILLED": "Billed",
@@ -14143,6 +14362,22 @@
       "invoiceNo": "Invoice {no}"
     },
     "totalDicatat": "Recorded total",
+    "ppn": {
+      "colBasis": "VAT basis",
+      "colDpp": "DPP",
+      "colPpn": "VAT",
+      "colGrandTotal": "Total",
+      "subtotalDpp": "Subtotal / DPP",
+      "totalPpn": "VAT",
+      "potonganKlaim": "CMT accessory claim deduction",
+      "grandTotal": "Grand Total",
+      "totalDicatatCatatan": "Recorded total (before exclusive VAT)",
+      "basis": {
+        "INCLUDE": "Incl. VAT",
+        "EXCLUDE": "Excl. VAT",
+        "TANPA_PPN": "No VAT"
+      }
+    },
     "grn": {
       "judul": "Goods receipts (GRN)",
       "subjudul": "Pick the receipts this invoice bills. Enter prices as written on the invoice.",
@@ -14329,7 +14564,9 @@
         "GAGAL": "Could not save. Try again."
       }
     },
-    "linkedGrn": "GRN {no}"
+    "linkedGrn": "GRN {no}",
+    "cmtClaimLine": "CMT accessory shortfall deduction",
+    "colWo": "Work order"
   },
   "vendorPayments": {
     "title": "Vendor bill payment history",
@@ -14854,6 +15091,7 @@
     "receiptsWithoutInvoice": "Receipts with no supplier invoice, not yet requested",
     "invoiceRequestsOverdue": "Supplier invoices requested over 7 days ago, not yet received",
     "vendorBillPriceDifferences": "Invoice price differences awaiting a decision",
+    "grnOverReceivePending": "Over-receipts awaiting owner approval",
     "grnNoPoPending": "Goods receipts without a PO awaiting admin confirmation",
     "spgSalariesUnset": "SPG base salary not set for a month to be paid"
   },
@@ -17000,7 +17238,10 @@
       "RETURN_CHARGE_REFUNDED": "Return charge over-deduction refunded",
       "GRN_NO_PO_DECLINED": "Receipt without a PO declined",
       "ITEM_CATEGORY_CHANGED": "Item category changed",
-      "ITEM_SPG_COMMISSION_CHANGED": "Item SPG commission per piece changed"
+      "ITEM_SPG_COMMISSION_CHANGED": "Item SPG commission per piece changed",
+      "GRN_OVER_RECEIVE_APPROVED": "Over-receipt approved",
+      "GRN_OVER_RECEIVE_APPROVED_RETURN": "Over-receipt approved with excess return",
+      "GRN_OVER_RECEIVE_DECLINED": "Over-receipt declined"
     },
     "entities": {
       "ChainTemplate": "Chain template",
@@ -24359,7 +24600,15 @@
     "ALASAN_TERLALU_PANJANG": "The cancellation reason is too long (190 characters max).",
     "CACAT_MELEBIHI_SETORAN": "Rejected quantity cannot exceed the quantity handed over.",
     "STOK_BELUM_CUKUP": "There is not enough material stock to issue this work order. Check the material shortages on the work order.",
-    "HARGA_KELUAR_TIDAK_DIKETAHUI": "The material cannot be returned because its price at issue is unknown: the stock card does not hold its value and the material issue document does not show a price either."
+    "KAIN_BELUM_CUKUP": "There is not enough fabric to issue this work order. Check allocated roll qty and fabric stock per colour.",
+    "HARGA_KELUAR_TIDAK_DIKETAHUI": "The material cannot be returned because its price at issue is unknown: the stock card does not hold its value and the material issue document does not show a price either.",
+    "HEADROOM_AKSESORIS": "{barang}: qty exceeds the allowance from stage results (BOM × OK qty) for this work order by {kurang}.",
+    "WO_CUSTODY_BELUM_TUTUP": "Close accessory custody first (acknowledge every issue and explain residuals) before completing or cancelling the work order.",
+    "CUSTODY_DITUTUP": "This work order's accessory custody is closed. Reopen custody before recording material movements or receipts.",
+    "PEMASOK_BUKAN_WO": "The receiving supplier or step is not on this work order.",
+    "PILIH_PEMASOK": "More than one supplier holds this material — choose the supplier returning it.",
+    "MELEBIHI_SISA_PEMASOK": "The return qty exceeds what this supplier holds.",
+    "LANGKAH_TERKUNCI": "WO steps cannot change after stage results or per-step material issues exist."
   },
   "grnErrors": {
     "PO_TIDAK_DITEMUKAN": "Purchase order not found.",
@@ -24698,6 +24947,10 @@
       "work_orders_manage": {
         "label": "Run work orders",
         "keterangan": "Issues WOs, issues materials, receives finished goods and cancels WOs."
+      },
+      "cmt_material_claims_decide": {
+        "label": "Decide CMT accessory debit notes",
+        "keterangan": "Closes accessory custody by posting a material shortfall debit note (CmtMaterialClaim) and offsetting it on a vendor bill. Does not change WO step service amounts. Approval — admin only by default."
       },
       "nota_register_view": {
         "label": "View CMT note register",
@@ -25059,7 +25312,12 @@
     "aturanHint": "Fill in either one; the other is calculated. Only used for the price recommendation; it never changes the selling price. Leave blank to use the default in the Jubelio settings.",
     "dihitungDari": "calculated from {dasar, select, MARKUP {markup} other {margin}}",
     "markupTidakSah": "Markup must be a number from 0 to 999.99.",
-    "kurangAturan": "No markup/margin yet — fill it in below, or the default in the Jubelio settings."
+    "kurangAturan": "No markup/margin yet — fill it in below, or the default in the Jubelio settings.",
+    "colUnlockAfterStage": "Issuable after stage",
+    "colConsumedAtStage": "Consumed at stage",
+    "tanpaBatasTahap": "No stage limit",
+    "barangJadiDiterima": "Finished goods received",
+    "overReceiveTolerance": "Over-receive tolerance (%)"
   },
   "itemList": {
     "filterCategory": "Filter category",

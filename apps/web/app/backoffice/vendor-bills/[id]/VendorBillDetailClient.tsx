@@ -9,13 +9,21 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BILL_STATUS_VARIANT } from "../status-variant";
 import type { KonteksKoreksi } from "@/lib/vendor-billing/koreksi-utang-konteks";
 import { VoidBillButton } from "./VoidBillButton";
 import { KoreksiUtangCard } from "./KoreksiUtangCard";
 import { namaLangkahWo } from "@/lib/vendor-billing/label-langkah-wo";
+import type { BasisPpnBaris } from "@/lib/vendor-billing/ppn-baris";
 
 type Bill = NonNullable<Awaited<ReturnType<typeof getVendorBillDetail>>>;
+
+const BASIS_VARIANT: Record<BasisPpnBaris, "secondary" | "outline" | "default"> = {
+  INCLUDE: "secondary",
+  EXCLUDE: "default",
+  TANPA_PPN: "outline",
+};
 
 const day = (d: Date | string) => new Date(d).toLocaleDateString("id-ID");
 
@@ -42,6 +50,7 @@ export function VendorBillDetailClient({
 }) {
   const t = useTranslations("vendorBills");
   const tGrn = useTranslations("vendorBills.grn");
+  const tPpn = useTranslations("vendorBills.ppn");
 
   return (
     <div className="space-y-6">
@@ -84,40 +93,23 @@ export function VendorBillDetailClient({
         </Card>
       )}
 
+      {/* Header */}
       <Card>
-        <CardContent className="grid gap-4 pt-6 text-sm sm:grid-cols-3 lg:grid-cols-6">
+        <CardContent className="grid gap-4 pt-6 text-sm sm:grid-cols-3">
           <div>
             <p className="text-muted-foreground">{t("billDate")}</p>
-            <p>{day(bill.billDate)}</p>
+            <p className="font-medium">{day(bill.billDate)}</p>
           </div>
           <div>
             <p className="text-muted-foreground">{t("dueDate")}</p>
-            <p>{bill.dueDate ? day(bill.dueDate) : "-"}</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">{t("totalDicatat")}</p>
-            <p className="font-medium">{formatIDR(bill.total)}</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">{t("colPaid")}</p>
-            <p>{formatIDR(bill.paidAmount)}</p>
-            {bill.supplierPaidAmount >= 0.005 && (
-              <p className="text-xs text-muted-foreground">
-                {t("paidSupplier")}: {formatIDR(bill.supplierPaidAmount)}
-                {bill.vendorPaidAmount >= 0.005 ? ` · ${t("paidVendor")}: ${formatIDR(bill.vendorPaidAmount)}` : ""}
-              </p>
-            )}
-          </div>
-          <div>
-            <p className="text-muted-foreground">{t("outstanding")}</p>
-            <p>{formatIDR(bill.status === "VOID" ? 0 : bill.total - bill.paidAmount)}</p>
+            <p className="font-medium">{bill.dueDate ? day(bill.dueDate) : "-"}</p>
           </div>
           <div>
             <p className="text-muted-foreground">{t("createdBy")}</p>
-            <p>{bill.createdBy.name ?? "-"}</p>
+            <p className="font-medium">{bill.createdBy.name ?? "-"}</p>
           </div>
           {bill.notes && (
-            <div className="sm:col-span-3 lg:col-span-6">
+            <div className="sm:col-span-3">
               <p className="text-muted-foreground">{t("notes")}</p>
               <p className="whitespace-pre-wrap">{bill.notes}</p>
             </div>
@@ -125,19 +117,23 @@ export function VendorBillDetailClient({
         </CardContent>
       </Card>
 
+      {/* Line Items → Summary */}
       <Card>
         <CardHeader>
           <CardTitle>{t("linesTitle")}</CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-4">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>{t("colSource")}</TableHead>
                 <TableHead>{t("colItem")}</TableHead>
+                <TableHead>{tPpn("colBasis")}</TableHead>
                 <TableHead className="text-right">{t("colQty")}</TableHead>
                 <TableHead className="text-right">{t("colPrice")}</TableHead>
-                <TableHead className="text-right">{t("colAmount")}</TableHead>
+                <TableHead className="text-right">{tPpn("colDpp")}</TableHead>
+                <TableHead className="text-right">{tPpn("colPpn")}</TableHead>
+                <TableHead className="text-right">{tPpn("colGrandTotal")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -162,6 +158,15 @@ export function VendorBillDetailClient({
                       <Link className="hover:underline" href={`/backoffice/work-orders/${l.woStep.wo.id}`}>
                         {l.woStep.wo.docNumber}
                       </Link>
+                    ) : l.cmtMaterialClaim ? (
+                      <>
+                        {l.cmtMaterialClaim.docNumber}
+                        <div className="text-xs text-muted-foreground">
+                          <Link className="hover:underline" href={`/backoffice/work-orders/${l.cmtMaterialClaim.wo.id}`}>
+                            {l.cmtMaterialClaim.wo.docNumber}
+                          </Link>
+                        </div>
+                      </>
                     ) : (
                       "-"
                     )}
@@ -175,22 +180,79 @@ export function VendorBillDetailClient({
                             serviceTypeName: l.woStep.serviceType?.name,
                             stepName: l.woStep.stepName,
                           })}`
-                        : "-"}
+                        : l.cmtMaterialClaim
+                          ? t("cmtClaimLine")
+                          : "-"}
                   </TableCell>
-                  <TableCell className="text-right">{l.qty.toLocaleString()}</TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="whitespace-nowrap">
+                    {l.cmtMaterialClaim ? (
+                      "-"
+                    ) : (
+                      <Badge variant={BASIS_VARIANT[l.ppn.basis]}>
+                        {tPpn(`basis.${l.ppn.basis}`)}
+                        {l.ppn.tarifPersen > 0 ? ` ${l.ppn.tarifPersen}%` : ""}
+                      </Badge>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{l.qty.toLocaleString()}</TableCell>
+                  <TableCell className="text-right tabular-nums">
                     {formatIDR(l.price)}
-                    {Math.abs(l.price - l.refPrice) > 0.005 && (
+                    {!l.cmtMaterialClaim && Math.abs(l.price - l.refPrice) > 0.005 && (
                       <Badge variant="secondary" className="ml-2">
                         {t("variance", { ref: formatIDR(l.refPrice) })}
                       </Badge>
                     )}
                   </TableCell>
-                  <TableCell className="text-right">{formatIDR(l.amount)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{l.cmtMaterialClaim ? "-" : formatIDR(l.ppn.dpp)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{l.cmtMaterialClaim ? "-" : formatIDR(l.ppn.ppn)}</TableCell>
+                  <TableCell className="text-right font-medium tabular-nums">{formatIDR(l.ppn.total)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
+
+          <div className="mt-4 flex justify-end border-t pt-4">
+            <div className="w-full max-w-sm space-y-1.5 text-sm">
+              <div className="flex items-center justify-between gap-6">
+                <span className="text-muted-foreground">{tPpn("subtotalDpp")}</span>
+                <span className="tabular-nums">{formatIDR(bill.ringkasanPpn.dpp)}</span>
+              </div>
+              <div className="flex items-center justify-between gap-6">
+                <span className="text-muted-foreground">{tPpn("totalPpn")}</span>
+                <span className="tabular-nums">{formatIDR(bill.ringkasanPpn.ppn)}</span>
+              </div>
+              {bill.ringkasanPpn.potonganKlaim < 0 && (
+                <div className="flex items-center justify-between gap-6">
+                  <span className="text-muted-foreground">{tPpn("potonganKlaim")}</span>
+                  <span className="tabular-nums">{formatIDR(bill.ringkasanPpn.potonganKlaim)}</span>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-6 border-t pt-2 text-base font-semibold">
+                <span>{tPpn("grandTotal")}</span>
+                <span className="tabular-nums">{formatIDR(bill.ringkasanPpn.grandTotal)}</span>
+              </div>
+              <div className="flex items-center justify-between gap-6 pt-2">
+                <span className="text-muted-foreground">
+                  {Math.abs(bill.ringkasanPpn.grandTotal - bill.total) > 0.005 ? tPpn("totalDicatatCatatan") : t("totalDicatat")}
+                </span>
+                <span className="tabular-nums">{formatIDR(bill.total)}</span>
+              </div>
+              <div className="flex items-center justify-between gap-6">
+                <span className="text-muted-foreground">{t("colPaid")}</span>
+                <span className="tabular-nums">{formatIDR(bill.paidAmount)}</span>
+              </div>
+              {bill.supplierPaidAmount >= 0.005 && (
+                <p className="text-right text-xs text-muted-foreground">
+                  {t("paidSupplier")}: {formatIDR(bill.supplierPaidAmount)}
+                  {bill.vendorPaidAmount >= 0.005 ? ` · ${t("paidVendor")}: ${formatIDR(bill.vendorPaidAmount)}` : ""}
+                </p>
+              )}
+              <div className="flex items-center justify-between gap-6 border-t pt-2 font-semibold">
+                <span>{t("outstanding")}</span>
+                <span className="tabular-nums">{formatIDR(bill.status === "VOID" ? 0 : bill.total - bill.paidAmount)}</span>
+              </div>
+            </div>
+          </div>
         </CardContent>
       </Card>
 
@@ -202,70 +264,87 @@ export function VendorBillDetailClient({
         peranBelumDipetakan={peranBelumDipetakan}
       />
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("supplierPaymentsTitle")}</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm">
-            {bill.supplierPayments.length === 0 ? (
-              <p className="text-muted-foreground">{t("noSupplierPayments")}</p>
-            ) : (
-              <ul className="space-y-1">
-                {bill.supplierPayments.map((p) => (
-                  <li key={p.id}>
-                    <Link className="hover:underline" href={`/backoffice/supplier-payments/${p.paymentId}`}>
-                      {p.docNumber}
-                    </Link>{" "}
-                    · {day(p.date)} · {p.target} · {formatIDR(p.amount)}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("vendorPaymentsTitle")}</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm">
-            {bill.allocations.length === 0 ? (
-              <p className="text-muted-foreground">{t("noPayments")}</p>
-            ) : (
-              <ul className="space-y-1">
-                {bill.allocations.map((a) => (
-                  <li key={a.id} className={a.payment.voidedAt ? "text-muted-foreground line-through" : ""}>
-                    <Link className="hover:underline" href={`/backoffice/vendor-payments/${a.payment.id}`}>
-                      {a.payment.docNumber}
-                    </Link>{" "}
-                    · {day(a.payment.paidAt)} · {formatIDR(a.amount)}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("journalsTitle")}</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm">
-            {bill.journals.length === 0 ? (
-              <p className="text-muted-foreground">{t("noJournal")}</p>
-            ) : (
-              <ul className="space-y-1">
-                {bill.journals.map((j) => (
-                  <li key={j.id}>
-                    <Link className="hover:underline" href={`/backoffice/finance/journals/${j.id}`}>
-                      {j.sourceType} · {day(j.date)}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+      <Tabs defaultValue="supplier-payments" className="space-y-4">
+        <TabsList className="flex flex-wrap h-auto">
+          <TabsTrigger value="supplier-payments">
+            {t("supplierPaymentsTitle")} ({bill.supplierPayments.length})
+          </TabsTrigger>
+          <TabsTrigger value="vendor-payments">
+            {t("vendorPaymentsTitle")} ({bill.allocations.length})
+          </TabsTrigger>
+          <TabsTrigger value="journals">
+            {t("journalsTitle")} ({bill.journals.length})
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="supplier-payments">
+          <Card>
+            <CardHeader>
+              <CardTitle>{t("supplierPaymentsTitle")}</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm">
+              {bill.supplierPayments.length === 0 ? (
+                <p className="text-muted-foreground">{t("noSupplierPayments")}</p>
+              ) : (
+                <ul className="space-y-1">
+                  {bill.supplierPayments.map((p) => (
+                    <li key={p.id}>
+                      <Link className="hover:underline" href={`/backoffice/supplier-payments/${p.paymentId}`}>
+                        {p.docNumber}
+                      </Link>{" "}
+                      · {day(p.date)} · {p.target} · {formatIDR(p.amount)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+        <TabsContent value="vendor-payments">
+          <Card>
+            <CardHeader>
+              <CardTitle>{t("vendorPaymentsTitle")}</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm">
+              {bill.allocations.length === 0 ? (
+                <p className="text-muted-foreground">{t("noPayments")}</p>
+              ) : (
+                <ul className="space-y-1">
+                  {bill.allocations.map((a) => (
+                    <li key={a.id} className={a.payment.voidedAt ? "text-muted-foreground line-through" : ""}>
+                      <Link className="hover:underline" href={`/backoffice/vendor-payments/${a.payment.id}`}>
+                        {a.payment.docNumber}
+                      </Link>{" "}
+                      · {day(a.payment.paidAt)} · {formatIDR(a.amount)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+        <TabsContent value="journals">
+          <Card>
+            <CardHeader>
+              <CardTitle>{t("journalsTitle")}</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm">
+              {bill.journals.length === 0 ? (
+                <p className="text-muted-foreground">{t("noJournal")}</p>
+              ) : (
+                <ul className="space-y-1">
+                  {bill.journals.map((j) => (
+                    <li key={j.id}>
+                      <Link className="hover:underline" href={`/backoffice/finance/journals/${j.id}`}>
+                        {j.sourceType} · {day(j.date)}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

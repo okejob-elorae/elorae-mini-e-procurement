@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parsePoImportPayload, validatePoImport, type PoImportLookups } from "./validate";
 import type { PoImportRow } from "./types";
+import { skuMatchKey } from "@/lib/items/sku-match-key";
 
 function makeLookups(): PoImportLookups {
   return {
@@ -71,11 +72,11 @@ function makeRow(overrides: Partial<PoImportRow> = {}): PoImportRow {
 }
 
 function makeLookupsWithDocs(...docs: string[]): PoImportLookups {
-  return { ...makeLookups(), existingDocNumbers: new Set(docs) };
+  return { ...makeLookups(), existingDocNumbers: new Set(docs.map(skuMatchKey)) };
 }
 
 describe("validatePoImport", () => {
-  it("groups rows by poGroup, resolves master references case-insensitively, defaults UOM & PPN, and calculates totals", () => {
+  it("rejects mixed PPN in one group (PPN_CAMPUR)", () => {
     const rows = [
       makeRow({
         row: 2,
@@ -104,6 +105,40 @@ describe("validatePoImport", () => {
         notes: "Kain batch A",
       }),
     ];
+    const res = validatePoImport(rows, makeLookups(), 11);
+    expect(res.plan).toBeNull();
+    expect(res.errors.some((e) => e.code === "PPN_CAMPUR")).toBe(true);
+  });
+
+  it("groups rows with one PPN mode and calculates totals", () => {
+    const rows = [
+      makeRow({
+        row: 2,
+        poGroup: "PO-1",
+        supplierCode: "sup-001",
+        itemSku: "fab-001",
+        variantSku: "fab-001-mrh",
+        qty: 12,
+        price: 85_000,
+        uomCode: "",
+        ppnIncluded: "Tidak",
+        etaDate: "2026-12-20",
+        notes: "Kain batch A",
+      }),
+      makeRow({
+        row: 3,
+        poGroup: "po-1",
+        supplierCode: "SUP-001",
+        itemSku: "ACC-001",
+        variantSku: "",
+        qty: 10,
+        price: 50_000,
+        uomCode: "PCS",
+        ppnIncluded: "Tidak",
+        etaDate: "2026-12-20",
+        notes: "Kain batch A",
+      }),
+    ];
 
     const res = validatePoImport(rows, makeLookups(), 11);
     expect(res.errors).toEqual([]);
@@ -115,7 +150,7 @@ describe("validatePoImport", () => {
     expect(order.docNumber).toBe("PO/2026/0001");
     expect(res.preview[0].docNumber).toBe("PO/2026/0001");
     expect(order.supplierId).toBe("sup_1");
-    expect(order.paymentTermsDays).toBeUndefined(); // inherits supplier default in createPurchaseOrder
+    expect(order.ppnMode).toBe("EXCLUSIVE");
     expect(order.items[0]).toEqual({
       itemId: "item_fab",
       variantSku: "FAB-001-MRH",
@@ -130,15 +165,15 @@ describe("validatePoImport", () => {
       variantSku: undefined,
       qty: 10,
       price: 50_000,
-      ppnIncluded: true,
+      ppnIncluded: false,
       uomId: "uom_pcs",
       notes: undefined,
     });
 
-    // 12 * 85,000 (excl. 11% PPN = 112,200) + 10 * 50,000 (incl. PPN) = subtotal 1,520,000, tax 112,200, grand 1,632,200
+    // Both exclusive: subtotal 1,520,000; tax floor(1,520,000 * 11%) = 167,200; grand 1,687,200
     expect(res.preview[0].subtotal).toBe(1_520_000);
-    expect(res.preview[0].taxAmount).toBe(112_200);
-    expect(res.preview[0].grandTotal).toBe(1_632_200);
+    expect(res.preview[0].taxAmount).toBe(167_200);
+    expect(res.preview[0].grandTotal).toBe(1_687_200);
     expect(res.preview[0].paymentTermsDays).toBe(30);
   });
 
@@ -212,16 +247,28 @@ describe("validatePoImport", () => {
     expect(parsePoImportPayload([makeRow()])).toHaveLength(1);
   });
 
-  it("requires No. PO, rejects duplicates in-file and against existing Daftar PO", () => {
-    const missing = validatePoImport([makeRow({ docNumber: "" })], makeLookups(), 11);
-    expect(missing.errors).toEqual(
-      expect.arrayContaining([expect.objectContaining({ code: "REQUIRED", column: "docNumber" })]),
+  it("allows a blank No. PO, rejects duplicates in-file and against existing Daftar PO", () => {
+    const blank = validatePoImport(
+      [makeRow({ docNumber: "", poGroup: "G1" }), makeRow({ row: 3, docNumber: "", poGroup: "G2" })],
+      makeLookups(),
+      11,
     );
+    expect(blank.errors).toEqual([]);
+    expect(blank.plan?.orders.map((o) => o.docNumber)).toEqual(["", ""]);
+
+    const halfFilled = validatePoImport(
+      [makeRow({ docNumber: "PO/X" }), makeRow({ row: 3, docNumber: "", price: 6000 })],
+      makeLookups(),
+      11,
+    );
+    expect(halfFilled.errors.map((e) => `${e.row}:${e.column}:${e.code}`)).toEqual([
+      "3:docNumber:INCONSISTENT_PO_HEADER",
+    ]);
 
     const clash = validatePoImport(
       [
         makeRow({ row: 2, docNumber: "PO/2026/0007", poGroup: "G1" }),
-        makeRow({ row: 3, docNumber: "PO/2026/0007", poGroup: "G2", itemSku: "ACC-001" }),
+        makeRow({ row: 3, docNumber: "po/2026/0007", poGroup: "G2", itemSku: "ACC-001" }),
       ],
       makeLookups(),
       11,

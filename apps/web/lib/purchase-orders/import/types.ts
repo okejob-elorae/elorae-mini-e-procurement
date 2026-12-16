@@ -14,7 +14,7 @@ export const PO_IMPORT_MAX_TEXT_LENGTH = 5000;
 export const PO_IMPORT_DROPDOWN_LAST_ROW = PO_IMPORT_MAX_ROWS + 1;
 
 export const PO_IMPORT_COLUMNS = [
-  { key: "docNumber", header: "No. PO", required: true },
+  { key: "docNumber", header: "No. PO", required: false },
   { key: "poGroup", header: "Grup PO", required: true },
   { key: "supplierCode", header: "Kode Pemasok", required: true },
   { key: "itemSku", header: "SKU Barang", required: true },
@@ -82,6 +82,9 @@ export const PO_IMPORT_ERROR_CODES = [
   "DUPLICATE_DOC_NUMBER",
   "DOC_NUMBER_EXISTS",
   "COMMIT_FAILED",
+  "COMMIT_UNKNOWN",
+  "PPN_CAMPUR",
+  "SKU_GANDA_HARGA_SAMA",
 ] as const;
 
 export type PoImportErrorCode = (typeof PO_IMPORT_ERROR_CODES)[number];
@@ -120,7 +123,10 @@ export type PoImportPreviewLine = {
 };
 
 export type PoImportPreviewGroup = {
+  /** Empty = the system assigns the next number. */
   docNumber: string;
+  /** No. PO of an existing, identical PO. Only set for groups without their own No. PO. */
+  similarDocNumber?: string;
   poGroup: string;
   supplierCode: string;
   supplierName: string | null;
@@ -146,6 +152,7 @@ export type PoImportPlannedLine = {
 };
 
 export type PoImportPlannedOrder = {
+  /** Empty = the system assigns the next number. */
   docNumber: string;
   poGroup: string;
   supplierId: string;
@@ -155,6 +162,7 @@ export type PoImportPlannedOrder = {
   paymentDueDate: string | null;
   notes: string | undefined;
   terms: string | undefined;
+  ppnMode: "INCLUSIVE" | "EXCLUSIVE" | "NONE";
   items: PoImportPlannedLine[];
 };
 
@@ -183,13 +191,7 @@ export type PoImportCreatedSummary = {
   grandTotal: number;
 };
 
-export type PoImportCommitResult =
-  | { status: "forbidden" }
-  | ({ status: "invalid" } & PoImportValidatedResult)
-  | { status: "created"; orders: PoImportCreatedSummary[]; lineCount: number }
-  | { status: "failed" };
-
-/** One PO at a time — used by the progress UI so each No. PO can succeed or fail alone. */
+/** One PO at a time, so each PO can succeed or fail alone. */
 export type PoImportCommitOneResult =
   | { status: "forbidden" }
   | { status: "created"; order: PoImportCreatedSummary }

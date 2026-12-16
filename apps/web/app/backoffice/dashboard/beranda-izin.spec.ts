@@ -247,6 +247,7 @@ describe("beranda — kartu per izin, dari server", () => {
       "damagedDeliveriesOpen",
       "damagedWarehouseOpen",
       "exchangesPendingCompletion",
+      "grnOverReceivePending",
     ]);
     const admin = await bukaBeranda(["*"]);
     expect(admin.actionItems.filter((i) => antrean.has(i.key))).toHaveLength(KUNCI_ANTREAN.length);

@@ -33,6 +33,9 @@ export type KodeTolakPemilikGrn =
   | "STOK_KURANG"
   | "SUDAH_DITAGIH"
   | "DATA_TIDAK_KONSISTEN"
+  | "PO_DIBATALKAN"
+  | "PO_DITUTUP"
+  | "ALASAN_WAJIB"
   | "GAGAL";
 
 export function kodeTolakPemilikGrn(e: unknown): KodeTolakPemilikGrn {

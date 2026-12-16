@@ -18,15 +18,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
-import { commitOnePoImport, preparePoImport, previewPoImport } from "@/app/actions/purchase-order-import";
+import { commitOnePoImport, notifyPoImportFinished, previewPoImport } from "@/app/actions/purchase-order-import";
 import {
   PO_IMPORT_MAX_BYTES,
   PO_IMPORT_MAX_ROWS,
   poImportError,
+  type PoImportCommitOneResult,
   type PoImportCreatedSummary,
   type PoImportError,
   type PoImportErrorCode,
-  type PoImportPlannedOrder,
+  type PoImportPreviewGroup,
   type PoImportPreviewResult,
   type PoImportRow,
   type PoImportValidatedResult,
@@ -36,9 +37,10 @@ import { PoImportErrorTable, PoImportPreviewList, usePoImportErrorMessage } from
 type PoProgressStatus = "pending" | "running" | "ok" | "error";
 
 type PoProgressRow = {
-  order: PoImportPlannedOrder;
+  group: PoImportPreviewGroup;
   status: PoProgressStatus;
-  created?: PoImportCreatedSummary;
+  /** The saved number, once created. */
+  docNumber?: string;
   errorCode?: PoImportErrorCode;
   errorDetail?: string | null;
 };
@@ -55,17 +57,14 @@ type Phase =
   | { kind: "fileError"; fileName: string; errors: PoImportError[] }
   | { kind: "checkFailed"; fileName: string; rows: PoImportRow[]; parseErrors: PoImportError[] }
   | { kind: "preview"; fileName: string; rows: PoImportRow[]; result: PoImportValidatedResult }
-  | {
-      kind: "importing";
-      fileName: string;
-      rows: PoImportRow[];
-      result: PoImportValidatedResult;
-      progress: PoProgressRow[];
-      currentIndex: number;
-    }
+  | { kind: "importing"; progress: PoProgressRow[] }
   | { kind: "done"; result: DoneResult };
 
 const MAX_MB = PO_IMPORT_MAX_BYTES / (1024 * 1024);
+
+function countSimilar(result: PoImportValidatedResult): number {
+  return result.preview.filter((g) => g.similarDocNumber).length;
+}
 
 function withParseErrors(
   result: PoImportValidatedResult,
@@ -92,7 +91,10 @@ export function PoImportPageClient() {
   const [downloading, setDownloading] = useState(false);
   const [commitError, setCommitError] = useState(false);
 
-  const busy = phase.kind === "reading" || phase.kind === "importing";
+  const [preparing, setPreparing] = useState(false);
+  const committing = useRef(false);
+
+  const busy = preparing || phase.kind === "reading" || phase.kind === "importing";
 
   async function downloadTemplate() {
     setDownloading(true);
@@ -161,104 +163,87 @@ export function PoImportPageClient() {
   }
 
   async function commit() {
-    if (phase.kind !== "preview") return;
-    const { fileName, rows, result } = phase;
+    // The ref, not the disabled button, is what stops a fast second click.
+    if (phase.kind !== "preview" || committing.current) return;
+    committing.current = true;
+    setPreparing(true);
+    try {
+      await runImport(phase.fileName, phase.rows, phase.result);
+    } finally {
+      committing.current = false;
+      setPreparing(false);
+    }
+  }
+
+  async function runImport(fileName: string, rows: PoImportRow[], shown: PoImportValidatedResult) {
     setCommitError(false);
 
-    let prepared;
+    let checked: PoImportPreviewResult;
     try {
-      prepared = await preparePoImport(rows);
+      checked = await previewPoImport(rows);
     } catch {
       toast.error(t("commitFailed"));
       setCommitError(true);
       return;
     }
-
-    if (prepared.status === "forbidden") {
+    if (checked.status === "forbidden") {
       toast.error(t("forbidden"));
       return;
     }
-    if (prepared.status === "invalid") {
-      toast.error(t("errorsTitle", { count: prepared.errors.length }));
-      setPhase({ kind: "preview", fileName, rows, result: prepared });
+    if (checked.errors.length > 0) {
+      toast.error(t("errorsTitle", { count: checked.errors.length }));
+      setPhase({ kind: "preview", fileName, rows, result: checked });
+      return;
+    }
+    // An identical PO appeared since the preview (another tab or a colleague): show it before creating.
+    const known = new Set(shown.preview.filter((g) => g.similarDocNumber).map((g) => g.poGroup));
+    if (checked.preview.some((g) => g.similarDocNumber && !known.has(g.poGroup))) {
+      toast.warning(t("similarSummary", { count: countSimilar(checked) }));
+      setPhase({ kind: "preview", fileName, rows, result: checked });
       return;
     }
 
-    const progress: PoProgressRow[] = prepared.plan.orders.map((order) => ({
-      order,
-      status: "pending",
-    }));
-    setPhase({
-      kind: "importing",
-      fileName,
-      rows,
-      result: prepared.result,
-      progress,
-      currentIndex: 0,
-    });
+    // Typed numbers first, so an automatic number never takes one used later in the same file.
+    const groups = [...checked.preview].sort((a, b) => Number(a.docNumber === "") - Number(b.docNumber === ""));
+    setPhase({ kind: "importing", progress: groups.map((group) => ({ group, status: "pending" })) });
+    const update = (index: number, change: Partial<PoProgressRow>) =>
+      setPhase((prev) =>
+        prev.kind === "importing"
+          ? { ...prev, progress: prev.progress.map((row, i) => (i === index ? { ...row, ...change } : row)) }
+          : prev,
+      );
 
     const created: PoImportCreatedSummary[] = [];
     const failed: DoneResult["failed"] = [];
-    let lineCountOk = 0;
+    for (let i = 0; i < groups.length; i++) {
+      const group = groups[i];
+      const groupRows = new Set(group.rows);
+      update(i, { status: "running" });
 
-    for (let i = 0; i < prepared.plan.orders.length; i++) {
-      const order = prepared.plan.orders[i];
-      setPhase((prev) => {
-        if (prev.kind !== "importing") return prev;
-        const next = prev.progress.map((row, idx) =>
-          idx === i ? { ...row, status: "running" as const } : row,
-        );
-        return { ...prev, progress: next, currentIndex: i };
-      });
-
-      let one;
+      let one: PoImportCommitOneResult;
       try {
-        one = await commitOnePoImport(order);
+        one = await commitOnePoImport(rows.filter((r) => groupRows.has(r.row)));
       } catch {
-        one = { status: "failed" as const, code: "COMMIT_FAILED" as const, detail: order.docNumber };
+        // The response was lost; the server may still have saved the PO.
+        one = { status: "failed", code: "COMMIT_UNKNOWN", detail: null };
       }
 
       if (one.status === "created") {
         created.push(one.order);
-        lineCountOk += one.order.lineCount;
-        setPhase((prev) => {
-          if (prev.kind !== "importing") return prev;
-          const next = prev.progress.map((row, idx) =>
-            idx === i ? { ...row, status: "ok" as const, created: one.order } : row,
-          );
-          return { ...prev, progress: next, currentIndex: i };
-        });
-      } else if (one.status === "forbidden") {
-        toast.error(t("forbidden"));
-        setPhase({ kind: "preview", fileName, rows, result });
-        return;
-      } else {
-        failed.push({
-          docNumber: order.docNumber,
-          poGroup: order.poGroup,
-          code: one.code,
-          detail: one.detail,
-        });
-        setPhase((prev) => {
-          if (prev.kind !== "importing") return prev;
-          const next = prev.progress.map((row, idx) =>
-            idx === i
-              ? {
-                  ...row,
-                  status: "error" as const,
-                  errorCode: one.code,
-                  errorDetail: one.detail,
-                }
-              : row,
-          );
-          return { ...prev, progress: next, currentIndex: i };
-        });
+        update(i, { status: "ok", docNumber: one.order.docNumber });
+        continue;
       }
+      if (one.status === "forbidden") toast.error(t("forbidden"), { id: "po-import-forbidden" });
+      const code = one.status === "failed" ? one.code : "COMMIT_FAILED";
+      const detail = one.status === "failed" ? one.detail : null;
+      failed.push({ docNumber: group.docNumber, poGroup: group.poGroup, code, detail });
+      update(i, { status: "error", errorCode: code, errorDetail: detail });
     }
 
+    if (created.length > 0) void notifyPoImportFinished(created.map((po) => po.id)).catch(() => {});
     setPhase({
       kind: "done",
-      result: { orders: created, failed, lineCount: lineCountOk },
+      result: { orders: created, failed, lineCount: created.reduce((sum, po) => sum + po.lineCount, 0) },
     });
   }
 
@@ -321,7 +306,9 @@ export function PoImportPageClient() {
                       key={`${f.docNumber}-${f.poGroup}`}
                       className="flex min-h-10 flex-wrap items-center justify-between gap-3 px-3 py-2 text-sm"
                     >
-                      <span className="font-mono font-medium">{f.docNumber}</span>
+                      <span className="font-mono font-medium">
+                        {f.docNumber ? `${f.docNumber} · ${f.poGroup}` : f.poGroup}
+                      </span>
                       <span className="text-destructive">
                         {errorMessage(poImportError(f.code, { detail: f.detail }))}
                       </span>
@@ -366,12 +353,14 @@ export function PoImportPageClient() {
             </div>
             <ul className="divide-y rounded-md border">
               {phase.progress.map((row) => (
-                <li key={`${row.order.docNumber}-${row.order.poGroup}`} className="space-y-2 px-3 py-3">
+                <li key={row.group.poGroup} className="space-y-2 px-3 py-3">
                   <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className="shrink-0 font-mono text-sm font-medium">{row.order.docNumber}</span>
+                      <span className="shrink-0 font-mono text-sm font-medium">
+                        {row.docNumber || row.group.docNumber || t("autoNumber")}
+                      </span>
                       <span className="truncate text-sm text-muted-foreground">
-                        {row.order.poGroup} · {row.order.supplierName}
+                        {row.group.poGroup} · {row.group.supplierName}
                       </span>
                     </div>
                     <PoStatusLabel status={row.status} />
@@ -519,6 +508,11 @@ export function PoImportPageClient() {
               </CardContent>
             </Card>
           ) : null}
+          {countSimilar(validated) > 0 ? (
+            <div className="rounded-md border border-amber-500/50 bg-amber-500/10 p-4 text-sm">
+              {t("similarSummary", { count: countSimilar(validated) })}
+            </div>
+          ) : null}
           {validated.preview.length > 0 ? (
             <PoImportPreviewList groups={validated.preview} ppnRatePercent={validated.ppnRatePercent} />
           ) : null}
@@ -535,7 +529,8 @@ export function PoImportPageClient() {
                 onClick={() => void commit()}
                 disabled={busy || errorCount > 0 || validated.poCount === 0}
               >
-                {t("commit", { count: validated.poCount })}
+                {preparing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                {preparing ? t("committing") : t("commit", { count: validated.poCount })}
               </Button>
             </div>
           </div>

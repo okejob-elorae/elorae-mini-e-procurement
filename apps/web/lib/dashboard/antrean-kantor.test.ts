@@ -77,6 +77,7 @@ const IZIN_TERKECIL: Record<KunciAntrean, string[]> = {
   vendorBillPriceDifferences: ["vendor_bills:view", "vendor_bills:decide_price"],
   // Inventori: ROUTE_PERMISSIONS inventory:view; mengonfirmasi GRN tanpa PO = goods_receipts:confirm_no_po.
   grnNoPoPending: ["inventory:view", "goods_receipts:confirm_no_po"],
+  grnOverReceivePending: ["inventory:view", "inventory:manage"],
   // /backoffice/production/follow-up: penjaga halaman production_planning:view; tindak lanjutnya
   // menanyai pemasok, jadi izin lihat juga izin bertindak.
   productionStepsOverdue: ["production_planning:view"],
@@ -133,6 +134,7 @@ const SARINGAN: Record<KunciAntrean, Record<string, string>> = {
   invoiceRequestsOverdue: { tab: "permintaan", status: "terlambat" },
   vendorBillPriceDifferences: { status: "MENUNGGU" },
   grnNoPoPending: { tab: "grn", konfirmasi: "menunggu" },
+  grnOverReceivePending: { tab: "grn", persetujuan: "menunggu" },
   productionStepsOverdue: { saring: "terlambat" },
   productionStepsDueToday: { saring: "hari-ini" },
   ledgerDocsWithoutJournal: { tanpaJurnal: "diam" },
@@ -348,6 +350,7 @@ describe("buildActionItems — baris antrean kantor", () => {
       "damagedDeliveriesOpen",
       "damagedWarehouseOpen",
       "exchangesPendingCompletion",
+      "grnOverReceivePending",
     ]);
   });
 

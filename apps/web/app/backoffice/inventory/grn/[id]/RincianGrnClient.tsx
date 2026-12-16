@@ -80,7 +80,7 @@ export function RincianGrnClient({ grn }: { grn: RincianGRN | null }) {
             <>
               {keadaan === 'menunggu' && (
                 <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">
-                  {tp('awaitingOwnerApproval')}
+                  {grn.heldForApproval ? tp('awaitingOwnerApprovalHeld') : tp('awaitingOwnerApproval')}
                 </Badge>
               )}
               {keadaan === 'disetujui' && <Badge variant="secondary">{tp('ownerApproved')}</Badge>}
@@ -91,7 +91,7 @@ export function RincianGrnClient({ grn }: { grn: RincianGRN | null }) {
               )}
               {/* Jalan pintas: retur barang GRN ini ke pemasoknya, pemasok dan barang terisi. GRN tanpa PO yang
                   belum dikonfirmasi admin belum masuk stok, jadi belum ada yang bisa diretur (P51a). */}
-              {bolehBuatRetur && keadaan !== 'ditolak' && tanpaPo !== 'menunggu' && (
+              {bolehBuatRetur && keadaan !== 'ditolak' && tanpaPo !== 'menunggu' && !grn.heldForApproval && (
                 <Button variant="outline" size="sm" asChild>
                   <Link href={`/backoffice/vendor-returns/new?grnId=${encodeURIComponent(grn.id)}`}>
                     <Undo2 className="mr-2 h-4 w-4" />
@@ -191,20 +191,38 @@ export function RincianGrnClient({ grn }: { grn: RincianGRN | null }) {
           <CardContent className="space-y-3">
             {keadaan === 'menunggu' ? (
               <>
-                <p className="text-sm">{t('menungguIsi')}</p>
+                {grn.heldForApproval ? (
+                  <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 space-y-1">
+                    <p className="text-sm font-medium">{t('bannerDitahan')}</p>
+                    <p className="text-sm text-muted-foreground">{t('bannerDitahanIsi')}</p>
+                  </div>
+                ) : (
+                  <p className="text-sm">{t('menungguIsi')}</p>
+                )}
                 {pemilik ? (
-                  <KeputusanPemilikGrn grnId={grn.id} docNumber={grn.docNumber} onSelesai={() => router.refresh()} />
+                  <KeputusanPemilikGrn
+                    grnId={grn.id}
+                    docNumber={grn.docNumber}
+                    held={grn.heldForApproval}
+                    kelebihan={grn.kelebihan}
+                    onSelesai={() => router.refresh()}
+                  />
                 ) : (
                   <p className="text-sm text-muted-foreground">{t('hanyaPemilik')}</p>
                 )}
               </>
             ) : (
-              <p className="text-sm">
-                {t(keadaan === 'disetujui' ? 'disetujuiOleh' : 'ditolakOleh', {
-                  waktu: grn.pemilik.waktu ? formatDisplayDateTime(grn.pemilik.waktu, locale) : '—',
-                  nama: grn.pemilik.oleh ?? '—',
-                })}
-              </p>
+              <div className="space-y-1">
+                <p className="text-sm">
+                  {t(keadaan === 'disetujui' ? 'disetujuiOleh' : 'ditolakOleh', {
+                    waktu: grn.pemilik.waktu ? formatDisplayDateTime(grn.pemilik.waktu, locale) : '—',
+                    nama: grn.pemilik.oleh ?? '—',
+                  })}
+                </p>
+                {keadaan === 'ditolak' && grn.ownerDeclineReason ? (
+                  <p className="text-sm text-muted-foreground">{t('alasanTolak', { alasan: grn.ownerDeclineReason })}</p>
+                ) : null}
+              </div>
             )}
           </CardContent>
         </Card>

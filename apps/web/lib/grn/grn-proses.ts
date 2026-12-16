@@ -26,6 +26,10 @@ export type BarisDasarGrn = {
   itemType: string;
   uomId: string;
   overReceiveThreshold: number | null;
+  /** Accessory percent tolerance (#588); round-tripped for held over-receipts (#597). */
+  overReceiveTolerancePercent?: number | null;
+  /** FIFO PO line this receipt part booked against (#593); null on legacy / no-PO rows. */
+  poItemId?: string | null;
   rolls: Array<{ rollRef?: string; length: number; notes?: string | null }>;
   totalCost: number;
 };
@@ -69,6 +73,10 @@ export async function prosesBarisGrn(
       itemType: item.itemType,
       uomId: item.uomId,
       overReceiveThreshold: item.overReceiveThreshold,
+      ...(item.overReceiveTolerancePercent !== undefined
+        ? { overReceiveTolerancePercent: item.overReceiveTolerancePercent }
+        : {}),
+      ...(item.poItemId != null ? { poItemId: item.poItemId } : {}),
       rolls: item.rolls,
       totalCost: item.totalCost,
       ...(item.ppnDikapitalisasi !== undefined ? { hargaPo: item.hargaPo, ppnDikapitalisasi: item.ppnDikapitalisasi } : {}),
@@ -79,6 +87,7 @@ export async function prosesBarisGrn(
     });
   }
 
+  // PPN flag stays per PO line key (item+variant); split FIFO lines of the same SKU share it (#593).
   const itemsTersimpan = processedItems.map((p) => (a.kenaPpn.has(kunciBarisPpn(p.itemId, p.variantSku)) ? { ...p, ppnIncluded: false as const } : p));
   const itemsJson = JSON.stringify(itemsTersimpan);
   await tx.gRN.update({ where: { id: a.grn.id }, data: { items: itemsJson } });
@@ -144,6 +153,9 @@ export function bacaBarisDasarGrn(raw: unknown): BarisDasarGrn[] {
       itemType: typeof r.itemType === "string" ? r.itemType : "",
       uomId: typeof r.uomId === "string" ? r.uomId : "",
       overReceiveThreshold: r.overReceiveThreshold == null ? null : Number(r.overReceiveThreshold),
+      overReceiveTolerancePercent:
+        r.overReceiveTolerancePercent == null ? null : Number(r.overReceiveTolerancePercent),
+      poItemId: typeof r.poItemId === "string" && r.poItemId ? r.poItemId : null,
       rolls: Array.isArray(r.rolls) ? (r.rolls as BarisDasarGrn["rolls"]) : [],
       totalCost: Number(r.totalCost),
     });

@@ -53,6 +53,8 @@ import { ColorSizeRatio } from "@/components/work-orders/ColorSizeRatio";
 import { ItemType } from '@/lib/constants/enums';
 import { TombolBantuan } from '@/components/bantuan/TombolBantuan';
 import { alasanSimpanWo } from '@/lib/production/rencana-wo';
+import type { FabricRuleRow } from '@/lib/work-orders/color-ratio';
+import { headerLooksAutomatic, resolveWoHeaderVendorId } from '@/lib/work-orders/vendor-resolve';
 import { KeteranganSimpanWo } from '../../KeteranganSimpanWo';
 import { WoTidakDitemukan } from '../../WoTidakDitemukan';
 import {
@@ -86,6 +88,11 @@ interface ConsumptionRuleOption {
   materialId: string;
   materialName: string;
   uomCode: string;
+  materialType: string;
+  colorId: string | null;
+  size: string | null;
+  qtyRequired: number;
+  wastePercent: number;
 }
 
 interface ConsumptionResult {
@@ -169,7 +176,33 @@ export default function EditWorkOrderPage() {
   const [serviceTypes, setServiceTypes] = useState<Array<{ id: string; name: string; code: string }>>([]);
   const [isLoadingTypes, setIsLoadingTypes] = useState(true);
 
-  const plannedNum = consumptionResult?.plannedQty ?? 0;
+  const [colourPcsTotal, setColourPcsTotal] = useState(0);
+  const [vendorTouched, setVendorTouched] = useState(false);
+  const pakaiWarna = outputMode === "SKU" && finishedGoodVariants.length > 1;
+  const plannedNum = pakaiWarna ? colourPcsTotal : (consumptionResult?.plannedQty ?? 0);
+  const resolvedVendorId =
+    resolveWoHeaderVendorId(
+      vendorId,
+      steps.map((s, i) => ({ sequence: s.sequence || i + 1, supplierId: s.supplierId })),
+    ) ?? "";
+  const fabricRules: FabricRuleRow[] = consumptionRules.map((r) => ({
+    materialId: r.materialId,
+    materialName: r.materialName,
+    materialType: r.materialType,
+    colorId: r.colorId,
+    size: r.size,
+    qtyRequired: r.qtyRequired,
+    wastePercent: r.wastePercent,
+  }));
+  const driverOptions = consumptionRules.filter(
+    (r, i, all) => all.findIndex((x) => x.materialId === r.materialId) === i,
+  );
+
+  useEffect(() => {
+    if (vendorTouched) return;
+    if (!resolvedVendorId || resolvedVendorId === vendorId) return;
+    setVendorId(resolvedVendorId);
+  }, [resolvedVendorId, vendorId, vendorTouched]);
 
   // The material plan follows the variant ratio: colour/size-scoped BOM rules only count the
   // pieces of the variants they cover (#437). Passed as a JSON key so effects re-run on change.
@@ -258,6 +291,14 @@ export default function EditWorkOrderPage() {
 
     const w = wo as any;
     setVendorId(w.vendorId ?? '');
+    // User-chosen header (≠ first step) stays sticky; auto header may refill from steps (#604).
+    const stepSuppliers = (Array.isArray(w.steps) ? w.steps : []).map(
+      (s: { sequence?: number; supplierId?: string }, i: number) => ({
+        sequence: s.sequence ?? i + 1,
+        supplierId: s.supplierId ?? "",
+      }),
+    );
+    setVendorTouched(!!w.vendorId && !headerLooksAutomatic(w.vendorId, stepSuppliers));
     setFinishedGoodId(w.finishedGoodId ?? '');
     setOutputMode((w.outputMode ?? 'GENERIC') as 'GENERIC' | 'SKU');
     setTargetDate(w.targetDate ? formatDateOnly(new Date(w.targetDate)) : '');
@@ -342,14 +383,23 @@ export default function EditWorkOrderPage() {
     getConsumptionRules(finishedGoodId)
       .then((rules) => {
         setConsumptionRules(
-          rules
-            // One option per material: a colour/size-scoped BOM may hold several rules for one (#437).
-            .filter((r: { materialId: string }, i: number, all: Array<{ materialId: string }>) => all.findIndex((x) => x.materialId === r.materialId) === i)
-            .map((r: { materialId: string; material: { nameId: string; uom: { code: string } } }) => ({
-              materialId: r.materialId,
-              materialName: r.material.nameId,
-              uomCode: r.material.uom.code,
-            }))
+          (rules as Array<{
+            materialId: string;
+            colorId?: string | null;
+            size?: string | null;
+            qtyRequired: unknown;
+            wastePercent: unknown;
+            material: { nameId: string; type?: string; uom: { code: string } };
+          }>).map((r) => ({
+            materialId: r.materialId,
+            materialName: r.material.nameId,
+            uomCode: r.material.uom.code,
+            materialType: r.material.type ?? "",
+            colorId: r.colorId ?? null,
+            size: r.size ?? null,
+            qtyRequired: Number(r.qtyRequired) || 0,
+            wastePercent: Number(r.wastePercent) || 0,
+          })),
         );
         setConsumptionMaterialId('');
         setConsumptionInput('');
@@ -554,11 +604,11 @@ export default function EditWorkOrderPage() {
   // Satu aturan untuk tombol simpan dan kalimat di bawahnya (lib/production/rencana-wo.ts), sama dengan formulir baru.
   // Stok / roll kurang tidak menghalangi simpan DRAFT (#576 / #586); hard-block belongs at Issue.
   const alasan = alasanSimpanWo({
-    vendor: !!vendorId,
+    vendor: !!resolvedVendorId,
     barangJadi: !!finishedGoodId,
     modeSku: outputMode === 'SKU',
     tanpaVarian: noVariantsForSku,
-    pakaiRasio: finishedGoodVariants.length > 1,
+    pakaiRasio: pakaiWarna,
     totalRasio: variantRatios.length > 0 ? variantRatioSum : 0,
     varianTerpilih: selectedVariantSku.length > 0,
     adaBom: consumptionRules.length > 0,
@@ -566,12 +616,10 @@ export default function EditWorkOrderPage() {
     caraIsi: 'bahan',
     pcs: 0,
     jumlahBahan: Number(consumptionInput) || 0,
-    menghitung: isComputingConsumption,
-    adaHasil: consumptionResult != null,
+    menghitung: isComputingConsumption && !pakaiWarna,
+    adaHasil: pakaiWarna ? colourPcsTotal > 0 : consumptionResult != null,
     jumlahRencana: plannedNum,
-    stokKurang: false,
-    rollCukup: true,
-    jasa: jasaLinesValid(steps),
+    jasa: jasaLinesValid(steps, resolvedVendorId),
   });
   const canSubmit =
     !!session?.user?.id &&
@@ -588,11 +636,16 @@ export default function EditWorkOrderPage() {
       const hasil = await updateWorkOrder(
         id,
         {
-          vendorId,
+          vendorId: vendorTouched ? vendorId : "",
           finishedGoodId,
           outputMode,
           plannedQty: plannedNum,
-          expectedConsumption: consumptionInput.trim() ? Number(consumptionInput) : undefined,
+          // In the colour form the pieces are typed, so the main fabric's need is the plan's.
+          expectedConsumption: pakaiWarna
+            ? materialPlan.find((m) => m.itemId === consumptionMaterialId)?.plannedQty
+            : consumptionInput.trim()
+              ? Number(consumptionInput)
+              : undefined,
           consumptionMaterialId: consumptionMaterialId || undefined,
           targetDate: parseDateOnly(targetDate),
           poId: poId.trim() || undefined,
@@ -606,7 +659,7 @@ export default function EditWorkOrderPage() {
                   ? { variantSku: selectedVariantSku, attributes: selectedVariantAttributes ?? undefined }
                   : undefined
               : undefined,
-          steps: toWriterSteps(steps),
+          steps: toWriterSteps(steps, resolvedVendorId),
         },
         session.user.id
       );
@@ -671,12 +724,24 @@ export default function EditWorkOrderPage() {
                   options={pilihanVendor.map((v) => ({ value: v.id, label: labelVendor(v) }))}
                   value={vendorId}
                   onValueChange={(v) => {
+                    if (!v) {
+                      setVendorTouched(false);
+                      setVendorId("");
+                      return;
+                    }
+                    setVendorTouched(true);
                     setSteps((prev) => syncJasaWithVendor(prev, vendorId, v));
                     setVendorId(v);
                   }}
                   placeholder={tF('selectVendor')}
                   disabled={isLoadingSuppliers}
                 />
+                <p className="text-xs text-muted-foreground">{tR('labelVendorHint')}</p>
+                {!vendorTouched &&
+                  headerLooksAutomatic(
+                    vendorId,
+                    steps.map((s, i) => ({ sequence: s.sequence || i + 1, supplierId: s.supplierId })),
+                  ) && <p className="text-xs text-muted-foreground">{tR('vendorOtomatis')}</p>}
               </div>
               <div className="space-y-2">
                 <Label>{tR('labelBarangJadi')}</Label>
@@ -706,13 +771,21 @@ export default function EditWorkOrderPage() {
                   </SelectContent>
                 </Select>
               </div>
-              {outputMode === 'SKU' && finishedGoodVariants.length > 1 && (
+              {pakaiWarna && (
                 <ColorSizeRatio
+                  key={finishedGoodId}
                   finishedGoodId={finishedGoodId}
                   rows={variantRatios}
                   onRowsChange={setVariantRatios}
                   stock={variantStock}
                   stockState={variantStockState}
+                  fabricRules={fabricRules}
+                  initialPlannedQty={
+                    wo && (wo as { finishedGoodId?: string }).finishedGoodId === finishedGoodId
+                      ? Number((wo as { plannedQty?: unknown }).plannedQty) || 0
+                      : 0
+                  }
+                  onTotalPiecesChange={setColourPcsTotal}
                 />
               )}
               {outputMode === 'SKU' && finishedGoodVariants.length <= 1 && (
@@ -816,7 +889,7 @@ export default function EditWorkOrderPage() {
                     <div className="space-y-2">
                       <Label>{tWO('materialConsumptionDriver')}</Label>
                       <SearchableCombobox
-                        options={consumptionRules.map((r) => ({
+                        options={driverOptions.map((r) => ({
                           value: r.materialId,
                           label: `${r.materialName} (${r.uomCode})`,
                         }))}
@@ -830,6 +903,7 @@ export default function EditWorkOrderPage() {
                         placeholder={tWO('selectMaterial')}
                       />
                     </div>
+                    {!pakaiWarna && (
                     <div className="space-y-2">
                       <Label>{tWO('consumption')}</Label>
                       <div className="relative">
@@ -839,7 +913,7 @@ export default function EditWorkOrderPage() {
                           step="any"
                           value={consumptionInput}
                           onChange={(e) => setConsumptionInput(e.target.value)}
-                          placeholder={consumptionMaterialId ? consumptionRules.find((r) => r.materialId === consumptionMaterialId)?.uomCode : ''}
+                          placeholder={consumptionMaterialId ? driverOptions.find((r) => r.materialId === consumptionMaterialId)?.uomCode : ''}
                           disabled={!consumptionMaterialId}
                           className={isComputingConsumption ? 'pr-9' : ''}
                         />
@@ -850,7 +924,16 @@ export default function EditWorkOrderPage() {
                         )}
                       </div>
                     </div>
-                    {(isComputingConsumption || consumptionResult) && (
+                    )}
+                    {pakaiWarna && (
+                      <div className="sm:col-span-2 text-sm">
+                        <p>
+                          <span className="font-medium">{tWO('plannedQtyCalculated')}:</span>{" "}
+                          <span>{plannedNum} pcs</span>
+                        </p>
+                      </div>
+                    )}
+                    {!pakaiWarna && (isComputingConsumption || consumptionResult) && (
                       <div className="sm:col-span-2 space-y-1 text-sm">
                         <p className="flex items-center gap-2">
                           <span className="font-medium">{tWO('plannedQtyCalculated')}:</span>
@@ -931,7 +1014,7 @@ export default function EditWorkOrderPage() {
                       )}
                       {hasShortage && (
                         <p className="text-sm text-destructive">
-                          Stok kurang. WO tetap bisa disimpan sebagai DRAFT dan tetap bisa diterbitkan; pengeluaran bahan memakai stok yang ada, buat Request Item untuk sisanya.
+                          {tR('stokKurang')}
                         </p>
                       )}
 

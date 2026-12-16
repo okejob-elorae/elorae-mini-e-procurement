@@ -2861,7 +2861,7 @@
     "summary": "{pos} PO, {lines} baris barang",
     "errorsTitle": "{count} error ditemukan",
     "fixAndReupload": "Perbaiki {count} error di file lalu upload ulang. Tidak ada PO yang dibuat selama masih ada error.",
-    "readyToCommit": "Semua referensi cocok dengan data master. Setiap No. PO akan dibuat sebagai DRAFT; progress ditampilkan per PO.",
+    "readyToCommit": "Semua referensi cocok dengan data master. PO dibuat satu per satu sebagai DRAFT. No. PO yang kosong diberi nomor otomatis.",
     "colRow": "Baris",
     "colColumn": "Kolom",
     "colMessage": "Masalah",
@@ -2878,6 +2878,9 @@
     "grandTotal": "Grand Total",
     "previewTitle": "Pratinjau PO",
     "lineCount": "{count} baris",
+    "autoNumber": "Nomor otomatis",
+    "similar": "Isi PO ini sama persis dengan {docNumber}. Mungkin sudah pernah diimpor.",
+    "similarSummary": "{count} PO sama persis dengan PO yang sudah ada. Periksa dulu supaya tidak dobel; kalau memang PO baru, lanjutkan.",
     "hasErrors": "Ada error",
     "metaEta": "ETA: {value}",
     "metaTerms": "Termin: {days} hari",
@@ -2898,7 +2901,7 @@
     "doneTitle": "{count} PO ({lines} baris barang) berhasil dibuat",
     "donePartialTitle": "{ok} berhasil, {fail} gagal ({lines} baris barang tersimpan)",
     "doneSubtitle": "Semua PO dibuat dalam status DRAFT. Buka masing-masing PO untuk meninjau atau mengirim ke pemasok.",
-    "donePartialSubtitle": "PO yang berhasil tersimpan sebagai DRAFT. Perbaiki No. PO yang gagal lalu import ulang hanya baris tersebut.",
+    "donePartialSubtitle": "PO yang berhasil tersimpan sebagai DRAFT. Perbaiki PO yang gagal lalu import ulang hanya baris PO tersebut.",
     "failedListTitle": "PO yang gagal",
     "importAnother": "Import file lain",
     "err": {
@@ -2930,10 +2933,18 @@
       "INCONSISTENT_PO_HEADER": "Berbeda dengan baris {detail} untuk Grup PO yang sama.",
       "DUPLICATE_DOC_NUMBER": "No. PO sama dengan baris {detail} di Grup PO lain dalam file ini.",
       "DOC_NUMBER_EXISTS": "No. PO \"{detail}\" sudah ada di Daftar PO.",
-      "COMMIT_FAILED": "Gagal membuat PO \"{detail}\". Coba lagi."
+      "COMMIT_FAILED": "Gagal membuat PO ini. Coba lagi.",
+      "COMMIT_UNKNOWN": "Koneksi terputus, jadi belum pasti PO ini tersimpan. Cek Daftar PO dulu sebelum import ulang.",
+      "PPN_CAMPUR": "Satu Grup PO tidak boleh mencampur Termasuk PPN dan Belum termasuk PPN. Samakan dulu, atau pecah jadi dua PO.",
+      "SKU_GANDA_HARGA_SAMA": "SKU yang sama dengan harga yang sama muncul lebih dari sekali ({detail}). Gabungkan barisnya atau bedakan harganya."
     }
   },
   "workOrders": {
+    "custody": {
+      "HEADROOM_AKSESORIS": "Qty aksesoris melebihi jatah dari hasil tahap (BOM × qty lolos) untuk WO ini.",
+      "WO_CUSTODY_BELUM_TUTUP": "Tutup custody aksesoris dulu (ack semua pengeluaran dan jelaskan residual) sebelum menyelesaikan atau membatalkan WO.",
+      "TANPA_AKSES_NOTA_DEBET": "Anda tidak punya izin membuat nota debet kekurangan aksesoris CMT."
+    },
     "completeWOBack": "Kembali",
     "completeWOReason": "Alasan (wajib)",
     "completeWODescription": "CMT tidak akan mengirim sisanya. WO ditutup di {actual} dari {planned}. Stok dan jurnal tidak berubah.",
@@ -3025,15 +3036,24 @@
     },
     "ratio": {
       "label": "Rasio varian % (total = 100%)",
+      "labelRatio": "Rasio ukuran (mis. 1:2:2:1)",
+      "modeRatio": "Rasio",
+      "modePercent": "Persen",
+      "colorPcs": "Jumlah pcs warna",
+      "totalPcs": "Total pcs WO",
+      "hitungPcsDariKain": "Hitung pcs dari kain",
+      "subtotalPcs": "{pcs} pcs",
       "sum": "Total:",
       "stock": "<a>{available} tersedia</a> · {onHand} di gudang",
       "stockUnavailable": "Stok tidak tersedia",
       "colors": "Warna yang diproduksi",
-      "colorsHint": "Pilih satu atau beberapa warna; ukuran tiap warna muncul di bawah. Mengubah warna membagi rasio rata lagi.",
+      "colorsHint": "Pilih satu atau beberapa warna; ukuran tiap warna muncul di bawah. Dalam mode persen, mengubah warna membagi persennya rata lagi.",
       "pickColor": "Pilih minimal satu warna.",
       "subtotal": "{percent}% dari WO ini",
       "noColor": "Tanpa warna",
-      "otherVariants": "Varian lain"
+      "otherVariants": "Varian lain",
+      "sizePcs": "{pcs} pcs",
+      "fabricQtyNamed": "Qty {name}"
     },
     "pageTitle": "Perintah Kerja",
     "pageDescription": "Perintah produksi ke penjahit atau CMT. Dari sini bahan dikeluarkan, hasil jadi diterima, dan HPP terbentuk.",
@@ -3076,6 +3096,8 @@
       "additionalCostLabel": "Biaya tambahan",
       "saveHpp": "Simpan HPP",
       "productionSteps": "Jasa",
+      "totalBiayaJasa": "Total biaya jasa",
+      "tabTagihan": "Tagihan vendor",
       "colStep": "Jenis",
       "colServicePrice": "Harga/pcs",
       "colTotal": "Total",
@@ -3176,7 +3198,7 @@
       "ppnInclude": "Sudah termasuk PPN",
       "remove": "Hapus",
       "materialPlanTitle": "Rencana bahan",
-      "materialPlanDesc": "Kebutuhan material dari BOM. Rencana yang kurang stok tetap bisa disimpan dan diterbitkan; pengeluaran memakai stok yang ada, Request Item menutup sisanya.",
+      "materialPlanDesc": "Kebutuhan material dari BOM. Rencana yang kurang stok tetap bisa disimpan sebagai draf. Kain harus cukup sebelum diterbitkan; aksesoris yang kurang menjadi Request Item.",
       "calculating": "Menghitung…",
       "loadingPlan": "Memuat rencana...",
       "wasteSuffix": "(susut %)",
@@ -3280,7 +3302,10 @@
       "alasanRollKurang": "Total roll masih kurang dari jumlah kain yang dikeluarkan.",
       "materialsIssuedDocs": "Bahan dikeluarkan: {docs}",
       "materialsIssuedPartial": "Bahan dikeluarkan sebagian ({docs}). Qty disesuaikan ke stok yang ada; Request Item ikut diselaraskan.",
-      "materialsIssuedPartialFail": "Sebagian sudah keluar ({docs}), lalu gagal: {detail}. Periksa dokumen yang sudah ada sebelum mencoba lagi."
+      "materialsIssuedPartialFail": "Sebagian sudah keluar ({docs}), lalu gagal: {detail}. Periksa dokumen yang sudah ada sebelum mencoba lagi.",
+      "sisaJatah": "Sisa jatah",
+      "penerima": "Penerima aksesori",
+      "pilihPenerima": "Pilih pemasok penerima"
     },
     "kebutuhanTotalRencana": "Kebutuhan total (rencana)",
     "colBarangJadi": "Barang jadi",
@@ -3305,6 +3330,11 @@
     "terbit": {
       "judul": "Terbitkan {docNumber}?",
       "deskripsi": "Sesudah diterbitkan, isian perintah kerja tidak bisa diubah lagi dan bahan bisa dikeluarkan ke CMT.",
+      "memuatKain": "Memeriksa kecukupan kain…",
+      "kainKurangJudul": "Kain belum cukup — terbitkan ditahan:",
+      "kainKurangRoll": "{kain}: butuh {need}, roll yang dipilih masih kurang {shortfall}",
+      "kainKurangStok": "{kain}: butuh {need}, stok di gudang kurang {shortfall}",
+      "aksesorisHint": "Kekurangan aksesoris tidak menahan terbit; Request Item dibuat otomatis sesudah terbit.",
       "jangan": "Belum",
       "ya": "Ya, terbitkan",
       "berhasil": "{docNumber} diterbitkan",
@@ -3346,7 +3376,9 @@
       },
       "berhasilDibatasi": "Bahan kembali ke gudang, senilai {nilai} (dibatasi: biaya bahan sudah dibebankan ke barang jadi)",
       "hargaDariDokumen": "Harga {barang} diambil dari dokumen pengeluaran bahan, karena kartu stok tidak menyimpan nilainya.",
-      "riwayatHargaDokumen": "harga dari dokumen pengeluaran"
+      "riwayatHargaDokumen": "harga dari dokumen pengeluaran",
+      "dikembalikanOleh": "Dikembalikan oleh",
+      "otomatisPemegangTunggal": "Otomatis (pemegang tunggal)"
     },
     "setoran": {
       "target": "Target {qty} pcs",
@@ -3367,7 +3399,9 @@
     "formulir": {
       "judulBaru": "Perintah kerja baru",
       "judulUbah": "Ubah perintah kerja",
-      "labelVendor": "Vendor (penjahit)",
+      "labelVendor": "Vendor ringkas (opsional)",
+      "labelVendorHint": "Ringkasan saja; pemasok tiap langkah jasa adalah sumber detail.",
+      "vendorOtomatis": "(otomatis dari tahap)",
       "labelBarangJadi": "Barang jadi",
       "labelModeHasil": "Mode hasil",
       "labelTanggalTarget": "Tanggal target",
@@ -3378,12 +3412,13 @@
       "pilihBahanUtama": "Pilih bahan utama",
       "bahanKurangSatuPcs": "Jumlah bahan ini belum cukup untuk satu pcs. Tambah jumlahnya atau pilih bahan utama lain.",
       "stokKurang": "Stok bahan tidak mencukupi. Tambah stok atau kurangi jumlah rencana.",
-      "alokasiRoll": "Alokasi per roll (opsional)",
+      "alokasiRoll": "Alokasi per roll",
+      "stokKurang": "Stok kurang. WO tetap bisa disimpan sebagai draf. Kain yang kurang menahan penerbitan; aksesoris yang kurang menjadi Request Item.",
       "rollMinimal": "Total qty per roll minimal sama dengan kebutuhan bahan ({kebutuhan}); boleh lebih.",
       "rollKurang": "Total roll ({roll}) kurang dari kebutuhan bahan ({kebutuhan}).",
       "catatanRoll": "Catatan roll {ref}",
       "alasan": {
-        "VENDOR": "Pilih vendor (penjahit) dulu.",
+        "VENDOR": "Pilih vendor di header atau di minimal satu langkah jasa.",
         "BARANG_JADI": "Pilih barang jadi dulu.",
         "TANPA_VARIAN": "Barang jadi ini belum punya varian. Pilih mode hasil Umum (pcs), atau isi variannya di data barang.",
         "RASIO": "Total rasio varian harus 100%.",
@@ -3396,11 +3431,136 @@
         "BAHAN_KURANG_SATU_PCS": "Jumlah bahan belum cukup untuk satu pcs.",
         "STOK": "Stok bahan tidak mencukupi untuk rencana ini.",
         "ROLL": "Total roll masih kurang dari kebutuhan bahan.",
-        "JASA": "Isi minimal satu baris jasa (jenis + pemasok)."
+        "JASA": "Isi minimal satu baris jasa (jenis + pemasok).",
+        "PCS_WARNA": "Pilih warna lalu isi jumlah pcs-nya, atau hitung dari kain."
       }
     },
     "terimaBarangJadi": "Terima barang jadi",
-    "penerimaanBarangJadi": "Penerimaan barang jadi"
+    "penerimaanBarangJadi": "Penerimaan barang jadi",
+    "stageCard": {
+      "title": "Hasil tahap (barang setengah jadi)",
+      "titleShort": "Hasil tahap",
+      "legacy": "WO ini tidak memakai pencatatan hasil tahap dan custody aksesoris.",
+      "stepFallback": "Langkah {n}",
+      "disposition": {
+        "OK": "Lolos",
+        "REJECT": "Cacat",
+        "LOST": "Hilang",
+        "REWORK": "Dikerjakan ulang"
+      },
+      "kind": {
+        "HANDOFF": "Serah terima",
+        "UNLOCK_REPORT": "Laporan CMT"
+      },
+      "badgeEffective": "Lolos (terbesar) {qty}",
+      "badgeHandoff": "Serah terima {qty}",
+      "badgeReport": "Laporan CMT {qty}",
+      "qty": "Qty",
+      "result": "Hasil",
+      "reworkTo": "Kembali ke tahap",
+      "pickStage": "Pilih tahap",
+      "btnHandoff": "Serah terima (dihitung penerima)",
+      "btnReport": "Laporan CMT",
+      "voided": "Catatan dibatalkan",
+      "void": "Batalkan",
+      "voidPrompt": "Alasan membatalkan catatan ini?",
+      "empty": "Belum ada hasil tahap yang dicatat.",
+      "toastSaved": "Hasil tahap disimpan",
+      "toastAlready": "Sudah tercatat sebelumnya",
+      "toastVoided": "Catatan dibatalkan",
+      "err": {
+        "TANPA_AKSES": "Anda tidak punya izin mengelola perintah kerja.",
+        "WO_TIDAK_DITEMUKAN": "Perintah kerja tidak ditemukan.",
+        "WO_DRAF": "WO masih draf. Terbitkan dulu sebelum mencatat hasil tahap.",
+        "WO_STATUS": "WO sudah selesai atau dibatalkan.",
+        "CUSTODY_DITUTUP": "Custody aksesoris sudah ditutup. Buka lagi custody dulu.",
+        "KUNCI_BENTROK": "Catatan ini bentrok dengan catatan WO lain. Muat ulang halaman lalu coba lagi.",
+        "IDEMPOTENCY_REQUIRED": "Catatan tidak lengkap. Muat ulang halaman lalu coba lagi.",
+        "QTY_INVALID": "Qty harus lebih dari 0.",
+        "NOTES_TOO_LONG": "Catatan terlalu panjang (maksimal 191 huruf).",
+        "STEP_NOT_FOUND": "Tahap ini tidak ada di WO. Muat ulang halaman.",
+        "SUPPLIER_MISMATCH": "Pemasok tidak cocok dengan tahap ini.",
+        "REWORK_TARGET_INVALID": "Pilih tahap sebelumnya sebagai tujuan kerja ulang.",
+        "HANDOFF_COUNTED_BY_WRONG": "Serah terima harus dihitung oleh penerima, bukan dari laporan CMT.",
+        "COUNTED_BY_REQUIRED": "Pilih petugas yang menghitung.",
+        "UNLOCK_COUNTED_BY_WRONG": "Laporan CMT harus dicatat dari laporan CMT.",
+        "PRIOR_STEP_SHORT": "Qty lolos melebihi qty lolos tahap sebelumnya.",
+        "TIDAK_DITEMUKAN": "Catatan tidak ditemukan. Muat ulang halaman.",
+        "TAHAP_BERIKUT_LEBIH": "Tidak bisa dibatalkan: tahap berikutnya sudah mencatat qty lolos lebih dari sisa tahap ini.",
+        "ALASAN_WAJIB": "Tulis alasan pembatalan dulu (maksimal 191 huruf).",
+        "GAGAL": "Gagal diproses. Coba lagi."
+      }
+    },
+    "custodyCard": {
+      "title": "Custody aksesoris di CMT",
+      "closed": "Ditutup",
+      "open": "Belum ditutup",
+      "unackTitle": "Pengeluaran aksesoris belum dikonfirmasi diterima (menahan Tutup)",
+      "ack": "Konfirmasi diterima",
+      "toastAcked": "Pengeluaran dikonfirmasi diterima",
+      "empty": "Belum ada aksesoris yang dipegang CMT pada WO ini.",
+      "col": {
+        "supplier": "Pemasok",
+        "item": "Barang",
+        "received": "Diterima",
+        "unack": "Belum konfirmasi",
+        "returned": "Kembali",
+        "allowed": "Jatah pakai",
+        "waived": "Dibebaskan",
+        "chargeable": "Sisa ditagih",
+        "value": "Nilai",
+        "waive": "Bebaskan"
+      },
+      "overProduction": "(hasil melebihi jatah)",
+      "waiveQtyAria": "Qty dibebaskan {item}",
+      "waiveReasonAria": "Alasan pembebasan {item}",
+      "qtyPlaceholder": "Qty",
+      "reasonPlaceholder": "Alasan",
+      "waive": "Bebaskan",
+      "toastWaived": "Pembebasan dicatat",
+      "claimsTitle": "Nota debet",
+      "claimRemaining": "sisa {amount}",
+      "claimStatus": {
+        "DISETUJUI": "Disetujui",
+        "SEBAGIAN": "Sebagian dipotong",
+        "LUNAS": "Lunas dipotong",
+        "DIBATALKAN": "Dibatalkan"
+      },
+      "close": "Tutup custody",
+      "closeWithClaims": "Tutup + buat nota debet",
+      "blockedHint": "Belum bisa ditutup tanpa nota debet: {reasons}.",
+      "blockedToast": "Belum bisa ditutup: {reasons}",
+      "toastClosed": "Custody ditutup",
+      "toastClosedClaims": "Custody ditutup · {count} nota debet dibuat",
+      "reopenAria": "Alasan buka lagi custody",
+      "reopenPlaceholder": "Alasan buka lagi",
+      "reopen": "Buka lagi custody",
+      "toastReopened": "Custody dibuka lagi",
+      "blocker": {
+        "UNACK_ISSUE": "ada pengeluaran aksesoris yang belum dikonfirmasi diterima",
+        "UNEXPLAINED_RESIDUAL": "ada sisa aksesoris yang belum dijelaskan (kembalikan, bebaskan, atau buat nota debet)",
+        "ALREADY_CLOSED": "custody sudah ditutup",
+        "LEGACY_MODE": "WO ini tidak memakai custody"
+      },
+      "err": {
+        "TANPA_AKSES": "Anda tidak punya izin untuk tindakan ini.",
+        "TANPA_AKSES_NOTA_DEBET": "Anda tidak punya izin membuat nota debet.",
+        "ALASAN_WAJIB": "Tulis alasannya dulu (maksimal 191 huruf).",
+        "QTY_TIDAK_VALID": "Qty harus lebih dari 0.",
+        "MELEBIHI_SISA": "Qty melebihi sisa yang belum dijelaskan.",
+        "CUSTODY_DITUTUP": "Custody sudah ditutup.",
+        "CUSTODY_BELUM_DITUTUP": "Custody belum ditutup.",
+        "NOTA_DEBET_SUDAH_DIPOTONG": "Ada nota debet yang sudah dipotong di tagihan. Batalkan tagihan itu dulu.",
+        "WO_STATUS": "Status WO tidak mengizinkan tindakan ini.",
+        "WO_TIDAK_DITEMUKAN": "Perintah kerja tidak ditemukan.",
+        "TIDAK_DITEMUKAN": "Data tidak ditemukan. Muat ulang halaman.",
+        "LEGACY_MODE": "WO ini tidak memakai custody.",
+        "GAGAL": "Gagal diproses. Coba lagi."
+      },
+      "colSupplier": "Pemasok",
+      "colItem": "Barang",
+      "colValue": "Nilai"
+    }
   },
   "serviceTypes": {
     "pageTitle": "Jenis jasa",
@@ -3722,7 +3882,9 @@
       "terimaBarang": "Terima barang",
       "kartuStok": "Kartu stok",
       "cetakLaporan": "Cetak laporan",
-      "grnKosongMenungguKonfirmasi": "Tidak ada GRN tanpa PO yang menunggu konfirmasi admin."
+      "grnKosongMenungguPersetujuan": "Tidak ada penerimaan lebih yang menunggu persetujuan pemilik.",
+      "grnKosongMenungguKonfirmasi": "Tidak ada GRN tanpa PO yang menunggu konfirmasi admin.",
+      "awaitingOwnerApprovalHeld": "Menunggu persetujuan, belum masuk stok"
     },
     "adjNew": {
       "title": "Penyesuaian Stok",
@@ -3868,7 +4030,9 @@
       "isiSisa": "Isi sisa ({sisa})",
       "melebihiSisa": "Melebihi sisa PO ({sisa}). Penerimaan lebih menunggu persetujuan pemilik.",
       "judulHalaman": "Buat penerimaan barang (GRN)",
-      "judulKartu": "Penerimaan barang (GRN)"
+      "judulKartu": "Penerimaan barang (GRN)",
+      "angkaPoMenunggu": "Dipesan {dipesan} · sudah diterima {sudah} · menunggu persetujuan {menunggu} · sisa {sisa} {satuan}",
+      "hargaPerBarisPo": "SKU ini punya beberapa baris PO — tiap baris memakai harga barisnya sendiri saat dicatat."
     },
     "stockMoveKind": {
       "GRN": "Penerimaan barang (GRN)",
@@ -3932,7 +4096,10 @@
       "jurnal": "Jurnal dan retur",
       "returPemasok": "Retur ke pemasok dari GRN ini",
       "ppnMasukan": "PPN masukan {ppn} · utang ke pemasok {utang}",
-      "returKePemasok": "Retur ke pemasok"
+      "returKePemasok": "Retur ke pemasok",
+      "bannerDitahan": "Menunggu persetujuan, belum masuk stok",
+      "bannerDitahanIsi": "Penerimaan melebihi toleransi. Barang, foto, dan acuan PO tersimpan, tetapi stok, utang, dan jurnal belum ditulis sampai pemilik memutuskan.",
+      "alasanTolak": "Alasan: {alasan}"
     },
     "grnPemilik": {
       "setujui": "Setujui",
@@ -3952,8 +4119,24 @@
         "STOK_KURANG": "Tidak bisa ditolak: stok di gudang sudah tidak cukup (barangnya mungkin sudah keluar).",
         "DATA_TIDAK_KONSISTEN": "Data GRN atau PO ini tidak cocok, jadi penerimaan tidak bisa dibalik. Hubungi admin.",
         "GAGAL": "Keputusan gagal disimpan. Coba lagi.",
-        "SUDAH_DITAGIH": "Tidak bisa ditolak: sudah ada tagihan vendor yang menyebut penerimaan ini. Batalkan tagihannya dulu."
-      }
+        "SUDAH_DITAGIH": "Tidak bisa ditolak: sudah ada tagihan vendor yang menyebut penerimaan ini. Batalkan tagihannya dulu.",
+        "PO_DIBATALKAN": "PO sudah dibatalkan sementara penerimaan menunggu. Keputusan ditolak.",
+        "PO_DITUTUP": "PO sudah ditutup sementara penerimaan menunggu. Keputusan ditolak.",
+        "ALASAN_WAJIB": "Alasan penolakan wajib diisi.",
+        "BUKAN_DITAHAN": "GRN ini bukan penerimaan yang ditahan.",
+        "KEPUTUSAN_TIDAK_SAH": "Keputusan tidak dikenal.",
+        "PO_TIDAK_DITEMUKAN": "PO tidak ditemukan.",
+        "KELEBIHAN_NOL": "Tidak ada kelebihan dibanding sisa PO saat ini — tidak bisa membuat retur kelebihan"
+      },
+      "setujuiSemua": "Setujui semua",
+      "setujuiRetur": "Setujui dan retur kelebihan",
+      "setujuReturJudul": "Setujui {doc} dan buat draf retur kelebihan?",
+      "setujuIsiDitahan": "Seluruh qty masuk stok dan menjadi utang. Belum ada stok yang bergerak sampai keputusan ini.",
+      "setujuReturIsi": "Seluruh qty masuk stok, lalu draf retur kelebihan dibuat. Stok retur baru keluar setelah retur diproses.",
+      "tolakIsiDitahan": "Penerimaan ditolak tanpa menggerakkan stok. Alasan dicatat.",
+      "disetujuiReturToast": "Disetujui; draf retur kelebihan dibuat.",
+      "kelebihanRinci": "Kelebihan: {detail}",
+      "alasanLabel": "Alasan penolakan"
     },
     "grnTanpaPo": {
       "catatanForm": "Penerimaan tanpa PO baru masuk stok dan menjadi utang setelah dikonfirmasi admin.",
@@ -4708,6 +4891,10 @@
     "colPrice": "Harga",
     "colReceived": "Diterima",
     "statusHistoryTitle": "Riwayat Status",
+    "tabs": {
+      "related": "Penerimaan & Tagihan",
+      "history": "Riwayat Status ({count})"
+    },
     "byUser": "oleh {name}",
     "editPO": "Ubah PO",
     "submitPO": "Ajukan PO",
@@ -4793,7 +4980,10 @@
         "TAHAP_TIDAK_ADA": "Tahap produksi yang dipilih sudah tidak ada. Lepas tahap, lalu simpan lagi.",
         "TERMIN_TIDAK_SAH": "Termin pembayaran harus bilangan bulat dari 0 sampai 365 hari.",
         "TERMIN_SUDAH_LUNAS": "PO ini sudah dibayar, jadi termin pembayarannya tidak bisa diubah lagi.",
-        "SUDAH_DITAGIH": "PO ini sudah ditagih lewat Vendor Billing. Batalkan tagihannya dulu sebelum mengubah PO."
+        "SUDAH_DITAGIH": "PO ini sudah ditagih lewat Vendor Billing. Batalkan tagihannya dulu sebelum mengubah PO.",
+        "PPN_CAMPUR": "Baris PPN tidak seragam. Pilih satu mode PPN untuk seluruh PO.",
+        "PPN_MODE_WAJIB": "Pilih mode PPN sebelum menyimpan.",
+        "SKU_GANDA_HARGA_SAMA": "SKU {sku} muncul di baris {a} dan {b} dengan harga sama. Gabungkan atau ubah harganya."
       }
     },
     "riwayat": {
@@ -4809,7 +4999,9 @@
       "statusBerubah": "Status menjadi {status}",
       "ditutup": "Ditutup sebelum lengkap: {alasan}",
       "returDiproses": "Retur pemasok {retur} diproses (perintah kerja {wo})",
-      "grnLengkap": "Semua barang diterima"
+      "grnLengkap": "Semua barang diterima",
+      "skuGandaHargaBeda": "SKU sama dengan harga berbeda dikonfirmasi saat dikirim ke pemasok",
+      "dikirimKePemasok": "PO dikirim ke pemasok"
     },
     "terimaBarang": "Terima barang",
     "penerimaan": {
@@ -4847,7 +5039,27 @@
       "simpanPerubahan": "Simpan perubahan",
       "simpanDiPerangkat": "Simpan di perangkat",
       "menyimpan": "Menyimpan...",
-      "errVarian": "Pilih varian untuk setiap barang yang punya varian."
+      "errVarian": "Pilih varian untuk setiap barang yang punya varian.",
+      "cariBarisPo": "Cari baris PO (SKU, nama barang, varian, catatan)…",
+      "menampilkanBaris": "Menampilkan {shown} dari {total} baris (total PO tetap menghitung semua baris)",
+      "barisTidakDitemukan": "Tidak ada baris PO yang cocok dengan pencarian.",
+      "resetPencarian": "Tampilkan semua baris",
+      "hapusPencarian": "Hapus pencarian",
+      "nomorBaris": "Baris #{n}",
+      "modePpn": "Mode PPN",
+      "modeInclusive": "Termasuk PPN",
+      "modeExclusive": "Belum termasuk PPN",
+      "modeNone": "Tanpa PPN",
+      "dpp": "Dasar pengenaan pajak (DPP)",
+      "errPpnCampur": "Baris PPN tidak seragam. Pilih satu mode PPN untuk seluruh PO.",
+      "errPpnModeWajib": "Pilih mode PPN sebelum menyimpan.",
+      "errSkuGandaHargaSama": "SKU {sku} muncul di baris {a} dan {b} dengan harga sama. Gabungkan atau ubah harganya.",
+      "warnSkuGandaHargaBeda": "SKU yang sama muncul di lebih dari satu baris dengan harga berbeda. Boleh disimpan; saat diajukan perlu konfirmasi.",
+      "konfirmasiSkuGandaJudul": "SKU sama dengan harga berbeda",
+      "konfirmasiSkuGandaIsi": "PO ini punya baris SKU yang sama dengan harga berbeda. Ajukan tetap?",
+      "skuGandaHargaBedaBaris": "{sku}: baris {a} dan {b}",
+      "konfirmasiSkuGandaLanjut": "Ajukan dengan konfirmasi",
+      "pilihModePpn": "Pilih mode PPN"
     },
     "tahap": {
       "label": "Tahap produksi",
@@ -4940,7 +5152,8 @@
       "batal": "Batal",
       "cetak": "Cetak"
     },
-    "judulHalaman": "Pesanan pembelian"
+    "judulHalaman": "Pesanan pembelian",
+    "receivedMenunggu": "{diterima} / {dipesan} · menunggu persetujuan {menunggu}"
   },
   "workOrdersList": {
     "noWorkOrdersFound": "Tidak ada work order ditemukan"
@@ -12598,7 +12811,8 @@
       "OTHER_INCOME": "Pendapatan Lain-lain",
       "PREPAID_EXPENSE": "Biaya Dibayar di Muka",
       "ACCRUED_EXPENSE": "Beban Masih Harus Dibayar",
-      "PURCHASE_PRICE_VARIANCE": "Selisih Harga Pembelian & Jasa"
+      "PURCHASE_PRICE_VARIANCE": "Selisih Harga Pembelian & Jasa",
+      "CMT_MATERIAL_CLAIM": "Potongan Kekurangan Aksesori CMT"
     },
     "desc": {
       "INVENTORY": "Persediaan bahan baku (kain, aksesori): didebit saat barang diterima dari pemasok, dikredit saat dipakai produksi atau berkurang di opname.",
@@ -12659,7 +12873,8 @@
       "OTHER_INCOME": "Pendapatan di luar penjualan, mis. bunga bank.",
       "PREPAID_EXPENSE": "Biaya yang dibayar untuk periode mendatang (sewa, langganan), dibebankan bertahap.",
       "ACCRUED_EXPENSE": "Beban yang sudah terjadi tetapi belum ditagih/dibayar; lawan jurnal akrual yang dibalik awal bulan berikut.",
-      "PURCHASE_PRICE_VARIANCE": "Akun HPP untuk bagian selisih harga invoice pemasok atau jasa (CMT) yang diterima atas barang yang sudah tidak ada di Gudang Utama atau van (terjual, hilang, atau dikirim ke toko konsinyasi): didebit bila invoice lebih tinggi, dikredit bila lebih rendah. Bagian atas barang yang masih ada di Gudang Utama atau van menaikkan (atau menurunkan) nilai stok itu, bukan akun ini. Barang di Gudang Toko konsinyasi untuk sementara ikut akun ini, sampai biaya konsinyasi membawa penilaian ulangnya."
+      "PURCHASE_PRICE_VARIANCE": "Akun HPP untuk bagian selisih harga invoice pemasok atau jasa (CMT) yang diterima atas barang yang sudah tidak ada di Gudang Utama atau van (terjual, hilang, atau dikirim ke toko konsinyasi): didebit bila invoice lebih tinggi, dikredit bila lebih rendah. Bagian atas barang yang masih ada di Gudang Utama atau van menaikkan (atau menurunkan) nilai stok itu, bukan akun ini. Barang di Gudang Toko konsinyasi untuk sementara ikut akun ini, sampai biaya konsinyasi membawa penilaian ulangnya.",
+      "CMT_MATERIAL_CLAIM": "Akun yang dikredit saat nota debet kekurangan aksesori CMT dipotongkan ke tagihan pemasok (debit Utang Usaha): pemulihan biaya produksi (HPP), pengurang beban, atau pendapatan lain-lain."
     },
     "error": {
       "FORBIDDEN": "Anda tidak memiliki izin untuk mengubah pemetaan akun.",
@@ -13954,7 +14169,7 @@
     "createPo": "Buat PO ({count})",
     "createPoDetail": "Buat PO",
     "convertTitle": "Buat purchase order",
-    "convertSubtitle": "Satu PO DRAFT untuk baris yang dipilih. Qty PO boleh diubah, maksimal qty request.",
+    "convertSubtitle": "Satu PO draf untuk baris yang dipilih. Qty PO boleh diubah, termasuk di atas qty request.",
     "supplier": "Supplier",
     "pickSupplier": "Pilih supplier",
     "eta": "ETA",
@@ -13972,7 +14187,7 @@
     "createdBy": "Dibuat oleh",
     "linesTitle": "Baris",
     "woShortageTitle": "Bahan kurang",
-    "woShortageBody": "WO masih kekurangan bahan. Bisa tetap diterbitkan; pengeluaran bahan hanya memakai stok yang ada. Buat Request Item untuk yang kurang.",
+    "woShortageBody": "WO masih kekurangan bahan. Kain harus cukup sebelum diterbitkan. Aksesoris yang kurang tidak menahan terbit dan menjadi Request Item.",
     "woShortageBodyRunning": "WO ini masih kekurangan bahan. Pengeluaran berikutnya hanya memakai stok yang ada; buat atau lanjutkan Request Item untuk yang kurang.",
     "woStaleRequestTitle": "Request Item perlu diperbarui",
     "woStaleRequestBody": "Stok sudah menutup kekurangan, tetapi Request Item masih terbuka. Perbarui agar baris OPEN dibersihkan.",
@@ -13982,7 +14197,7 @@
     "woUpdateRequest": "Perbarui Request Item",
     "woRequestUpdated": "{docNumber} diperbarui",
     "woIssueBlocked": "Stok belum cukup",
-    "woIssueDespiteShortage": "Stok masih kurang — WO tetap bisa diterbitkan",
+    "woIssueDespiteShortage": "Stok masih kurang. Kain harus cukup untuk terbit; aksesoris tidak menahan",
     "woSavedShort": "Disimpan sebagai DRAFT: {count} bahan kurang",
     "woRequestDialogCreateTitle": "Buat Request Item",
     "woRequestDialogUpdateTitle": "Perbarui Request Item",
@@ -13992,7 +14207,8 @@
     "woRequestDialogSuggested": "Saran",
     "woRequestDialogCancel": "Batal",
     "woRequestDialogConfirmCreate": "Buat request",
-    "woRequestDialogConfirmUpdate": "Perbarui request"
+    "woRequestDialogConfirmUpdate": "Perbarui request",
+    "diAtasPermintaan": "Di atas permintaan (+{lebih})"
   },
   "vendorBills": {
     "title": "Vendor Billing",
@@ -14034,7 +14250,9 @@
     "dueDateHint": "Kosong: tanggal tagihan ditambah termin PO atau supplier",
     "notes": "Catatan",
     "fieldOptional": "opsional",
-    "linesRequiredHint": "Wajib centang minimal satu baris GRN atau step WO; qty tagih dan harga wajib pada setiap baris yang dicentang.",
+    "linesRequiredHint": "Wajib centang minimal satu baris GRN, step WO, atau nota debet aksesoris; qty/harga (atau jumlah potongan) wajib pada setiap baris yang dicentang.",
+    "cmtClaimsTitle": "Nota debet kekurangan aksesoris",
+    "cmtClaimsSubtitle": "Potongan dari custody WO (CmtMaterialClaim). Jumlah positif di sini mengurangi total tagihan ke pemasok; sisa open tetap bisa dipotong di tagihan berikutnya.",
     "colItem": "Item",
     "colReceived": "Diterima",
     "colBilled": "Sudah ditagih",
@@ -14065,6 +14283,7 @@
     "voided": "{docNumber} dibatalkan",
     "voidedOn": "Dibatalkan {date}",
     "linkedTitle": "Tagihan vendor",
+    "linkedKosong": "Belum ada tagihan vendor.",
     "linkedBayar": "Bayar",
     "linkedWoStatus": {
       "BILLED": "Ditagih",
@@ -14143,6 +14362,22 @@
       "invoiceNo": "Invoice {no}"
     },
     "totalDicatat": "Total dicatat",
+    "ppn": {
+      "colBasis": "Basis PPN",
+      "colDpp": "DPP",
+      "colPpn": "PPN",
+      "colGrandTotal": "Total",
+      "subtotalDpp": "Subtotal / DPP",
+      "totalPpn": "PPN",
+      "potonganKlaim": "Potongan klaim aksesori CMT",
+      "grandTotal": "Grand Total",
+      "totalDicatatCatatan": "Total dicatat (sebelum PPN eksklusif)",
+      "basis": {
+        "INCLUDE": "Include PPN",
+        "EXCLUDE": "Exclude PPN",
+        "TANPA_PPN": "Tanpa PPN"
+      }
+    },
     "grn": {
       "judul": "Penerimaan barang (GRN)",
       "subjudul": "Pilih penerimaan yang ditagih invoice ini. Harga diisi seperti tertulis di invoice.",
@@ -14329,7 +14564,9 @@
         "GAGAL": "Gagal menyimpan. Coba lagi."
       }
     },
-    "linkedGrn": "GRN {no}"
+    "linkedGrn": "GRN {no}",
+    "cmtClaimLine": "Potongan kekurangan aksesori CMT",
+    "colWo": "WO"
   },
   "vendorPayments": {
     "title": "Riwayat Pembayaran Vendor Billing",
@@ -14854,6 +15091,7 @@
     "receiptsWithoutInvoice": "Penerimaan belum ada invoice-nya, belum diminta",
     "invoiceRequestsOverdue": "Invoice pemasok diminta lebih dari 7 hari, belum diterima",
     "vendorBillPriceDifferences": "Selisih harga invoice menunggu keputusan",
+    "grnOverReceivePending": "Penerimaan lebih menunggu persetujuan pemilik",
     "grnNoPoPending": "Penerimaan tanpa PO menunggu konfirmasi admin",
     "spgSalariesUnset": "Gaji pokok SPG belum diatur untuk bulan yang akan dibayar"
   },
@@ -17000,7 +17238,10 @@
       "RETURN_CHARGE_REFUNDED": "Kelebihan potongan beban retur dikembalikan",
       "GRN_NO_PO_DECLINED": "Penerimaan tanpa PO ditolak",
       "ITEM_CATEGORY_CHANGED": "Kategori barang diubah",
-      "ITEM_SPG_COMMISSION_CHANGED": "Komisi SPG per pcs barang diubah"
+      "ITEM_SPG_COMMISSION_CHANGED": "Komisi SPG per pcs barang diubah",
+      "GRN_OVER_RECEIVE_APPROVED": "Penerimaan lebih disetujui",
+      "GRN_OVER_RECEIVE_APPROVED_RETURN": "Penerimaan lebih disetujui dengan retur kelebihan",
+      "GRN_OVER_RECEIVE_DECLINED": "Penerimaan lebih ditolak"
     },
     "entities": {
       "ChainTemplate": "Templat rantai proses",
@@ -24359,7 +24600,15 @@
     "ALASAN_TERLALU_PANJANG": "Alasan pembatalan terlalu panjang (maksimal 190 huruf).",
     "CACAT_MELEBIHI_SETORAN": "Jumlah cacat tidak boleh lebih dari jumlah disetor.",
     "STOK_BELUM_CUKUP": "Stok bahan belum cukup untuk menerbitkan perintah kerja ini. Periksa kekurangan bahannya di rincian perintah kerja.",
-    "HARGA_KELUAR_TIDAK_DIKETAHUI": "Bahan tidak bisa dikembalikan karena harga saat bahan keluar tidak diketahui: kartu stok tidak menyimpan nilainya dan dokumen pengeluaran bahan juga tidak mencantumkan harga."
+    "KAIN_BELUM_CUKUP": "Kain belum cukup untuk menerbitkan perintah kerja ini. Periksa qty roll yang dialokasikan dan stok kain per warna.",
+    "HARGA_KELUAR_TIDAK_DIKETAHUI": "Bahan tidak bisa dikembalikan karena harga saat bahan keluar tidak diketahui: kartu stok tidak menyimpan nilainya dan dokumen pengeluaran bahan juga tidak mencantumkan harga.",
+    "HEADROOM_AKSESORIS": "{barang}: qty melebihi jatah dari hasil tahap (BOM × qty lolos) untuk WO ini, kurang {kurang}.",
+    "WO_CUSTODY_BELUM_TUTUP": "Tutup custody aksesoris dulu (konfirmasi semua pengeluaran dan jelaskan residual) sebelum menyelesaikan atau membatalkan WO.",
+    "CUSTODY_DITUTUP": "Custody aksesori WO ini sudah ditutup. Buka lagi custody dulu untuk mencatat pergerakan bahan atau hasil.",
+    "PEMASOK_BUKAN_WO": "Pemasok penerima atau langkah tidak ada di WO ini.",
+    "PILIH_PEMASOK": "Bahan ini dipegang lebih dari satu pemasok — pilih pemasok yang mengembalikan.",
+    "MELEBIHI_SISA_PEMASOK": "Qty kembali melebihi yang dipegang pemasok ini.",
+    "LANGKAH_TERKUNCI": "Langkah WO tidak bisa diubah setelah ada hasil tahap atau pengeluaran bahan per langkah."
   },
   "grnErrors": {
     "PO_TIDAK_DITEMUKAN": "PO tidak ditemukan.",
@@ -24698,6 +24947,10 @@
       "work_orders_manage": {
         "label": "Jalankan perintah kerja",
         "keterangan": "Menerbitkan WO, mengeluarkan bahan, menerima barang jadi, dan membatalkan WO."
+      },
+      "cmt_material_claims_decide": {
+        "label": "Putuskan nota debet aksesoris CMT",
+        "keterangan": "Menutup custody aksesoris dengan membuat nota debet kekurangan bahan (CmtMaterialClaim) dan memotongnya di tagihan vendor. Tidak mengubah jumlah jasa langkah WO. Persetujuan — bawaannya hanya admin."
       },
       "nota_register_view": {
         "label": "Lihat register nota CMT",
@@ -25059,7 +25312,12 @@
     "aturanHint": "Isi salah satu, yang lain dihitung. Hanya untuk rekomendasi harga, tidak pernah mengubah harga jual. Kosongkan untuk memakai bawaan di Pengaturan Jubelio.",
     "dihitungDari": "dihitung dari {dasar, select, MARKUP {markup} other {margin}}",
     "markupTidakSah": "Markup harus angka 0 sampai 999,99.",
-    "kurangAturan": "Belum ada markup/margin — isi di bawah, atau bawaan di Pengaturan Jubelio."
+    "kurangAturan": "Belum ada markup/margin — isi di bawah, atau bawaan di Pengaturan Jubelio.",
+    "colUnlockAfterStage": "Boleh keluar setelah tahap",
+    "colConsumedAtStage": "Terpakai di tahap",
+    "tanpaBatasTahap": "Tanpa batas tahap",
+    "barangJadiDiterima": "Barang jadi diterima",
+    "overReceiveTolerance": "Toleransi lebih terima (%)"
   },
   "itemList": {
     "filterCategory": "Saring kategori",

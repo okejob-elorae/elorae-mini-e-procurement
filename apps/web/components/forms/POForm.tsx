@@ -4,7 +4,13 @@ import { useState, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useForm, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createPoSchema, poItemSchema } from '@/lib/validations';
-import { hitungTotalPo } from '@/lib/purchase-orders/ppn';
+import {
+  hitungTotalPo,
+  modeDariBarisSeragam,
+  ppnIncludedDariMode,
+  type PoPpnModeValue,
+} from "@/lib/purchase-orders/ppn";
+import { temukanBarisGanda } from "@/lib/purchase-orders/baris-ganda";
 import { getItems } from '@/app/actions/items';
 import { getCachedItems } from '@/lib/offline/db';
 import { Button } from '@/components/ui/button';
@@ -14,7 +20,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { SearchableCombobox } from '@/components/ui/searchable-combobox';
 import { labelPemasok, urutPemasok } from '@/lib/suppliers/label-pemasok';
 import { DatePicker } from '@/components/ui/date-picker';
-import { Switch } from '@/components/ui/switch';
 import {
   Select,
   SelectContent,
@@ -22,17 +27,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Plus, Trash2, Loader2, AlertTriangle, WifiOff, Factory, X, Undo2 } from 'lucide-react';
+import { Plus, Trash2, Loader2, AlertTriangle, WifiOff, Factory, X, Undo2, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import type { z } from 'zod';
 import { isOnline } from '@/lib/offline/sync';
@@ -50,6 +47,7 @@ import {
 } from '@/lib/purchase-orders/kebutuhan-tahap';
 import { jumlahRoll } from '@/lib/purchase-orders/rincian-warna';
 import { opsiVarianWarna, tcxDariLabel } from '@/lib/purchase-orders/varian-warna';
+import { filterPoLineItems } from '@/lib/purchase-orders/filter-line-items';
 import { hexPantoneAction } from '@/app/actions/po-varian-warna';
 import { PanelKebutuhanTahap } from '@/components/forms/po/PanelKebutuhanTahap';
 import { AlatMassalPo } from '@/components/forms/po/AlatMassalPo';
@@ -93,6 +91,8 @@ interface POFormProps {
     paymentTermsDays?: number | null;
     notes?: string;
     terms?: string;
+    /** Header PPN (#594); null/omit = legacy — derive from uniform lines or require pick. */
+    ppnMode?: PoPpnModeValue | null;
     items?: Array<{
       itemId: string;
       variantSku?: string | null;
@@ -143,6 +143,16 @@ interface POFormProps {
     }
   ) => Promise<void>;
   isLoading?: boolean;
+}
+
+function awalPpnMode(initial?: POFormProps["initialData"]): PoPpnModeValue | null {
+  if (!initial) return null;
+  if (initial.ppnMode === "INCLUSIVE" || initial.ppnMode === "EXCLUSIVE" || initial.ppnMode === "NONE") {
+    return initial.ppnMode;
+  }
+  const lines = initial.items ?? [];
+  if (lines.length === 0) return null;
+  return modeDariBarisSeragam(lines.map((l) => ({ ppnIncluded: l.ppnIncluded ?? true })));
 }
 
 /** Langganan sinyal (online/offline) untuk `useSyncExternalStore`. */
@@ -216,30 +226,36 @@ export function POForm({
   const tTahap = useTranslations('purchaseOrders.tahap');
   const tRincian = useTranslations('purchaseOrders.rincian');
   const poSchemaT = useMemo(() => createPoSchema((k) => tValidation(k)), [tValidation]);
+  const [ppnMode, setPpnMode] = useState<PoPpnModeValue | null>(() => awalPpnMode(initialData));
   const [items, setItems] = useState<Item[]>([]);
-  const [lineItems, setLineItems] = useState<Array<POItemData & { id: string }>>(
-    initialData?.items?.map((item, idx) => ({
-      id: `line-${idx}`,
-      itemId: item.itemId,
-      variantSku: item.variantSku?.trim() || undefined,
-      qty: Number(item.qty),
-      price: Number(item.price),
-      ppnIncluded: item.ppnIncluded ?? true,
-      uomId: item.uomId,
-      notes: item.notes,
-    })) ||
-      (isiAwal && isiAwal.items.length > 0
-        ? isiAwal.items.map((b, idx) => ({
-            id: `line-${idx}`,
-            itemId: b.itemId,
-            variantSku: undefined,
-            qty: b.qty,
-            price: 0,
-            ppnIncluded: true,
-            uomId: b.uomId,
-          }))
-        : [{ id: 'line-0', itemId: '', variantSku: undefined, qty: 0, price: 0, ppnIncluded: true, uomId: '' }])
-  );
+  const [lineItems, setLineItems] = useState<Array<POItemData & { id: string }>>(() => {
+    const mode = awalPpnMode(initialData);
+    const stamped = mode != null ? ppnIncludedDariMode(mode) : null;
+    if (initialData?.items?.length) {
+      return initialData.items.map((item, idx) => ({
+        id: `line-${idx}`,
+        itemId: item.itemId,
+        variantSku: item.variantSku?.trim() || undefined,
+        qty: Number(item.qty),
+        price: Number(item.price),
+        ppnIncluded: stamped ?? item.ppnIncluded ?? true,
+        uomId: item.uomId,
+        notes: item.notes,
+      }));
+    }
+    if (isiAwal && isiAwal.items.length > 0) {
+      return isiAwal.items.map((b, idx) => ({
+        id: `line-${idx}`,
+        itemId: b.itemId,
+        variantSku: undefined,
+        qty: b.qty,
+        price: 0,
+        ppnIncluded: stamped ?? true,
+        uomId: b.uomId,
+      }));
+    }
+    return [{ id: "line-0", itemId: "", variantSku: undefined, qty: 0, price: 0, ppnIncluded: stamped ?? true, uomId: "" }];
+  });
   // Konsumsi/pcs di panel "Kebutuhan vs tahap" — hanya untuk menghitung, tidak disimpan.
   const [konsumsiPanel, setKonsumsiPanel] = useState<Record<string, number>>({});
   // Hex swatch per kode TCX ("19-4005") dari varian bahan yang dipakai baris.
@@ -277,6 +293,7 @@ export function POForm({
       paymentTermsDays: initialData?.paymentTermsDays ?? null,
       notes: initialData?.notes || (!initialData ? isiAwal?.notes : '') || '',
       terms: initialData?.terms || '',
+      ppnMode: awalPpnMode(initialData),
       items: initialData?.items?.map(item => ({
         itemId: item.itemId,
         variantSku: item.variantSku?.trim() || undefined,
@@ -288,6 +305,13 @@ export function POForm({
       })) || [],
     },
   });
+
+  const pilihPpnMode = (mode: PoPpnModeValue) => {
+    setPpnMode(mode);
+    setValue("ppnMode", mode, { shouldValidate: true });
+    const included = ppnIncludedDariMode(mode);
+    setLineItems((lama) => lama.map((l) => ({ ...l, ppnIncluded: included })));
+  };
 
   useEffect(() => {
     const loadItems = async () => {
@@ -370,10 +394,13 @@ export function POForm({
   }, [lineItems, setValue]);
 
   const addLineItem = () => {
+    if (searchQuery.trim()) {
+      setSearchQuery('');
+    }
     setLineItems([
       ...lineItems,
       {
-        id: `line-${Date.now()}`,
+        id: `line-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         itemId: '',
         variantSku: undefined,
         qty: 0,
@@ -482,6 +509,8 @@ export function POForm({
       variantSku: k === 0 ? asal.variantSku : undefined,
     }));
     setLineItems([...lineItems.slice(0, i), ...baru, ...lineItems.slice(i + 1)]);
+    // Baris baru belum berwarna, jadi pencarian yang sedang aktif bisa menyembunyikannya.
+    setSearchQuery('');
     toast.success(tRincian('toastHitungWarna', { n: bagian.length }));
   };
 
@@ -524,28 +553,71 @@ export function POForm({
   const pakaiVarianWarna = (lineId: string, sku: string) =>
     setLineItems((lama) => lama.map((l) => (l.id === lineId ? { ...l, variantSku: sku } : l)));
 
-  // Pratinjau total dengan rumus yang sama dengan server (PPN baris "belum termasuk PPN").
+  // Pratinjau total dengan rumus yang sama dengan server (satu mode PPN per PO).
   const ringkasanTotal = useMemo(() => {
     try {
       return hitungTotalPo(
         lineItems.map((l) => ({ qty: l.qty || 0, price: l.price || 0, ppnIncluded: l.ppnIncluded ?? true })),
-        ppnRatePercent ?? null
+        ppnRatePercent ?? null,
+        { ppnMode },
       );
     } catch {
       return null;
     }
-  }, [lineItems, ppnRatePercent]);
+  }, [lineItems, ppnRatePercent, ppnMode]);
 
-  const filteredItems = items.filter(
-    (item) =>
-      item.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.nameId.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.nameEn.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const barisGanda = useMemo(() => {
+    const baris = lineItems
+      .map((l, idx) => {
+        if (!l.itemId || !(l.qty > 0)) return null;
+        const src = items.find((i) => i.id === l.itemId);
+        return {
+          itemId: l.itemId,
+          variantSku: l.variantSku,
+          price: l.price || 0,
+          baris: idx + 1,
+          label: l.variantSku?.trim() || src?.sku || l.itemId,
+        };
+      })
+      .filter((b): b is NonNullable<typeof b> => b != null);
+    return temukanBarisGanda(baris);
+  }, [lineItems, items]);
 
   const getItemDisplayName = (item: Item) => (locale === 'en' ? item.nameEn : item.nameId);
 
+  const itemsById = useMemo(
+    () => new Map(items.map((item) => [item.id, item])),
+    [items]
+  );
+
+  const itemPickerOptions = useMemo(
+    () =>
+      items.map((item) => ({
+        value: item.id,
+        label: `${item.sku} - ${locale === 'en' ? item.nameEn : item.nameId}`,
+        keywords: `${item.sku} ${item.nameId} ${item.nameEn}`,
+      })),
+    [items, locale]
+  );
+
+  const visibleLineItems = useMemo(
+    () => filterPoLineItems(lineItems, itemsById, searchQuery),
+    [lineItems, itemsById, searchQuery]
+  );
+
+  const tolakHargaSama = () => {
+    const p = barisGanda.hargaSama[0];
+    if (!p) return false;
+    toast.error(tf("errSkuGandaHargaSama", { a: p.barisA, b: p.barisB, sku: p.label }));
+    return true;
+  };
+
   const onFormSubmit = async (data: POFormData) => {
+    if (ppnMode == null) {
+      toast.error(tf("errPpnModeWajib"));
+      return;
+    }
+
     // Validate line items
     const validItems = lineItems.filter(
       (item) => item.itemId && item.qty > 0 && item.price >= 0
@@ -565,26 +637,40 @@ export function POForm({
       }
     }
 
+    if (tolakHargaSama()) return;
+    if (barisGanda.hargaBeda.length > 0) {
+      toast.warning(tf("warnSkuGandaHargaBeda"));
+    }
+
     // Check ETA date
     if (data.etaDate && new Date(data.etaDate) < new Date()) {
       toast.warning(tToasts('etaDateInPast'));
     }
 
+    const included = ppnIncludedDariMode(ppnMode);
     await onSubmit({
       ...data,
+      ppnMode,
       planStageId: planStageIdKirim,
       items: validItems.map((lineItem) => {
         const { id: _omitId, ...item } = lineItem;
         void _omitId;
-        return item;
+        return { ...item, ppnIncluded: included };
       }),
     });
   };
 
   const handleSaveLocally = handleSubmit(async (data) => {
     if (!onSaveLocally) return;
+    if (ppnMode == null) {
+      toast.error(tf("errPpnModeWajib"));
+      return;
+    }
+    if (tolakHargaSama()) return;
 
-    const enrichedItems = data.items.map((line: POItemData) => {
+    const included = ppnIncludedDariMode(ppnMode);
+    const stamped = data.items.map((line: POItemData) => ({ ...line, ppnIncluded: included }));
+    const enrichedItems = stamped.map((line: POItemData) => {
       const source = items.find((i) => i.id === line.itemId);
       return {
         ...line,
@@ -594,13 +680,16 @@ export function POForm({
       };
     });
 
-    const totalAmount = data.items.reduce(
+    const totalAmount = stamped.reduce(
       (sum: number, line: POItemData) => sum + line.qty * line.price,
       0
     );
     const supplier = suppliers.find((s) => s.id === data.supplierId);
 
-    await onSaveLocally({ ...data, planStageId: planStageIdKirim }, { enrichedItems, totalAmount, supplier });
+    await onSaveLocally(
+      { ...data, ppnMode, items: stamped, planStageId: planStageIdKirim },
+      { enrichedItems, totalAmount, supplier },
+    );
   });
 
   const onValidationError = (err: FieldErrors<POFormData>) => {
@@ -772,6 +861,24 @@ export function POForm({
               )}
             </div>
             <div className="space-y-2">
+              <Label htmlFor="ppnMode">{tf("modePpn")} *</Label>
+              <Select
+                value={ppnMode ?? undefined}
+                onValueChange={(v) => {
+                  if (v === "INCLUSIVE" || v === "EXCLUSIVE" || v === "NONE") pilihPpnMode(v);
+                }}
+              >
+                <SelectTrigger id="ppnMode" className="w-full">
+                  <SelectValue placeholder={tf("pilihModePpn")} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="INCLUSIVE">{tf("modeInclusive")}</SelectItem>
+                  <SelectItem value="EXCLUSIVE">{tf("modeExclusive")}</SelectItem>
+                  <SelectItem value="NONE">{tf("modeNone")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
               <Label htmlFor="paymentTermsDays">Payment terms (days)</Label>
               <Input
                 id="paymentTermsDays"
@@ -850,20 +957,41 @@ export function POForm({
               {errors.items.message}
             </p>
           )}
-          <div className="flex justify-between items-center">
-            <div className="flex-1 max-w-sm">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative flex-1 max-w-md">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
-                placeholder={tPlaceholders('cariBarangSkuNama')}
-                aria-label={tPlaceholders('cariBarangSkuNama')}
+                placeholder={tf('cariBarisPo')}
+                aria-label={tf('cariBarisPo')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                className={searchQuery ? 'pl-9 pr-9' : 'pl-9'}
               />
+              {searchQuery ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2"
+                  onClick={() => setSearchQuery('')}
+                  aria-label={tf('hapusPencarian')}
+                  title={tf('hapusPencarian')}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              ) : null}
             </div>
-            <Button type="button" variant="outline" size="sm" onClick={addLineItem}>
+            <Button type="button" variant="outline" size="sm" onClick={addLineItem} className="self-start sm:self-auto">
               <Plus className="h-4 w-4 mr-2" />
               {tf('tambahBarang')}
             </Button>
           </div>
+
+          {searchQuery.trim() ? (
+            <p className="text-xs text-muted-foreground">
+              {tf('menampilkanBaris', { shown: visibleLineItems.length, total: lineItems.length })}
+            </p>
+          ) : null}
 
           <AlatMassalPo
             onQtySemua={(n) => isiSemuaBaris('qty', n)}
@@ -871,61 +999,97 @@ export function POForm({
             onBagiRata={kebutuhanAktif ? bagiRataKebutuhan : undefined}
           />
 
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{tf('colBarang')}</TableHead>
-                  <TableHead>{tf('colVarian')}</TableHead>
-                  <TableHead>{tf('colQty')}</TableHead>
-                  <TableHead>{tf('colSatuan')}</TableHead>
-                  <TableHead className="text-right">{tRincian('colRoll')}</TableHead>
-                  <TableHead>{tf('colHarga')}</TableHead>
-                  <TableHead>{tf('colPpn')}</TableHead>
-                  <TableHead className="text-right">{tf('colTotal')}</TableHead>
-                  <TableHead>{tf('colCatatan')}</TableHead>
-                  <TableHead className="w-20">
-                    <span className="sr-only">{tf('colAksi')}</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {lineItems.map((lineItem) => {
-                  const selectedItem = items.find((i) => i.id === lineItem.itemId);
-                  const lineTotal = calculateLineTotal(lineItem.qty, lineItem.price);
-                  const variantOpts = variantSelectOptions(parseItemVariants(selectedItem?.variants));
-                  const bahan = bahanNonJadi(selectedItem) ? selectedItem : null;
-                  const warnaOpts = bahan ? opsiVarianWarna(bahan.variants) : [];
-                  const roll = jumlahRoll(lineItem.qty, selectedItem?.kgPerRoll, selectedItem?.uom.code);
-                  const swatchTerpilih = warnaOpts.find((o) => o.sku === lineItem.variantSku)?.pantone ?? null;
+          {visibleLineItems.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-8 text-center">
+              <p className="text-sm text-muted-foreground">{tf('barisTidakDitemukan')}</p>
+              <Button type="button" variant="outline" size="sm" onClick={() => setSearchQuery('')}>
+                {tf('resetPencarian')}
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {visibleLineItems.map(({ line: lineItem, index }) => {
+                const selectedItem = itemsById.get(lineItem.itemId);
+                const lineTotal = calculateLineTotal(lineItem.qty, lineItem.price);
+                const variantOpts = variantSelectOptions(parseItemVariants(selectedItem?.variants));
+                const bahan = bahanNonJadi(selectedItem) ? selectedItem : null;
+                const warnaOpts = bahan ? opsiVarianWarna(bahan.variants) : [];
+                const roll = jumlahRoll(lineItem.qty, selectedItem?.kgPerRoll, selectedItem?.uom.code);
+                const swatchTerpilih = warnaOpts.find((o) => o.sku === lineItem.variantSku)?.pantone ?? null;
+                const qtyId = `po-qty-${lineItem.id}`;
+                const priceId = `po-price-${lineItem.id}`;
+                const notesId = `po-notes-${lineItem.id}`;
 
-                  return (
-                    <TableRow key={lineItem.id}>
-                      <TableCell>
+                return (
+                  <div
+                    key={lineItem.id}
+                    className="rounded-lg border bg-card p-3 sm:p-4 space-y-3"
+                  >
+                    {/* Baris atas: nomor, barang, varian, aksi */}
+                    <div className="flex flex-col gap-3 md:flex-row md:items-start">
+                      <div className="flex items-center justify-between md:hidden">
+                        <span className="text-xs font-medium text-muted-foreground">
+                          {tf('nomorBaris', { n: index + 1 })}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {bahan ? (
+                            <HitungWarnaPopover
+                              namaBahan={getItemDisplayName(bahan)}
+                              satuan={bahan.uom.code}
+                              qtyAwal={lineItem.qty}
+                              onBuat={(bagian) => pecahPerWarna(lineItem.id, bagian)}
+                            />
+                          ) : null}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => removeLineItem(lineItem.id)}
+                            aria-label={tf('hapusBaris')}
+                            title={tf('hapusBaris')}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div className="hidden md:flex md:h-9 md:w-8 md:shrink-0 md:items-center md:justify-center md:mt-5">
+                        <span className="text-xs font-medium tabular-nums text-muted-foreground">
+                          #{index + 1}
+                        </span>
+                      </div>
+
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <Label className="text-xs text-muted-foreground">{tf('colBarang')}</Label>
                         <SearchableCombobox
-                          options={filteredItems.map((item) => ({
-                            value: item.id,
-                            label: `${item.sku} - ${getItemDisplayName(item)}`,
-                          }))}
+                          options={itemPickerOptions}
                           value={lineItem.itemId}
                           onValueChange={(value) => updateLineItem(lineItem.id, 'itemId', value)}
                           placeholder={tPlaceholders('pilihBarang')}
                           searchPlaceholder={tPlaceholders('cariBarang')}
-                          triggerClassName="max-w-[16rem] min-w-0"
+                          aria-label={[`${tf('colBarang')} #${index + 1}`, selectedItem && `${selectedItem.sku} - ${selectedItem.nameId}`].filter(Boolean).join(', ')}
+                          triggerClassName="w-full min-w-0"
+                          contentClassName="w-[min(32rem,calc(100vw-2rem))]"
+                          truncateOptions={false}
                         />
-                      </TableCell>
-                      <TableCell className="min-w-[10rem] max-w-[16rem]">
+                      </div>
+
+                      <div className="w-full md:w-64 lg:w-72 shrink-0 space-y-1">
+                        <Label className="text-xs text-muted-foreground">{tf('colVarian')}</Label>
                         {bahan ? (
                           warnaOpts.length === 0 ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => bukaWarnaBaru(lineItem.id, bahan.id)}
-                            >
-                              <Plus className="mr-1 h-4 w-4" />
-                              {tRincian('tambahWarna')}
-                            </Button>
+                            <div>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-9 w-full"
+                                onClick={() => bukaWarnaBaru(lineItem.id, bahan.id)}
+                              >
+                                <Plus className="mr-1 h-4 w-4" />
+                                {tRincian('tambahWarna')}
+                              </Button>
+                            </div>
                           ) : (
                             <div className="flex items-center gap-2">
                               {swatchPantone(swatchTerpilih) ? (
@@ -945,7 +1109,7 @@ export function POForm({
                                   updateLineItem(lineItem.id, 'variantSku', v === '__none__' ? undefined : v);
                                 }}
                               >
-                                <SelectTrigger className="w-full max-w-[14rem]">
+                                <SelectTrigger className="w-full">
                                   <SelectValue placeholder={tf('colVarian')} />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -970,7 +1134,7 @@ export function POForm({
                             </div>
                           )
                         ) : variantOpts.length === 0 ? (
-                          <span className="text-sm text-muted-foreground">—</span>
+                          <div className="flex h-9 items-center text-sm text-muted-foreground">—</div>
                         ) : (
                           <Select
                             value={lineItem.variantSku?.trim() ? lineItem.variantSku : '__none__'}
@@ -982,7 +1146,7 @@ export function POForm({
                               )
                             }
                           >
-                            <SelectTrigger className="w-full max-w-[14rem]">
+                            <SelectTrigger className="w-full">
                               <SelectValue placeholder={tf('colVarian')} />
                             </SelectTrigger>
                             <SelectContent>
@@ -995,9 +1159,38 @@ export function POForm({
                             </SelectContent>
                           </Select>
                         )}
-                      </TableCell>
-                      <TableCell>
+                      </div>
+
+                      <div className="hidden md:flex md:items-center md:justify-end md:gap-1 md:shrink-0 md:mt-5">
+                        {bahan ? (
+                          <HitungWarnaPopover
+                            namaBahan={getItemDisplayName(bahan)}
+                            satuan={bahan.uom.code}
+                            qtyAwal={lineItem.qty}
+                            onBuat={(bagian) => pecahPerWarna(lineItem.id, bagian)}
+                          />
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => removeLineItem(lineItem.id)}
+                          aria-label={tf('hapusBaris')}
+                          title={tf('hapusBaris')}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    {/* Baris bawah: qty, satuan/roll, harga, total, catatan */}
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-12 items-end md:pl-11">
+                      <div className="space-y-1 lg:col-span-2">
+                        <Label htmlFor={qtyId} className="text-xs text-muted-foreground">
+                          {tf('colQty')}
+                        </Label>
                         <Input
+                          id={qtyId}
                           type="number"
                           step="0.01"
                           min="0"
@@ -1010,18 +1203,30 @@ export function POForm({
                             )
                           }
                           placeholder="0.00"
+                          className="min-w-[5.5rem] tabular-nums"
                         />
-                      </TableCell>
-                      <TableCell>
-                        <span className="text-sm text-muted-foreground">
-                          {selectedItem?.uom.code || '-'}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-right text-sm tabular-nums text-muted-foreground">
-                        {roll == null ? '—' : roll.toLocaleString('id-ID')}
-                      </TableCell>
-                      <TableCell>
+                      </div>
+
+                      <div className="space-y-1 lg:col-span-2">
+                        <Label className="text-xs text-muted-foreground">
+                          {roll == null ? tf('colSatuan') : `${tf('colSatuan')} · ${tRincian('colRoll')}`}
+                        </Label>
+                        <div className="flex h-9 items-center gap-1.5 rounded-md border border-transparent bg-muted/40 px-2.5 text-sm text-muted-foreground tabular-nums">
+                          <span>{selectedItem?.uom.code || '-'}</span>
+                          {roll != null ? (
+                            <span className="text-xs">
+                              · {roll.toLocaleString('id-ID')} {tRincian('colRoll').toLowerCase()}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1 lg:col-span-2">
+                        <Label htmlFor={priceId} className="text-xs text-muted-foreground">
+                          {tf('colHarga')}
+                        </Label>
                         <Input
+                          id={priceId}
                           type="number"
                           step="0.01"
                           min="0"
@@ -1034,66 +1239,66 @@ export function POForm({
                             )
                           }
                           placeholder="0.00"
+                          className="min-w-[6.5rem] tabular-nums"
                         />
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <Switch
-                            id={`ppn-${lineItem.id}`}
-                            checked={lineItem.ppnIncluded}
-                            onCheckedChange={(checked) =>
-                              updateLineItem(lineItem.id, "ppnIncluded", checked)
-                            }
-                            aria-label="Include PPN"
-                          />
-                          <Label
-                            htmlFor={`ppn-${lineItem.id}`}
-                            className="cursor-pointer text-xs text-muted-foreground whitespace-nowrap"
-                          >
-                            {lineItem.ppnIncluded ? tf('termasukPpn') : tf('belumPpn')}
-                          </Label>
+                      </div>
+
+                      <div className="space-y-1 lg:col-span-2">
+                        <Label className="text-xs text-muted-foreground block lg:text-right">
+                          {tf('colTotal')}
+                        </Label>
+                        <div className="flex h-9 items-center lg:justify-end font-medium tabular-nums whitespace-nowrap text-sm">
+                          Rp {lineTotal.toLocaleString('id-ID')}
                         </div>
-                      </TableCell>
-                      <TableCell className="text-right font-medium">
-                        Rp {lineTotal.toLocaleString('id-ID')}
-                      </TableCell>
-                      <TableCell>
+                      </div>
+
+                      <div className="col-span-2 space-y-1 sm:col-span-4 lg:col-span-4">
+                        <Label htmlFor={notesId} className="text-xs text-muted-foreground">
+                          {tf('colCatatan')}
+                        </Label>
                         <Input
+                          id={notesId}
                           value={lineItem.notes || ''}
                           onChange={(e) =>
                             updateLineItem(lineItem.id, 'notes', e.target.value)
                           }
                           placeholder={tPlaceholders('optional')}
                         />
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center justify-end">
-                          {bahan ? (
-                            <HitungWarnaPopover
-                              namaBahan={getItemDisplayName(bahan)}
-                              satuan={bahan.uom.code}
-                              qtyAwal={lineItem.qty}
-                              onBuat={(bagian) => pecahPerWarna(lineItem.id, bagian)}
-                            />
-                          ) : null}
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => removeLineItem(lineItem.id)}
-                            aria-label={tf('hapusBaris')}
-                            title={tf('hapusBaris')}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {lineItems.length >= 5 ? (
+            <div className="flex justify-start">
+              <Button type="button" variant="outline" size="sm" onClick={addLineItem}>
+                <Plus className="h-4 w-4 mr-2" />
+                {tf('tambahBarang')}
+              </Button>
+            </div>
+          ) : null}
+
+          {barisGanda.hargaSama.length > 0 && (
+            <Alert variant="destructive">
+              <AlertTriangle className="h-4 w-4" />
+              <AlertDescription>
+                {tf("errSkuGandaHargaSama", {
+                  a: barisGanda.hargaSama[0]!.barisA,
+                  b: barisGanda.hargaSama[0]!.barisB,
+                  sku: barisGanda.hargaSama[0]!.label,
                 })}
-              </TableBody>
-            </Table>
-          </div>
+              </AlertDescription>
+            </Alert>
+          )}
+          {barisGanda.hargaSama.length === 0 && barisGanda.hargaBeda.length > 0 && (
+            <Alert>
+              <AlertTriangle className="h-4 w-4" />
+              <AlertDescription>{tf("warnSkuGandaHargaBeda")}</AlertDescription>
+            </Alert>
+          )}
 
           {/* Subtotal, PPN, total */}
           {ringkasanTotal && (
@@ -1103,21 +1308,31 @@ export function POForm({
                   <span className="text-muted-foreground">{tRingkasan('subtotal')}</span>
                   <span className="tabular-nums">Rp {ringkasanTotal.subtotal.toLocaleString('id-ID')}</span>
                 </div>
+                {ppnMode === "EXCLUSIVE" && (
+                  <div className="flex justify-between gap-4">
+                    <span className="text-muted-foreground">{tf("dpp")}</span>
+                    <span className="tabular-nums">Rp {ringkasanTotal.dasarPpn.toLocaleString("id-ID")}</span>
+                  </div>
+                )}
                 <div className="flex justify-between gap-4">
                   <span className="text-muted-foreground">
-                    {ppnRatePercent === undefined
-                      ? tRingkasan('ppnSaatSimpan')
-                      : ppnRatePercent === null
-                        ? tRingkasan('ppnTidakDihitung')
-                        : tRingkasan('ppn', { tarif: ppnRatePercent.toLocaleString('id-ID') })}
+                    {ppnMode === "NONE"
+                      ? tf("modeNone")
+                      : ppnRatePercent === undefined
+                        ? tRingkasan('ppnSaatSimpan')
+                        : ppnRatePercent === null
+                          ? tRingkasan('ppnTidakDihitung')
+                          : tRingkasan('ppn', { tarif: ppnRatePercent.toLocaleString('id-ID') })}
                   </span>
                   <span className="tabular-nums">
-                    {ppnRatePercent === undefined ? '—' : `Rp ${ringkasanTotal.taxAmount.toLocaleString('id-ID')}`}
+                    {ppnMode === "NONE" || ppnRatePercent === undefined
+                      ? "—"
+                      : `Rp ${ringkasanTotal.taxAmount.toLocaleString("id-ID")}`}
                   </span>
                 </div>
                 <div className="flex justify-between gap-4 pt-1 border-t">
                   <span className="font-medium">
-                    {ppnRatePercent === undefined ? tRingkasan('totalSebelumPpn') : tRingkasan('totalPo')}
+                    {ppnRatePercent === undefined && ppnMode !== "NONE" ? tRingkasan('totalSebelumPpn') : tRingkasan('totalPo')}
                   </span>
                   <span className="text-2xl font-bold tabular-nums">
                     Rp {ringkasanTotal.grandTotal.toLocaleString('id-ID')}

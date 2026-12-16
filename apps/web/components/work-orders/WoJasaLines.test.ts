@@ -28,7 +28,7 @@ describe("WoJasaLines helpers", () => {
     expect(kept[0].supplierId).toBe("other");
   });
 
-  it("jasaLinesValid and toWriterSteps require type + supplier", () => {
+  it("jasaLinesValid and toWriterSteps require type; supplier may fall back to header (#604)", () => {
     expect(jasaLinesValid([emptyJasaLine("v1")])).toBe(false);
     const ok = [{ ...emptyJasaLine("v1"), serviceTypeId: "t1", stepName: "Jahit", servicePrice: 12_000 }];
     expect(jasaLinesValid(ok)).toBe(true);
@@ -44,5 +44,9 @@ describe("WoJasaLines helpers", () => {
         notes: undefined,
       },
     ]);
+    const noSupplier = [{ ...emptyJasaLine(""), serviceTypeId: "t1", stepName: "Jahit", servicePrice: 1 }];
+    expect(jasaLinesValid(noSupplier)).toBe(false);
+    expect(jasaLinesValid(noSupplier, "header")).toBe(true);
+    expect(toWriterSteps(noSupplier, "header")[0].supplierId).toBe("header");
   });
 });

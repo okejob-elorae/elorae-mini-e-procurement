@@ -37,6 +37,7 @@ import { toast } from 'sonner';
 import {
   getAvailableFabricRolls,
   getBahanWo,
+  getSisaJatahAksesori,
   getWorkOrderById,
   keluarkanBahan,
   type KeluarkanBahanResult,
@@ -119,6 +120,25 @@ export default function WorkOrderIssuePage() {
   const prefilledWoIdRef = useRef<string | null>(null);
   // Kunci idempotensi per isian: simpan ulang sesudah galat (mis. jawaban hilang) tidak mengeluarkan bahan dua kali.
   const [kunciIsian, setKunciIsian] = useState(() => newLocalId());
+  /** Pemasok penerima; kosong = vendor header WO. */
+  const [penerima, setPenerima] = useState('');
+  /** Sisa jatah aksesori per barang untuk WO ini, semua pemasok digabung (WO CUSTODY saja); null = tanpa batas. */
+  const [jatah, setJatah] = useState<Record<string, number> | null>(null);
+
+  useEffect(() => {
+    if (!id) return;
+    let batal = false;
+    getSisaJatahAksesori(id, penerima || null)
+      .then((r) => {
+        if (!batal) setJatah(r?.sisa ?? null);
+      })
+      .catch(() => {
+        if (!batal) setJatah(null);
+      });
+    return () => {
+      batal = true;
+    };
+  }, [id, penerima]);
 
   useEffect(() => {
     if (!id) return;
@@ -128,6 +148,13 @@ export default function WorkOrderIssuePage() {
     Promise.all([getWorkOrderById(id), getItemsByType(ItemType.FABRIC)])
       .then(([woData, fabricItems]) => {
         setWO(woData);
+        // Penerima bawaan: pemasok langkah yang memakai aksesori pertama di rencana, selain itu vendor header.
+        const rec = woData as { vendorId?: string; consumptionPlan?: unknown; steps?: Array<{ id: string; supplierId: string }> } | null;
+        const rencana = Array.isArray(rec?.consumptionPlan) ? (rec.consumptionPlan as Array<{ consumedByStepId?: string | null }>) : [];
+        const pemakai = rencana
+          .map((p) => rec?.steps?.find((s) => s.id === p.consumedByStepId)?.supplierId)
+          .find((s): s is string => !!s);
+        if (pemakai && pemakai !== rec?.vendorId) setPenerima(pemakai);
         setMaterials((fabricItems as any) || []);
       })
       .catch(() => {
@@ -182,12 +209,15 @@ export default function WorkOrderIssuePage() {
     availableStock: undefined
   }));
 
+  /** Sisa rencana, dibatasi sisa jatah aksesori WO bila ada. */
+  const sisaBoleh = (p: PlanRow) => Math.min(p.plannedQty - p.issuedQty, jatah?.[p.itemId] ?? Number.POSITIVE_INFINITY);
+
   const addLine = (itemId?: string) => {
     const p = planWithRemaining.find((x) => x.itemId === itemId || !itemId);
     if (!p) return;
     const existing = lines.find((l) => l.itemId === p.itemId);
     if (existing) return;
-    const remaining = p.plannedQty - p.issuedQty;
+    const remaining = sisaBoleh(p);
     setLines((prev) => [
       ...prev,
       {
@@ -215,14 +245,14 @@ export default function WorkOrderIssuePage() {
   };
 
   const autoFillRemaining = () => {
-    const withRemaining = planWithRemaining.filter((p) => p.plannedQty - p.issuedQty > 0);
+    const withRemaining = planWithRemaining.filter((p) => sisaBoleh(p) > 0);
     if (withRemaining.length === 0) {
       toast.info(tI('nothingRemaining'));
       return;
     }
     setLines(
       withRemaining.map((p) => {
-        const remaining = p.plannedQty - p.issuedQty;
+        const remaining = sisaBoleh(p);
         return {
           itemId: p.itemId,
           itemName: p.itemName,
@@ -264,6 +294,8 @@ export default function WorkOrderIssuePage() {
         return tTolak('STOK_BAHAN_KURANG', { barang: hasil.barang ?? '' });
       case 'ROLL_TIDAK_CUKUP':
         return tTolak('ROLL_TIDAK_CUKUP', { kurang: angka(hasil.kurang) });
+      case 'HEADROOM_AKSESORIS':
+        return tTolak('HEADROOM_AKSESORIS', { barang: hasil.barang ?? '', kurang: angka(hasil.kurang) });
       default:
         return tTolak.has(hasil.code) ? tTolak(hasil.code) : t('failedToIssue');
     }
@@ -312,6 +344,8 @@ export default function WorkOrderIssuePage() {
           })),
           // Always explicit: empty list means no rolls for this type.
           rollBreakdown: rollsForType,
+          // Penerima hanya untuk aksesori (custody per pemasok); kain tetap ke vendor utama WO.
+          ...(penerima && issueType === 'ACCESSORIES' ? { supplierId: penerima } : {}),
           idempotencyKey: typedIssueIdempotencyKey(kunciIsian, issueType),
         });
         if (!hasil.ok) {
@@ -358,6 +392,13 @@ export default function WorkOrderIssuePage() {
   }
   if (!wo) return <WoTidakDitemukan />;
 
+  // Vendor header dulu, lalu pemasok tiap langkah (unik); custody dicatat per penerima, jatah dihitung per WO.
+  const woRec = wo as { vendor?: { id: string; name: string } | null; steps?: Array<{ supplier?: { id: string; name: string } | null }> };
+  const pilihanPenerima: Array<{ value: string; label: string }> = [];
+  for (const s of [woRec.vendor, ...(woRec.steps ?? []).map((st) => st.supplier)]) {
+    if (s && !pilihanPenerima.some((p) => p.value === s.id)) pilihanPenerima.push({ value: s.id, label: s.name });
+  }
+
   // Tombol simpan yang mati menyebut alasannya (kekurangan pertama menurut urutan isian).
   const alasanMati = isSubmitting
     ? null
@@ -398,6 +439,7 @@ export default function WorkOrderIssuePage() {
                   <TableHead className="text-right">{tI('kolomRencana')}</TableHead>
                   <TableHead className="text-right">{tI('kolomKeluar')}</TableHead>
                   <TableHead className="text-right">{tI('colRemaining')}</TableHead>
+                  {jatah ? <TableHead className="text-right">{tI('sisaJatah')}</TableHead> : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -423,6 +465,17 @@ export default function WorkOrderIssuePage() {
                           })
                         : `${fmt(p.plannedQty - p.issuedQty)} ${p.uomCode ?? ''}`.trim()}
                     </TableCell>
+                    {jatah ? (
+                      <TableCell
+                        className={
+                          (jatah[p.itemId] ?? 0) < 0
+                            ? 'text-right font-medium tabular-nums text-amber-800 dark:text-amber-300'
+                            : 'text-right tabular-nums'
+                        }
+                      >
+                        {p.itemId in jatah ? `${fmt(jatah[p.itemId])} ${p.uomCode ?? ''}`.trim() : '—'}
+                      </TableCell>
+                    ) : null}
                   </TableRow>
                 ))}
               </TableBody>
@@ -444,6 +497,18 @@ export default function WorkOrderIssuePage() {
                 />
                 <Label htmlFor="partial">{tI('partial')}</Label>
               </div>
+              {pilihanPenerima.length > 1 ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Label>{tI('penerima')}</Label>
+                  <SearchableCombobox
+                    options={pilihanPenerima}
+                    value={penerima || pilihanPenerima[0].value}
+                    onValueChange={(v) => setPenerima(v === pilihanPenerima[0].value ? '' : v)}
+                    placeholder={tI('pilihPenerima')}
+                    triggerClassName="w-[260px]"
+                  />
+                </div>
+              ) : null}
               <div className="flex flex-wrap items-center gap-2">
                 <Label>{tI('tambahBahan')}</Label>
                 <SearchableCombobox

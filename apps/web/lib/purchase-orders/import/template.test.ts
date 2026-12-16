@@ -56,7 +56,7 @@ describe("buildPoImportTemplate", () => {
 
     const poRows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[PO_IMPORT_SHEET], { header: 1 });
     expect(poRows[0]).toEqual([
-      "No. PO *",
+      "No. PO",
       "Grup PO *",
       "Kode Pemasok *",
       "SKU Barang *",

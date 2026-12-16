@@ -148,8 +148,15 @@ describe("parsePoImportWorkbook", () => {
       "MISSING_HEADER",
       "MISSING_HEADER",
       "MISSING_HEADER",
-      "MISSING_HEADER",
     ]);
+  });
+
+  it("still reads an older template without the No. PO column", () => {
+    const { rows, errors } = parsePoImportWorkbook(
+      makeXlsx([HEADERS.slice(1), ["PO-1", "SUP-001", "ACC-001", "", 5, 1000, "PCS", "Ya", "", "", "", "", "", ""]]),
+    );
+    expect(errors).toEqual([]);
+    expect(rows[0]).toMatchObject({ docNumber: "", poGroup: "PO-1", supplierCode: "SUP-001" });
   });
 
   it("returns EMPTY_FILE when no data rows exist", () => {

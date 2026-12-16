@@ -38,6 +38,7 @@ import { toast } from 'sonner';
 import Link from 'next/link';
 import { POStatus } from '@/lib/constants/enums';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from "@/components/ui/input";
 import { Label } from '@/components/ui/label';
 import { PinAuthModal } from '@/components/security/PinAuthModal';
@@ -60,6 +61,7 @@ import { catatanRiwayatPo } from './catatan-riwayat';
 import { KonfirmasiBayarDialog } from '../../supplier-payments/KonfirmasiBayarDialog';
 import { pisahUtangPo } from '../../supplier-payments/nilai-utang';
 import { labelTahap, tautanRuangKerjaTahap, type TahapPo } from '@/lib/purchase-orders/tahap';
+import type { PasanganGanda } from '@/lib/purchase-orders/baris-ganda';
 
 const PAYMENT_TERMS_DAYS_MAX = 365;
 
@@ -98,6 +100,7 @@ export default function PODetailPage() {
   const [termsError, setTermsError] = useState<string | null>(null);
   const [pendingTermsValue, setPendingTermsValue] = useState<number | null>(null);
   const [isSavingTerms, setIsSavingTerms] = useState(false);
+  const [skuGandaDialog, setSkuGandaDialog] = useState<PasanganGanda[] | null>(null);
   const [isTogglingPaid, setIsTogglingPaid] = useState(false);
   const [isPostingReversal, setIsPostingReversal] = useState(false);
   const [isRetryingPayment, setIsRetryingPayment] = useState(false);
@@ -300,12 +303,32 @@ export default function PODetailPage() {
     setPinModalOpen(true);
   };
 
-  const handleStatusChange = async (newStatus: 'SUBMITTED' | 'CLOSED', notes?: string) => {
+  const handleStatusChange = async (
+    newStatus: 'SUBMITTED' | 'CLOSED',
+    notes?: string,
+    opts?: { konfirmasiSkuGandaHargaBeda?: boolean },
+  ) => {
     if (!session?.user?.id || !po) return;
 
     setIsSaving(true);
     try {
-      await changePOStatus(po.id, newStatus, session.user.id, notes);
+      const hasil = await changePOStatus(po.id, newStatus, session.user.id, notes, undefined, opts);
+      if (hasil && "ok" in hasil && hasil.ok === false) {
+        if (hasil.code === "SKU_GANDA_BUTUH_KONFIRMASI") {
+          setSkuGandaDialog(hasil.pasangan);
+          return;
+        }
+        if (hasil.code === "SKU_GANDA_HARGA_SAMA") {
+          const p = hasil.pasangan[0];
+          toast.error(
+            p
+              ? tPO("form.errSkuGandaHargaSama", { a: p.barisA, b: p.barisB, sku: p.label })
+              : tPO("updateStatusFailed"),
+          );
+          return;
+        }
+      }
+      setSkuGandaDialog(null);
       toast.success(newStatus === 'SUBMITTED' ? tPO('toastSubmitted') : tPO('toastClosed'));
       router.refresh();
       const updated = await getPOById(po.id);
@@ -644,6 +667,14 @@ export default function PODetailPage() {
     };
     // Bahan berwarna mendapat kolom Warna, bahan kg dengan kg per roll kolom Roll.
     const lines = barisCetakPo(po.items as Parameters<typeof barisCetakPo>[0]);
+    const modeLabel =
+      po.ppnMode === "INCLUSIVE"
+        ? tPO("form.modeInclusive")
+        : po.ppnMode === "EXCLUSIVE"
+          ? tPO("form.modeExclusive")
+          : po.ppnMode === "NONE"
+            ? tPO("form.modeNone")
+            : null;
     const html = buildPOPrintHtml({
       docNumber: po.docNumber,
       issuedAt: po.createdAt,
@@ -662,6 +693,7 @@ export default function PODetailPage() {
       lines,
       suratPembuka: surat.pembuka,
       suratPenutup: surat.penutup,
+      ppnModeLabel: modeLabel,
     });
     printHtmlInIframe(html, tPO('printPO'));
   };
@@ -805,6 +837,7 @@ export default function PODetailPage() {
             paymentTermsDays: po.paymentTermsDays ?? null,
             notes: po.notes || undefined,
             terms: po.terms || undefined,
+            ppnMode: po.ppnMode ?? null,
             items: po.items.map((item: any) => ({
               itemId: item.itemId,
               variantSku: item.variantSku ?? undefined,
@@ -827,16 +860,22 @@ export default function PODetailPage() {
         />
       ) : (
         <>
-          {/* PO Details */}
+          {/* Header: PO Details */}
           <Card>
             <CardHeader>
               <CardTitle>{tPO('detailsTitle')}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <div>
                   <p className="text-sm text-muted-foreground">{tPO('supplierLabel')}</p>
                   <p className="font-medium">{po.supplier.name} ({po.supplier.code})</p>
+                </div>
+                <div>
+                  <p className="text-sm text-muted-foreground">{tPO('createdLabel')}</p>
+                  <p className="font-medium">
+                    {formatDisplayDate(po.createdAt, locale)}
+                  </p>
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">{tPO('etaDateLabel')}</p>
@@ -868,21 +907,18 @@ export default function PODetailPage() {
                       : tSupplierPayments('unpaid')}
                   </p>
                 </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">{tPO('totalAmountLabel')}</p>
-                  <p className="font-medium">Rp {Number(po.grandTotal).toLocaleString('id-ID')}</p>
-                  {po.utang && po.utang.utang !== po.utang.nilaiPo && (
-                    <p className="text-xs text-muted-foreground">
-                      {tPO('ringkasan.utangSingkat', { nilai: `Rp ${Number(po.utang.utang).toLocaleString('id-ID')}` })}
+                {po.ppnMode ? (
+                  <div>
+                    <p className="text-sm text-muted-foreground">{tPO("form.modePpn")}</p>
+                    <p className="font-medium">
+                      {po.ppnMode === "INCLUSIVE"
+                        ? tPO("form.modeInclusive")
+                        : po.ppnMode === "EXCLUSIVE"
+                          ? tPO("form.modeExclusive")
+                          : tPO("form.modeNone")}
                     </p>
-                  )}
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">{tPO('createdLabel')}</p>
-                  <p className="font-medium">
-                    {formatDisplayDate(po.createdAt, locale)}
-                  </p>
-                </div>
+                  </div>
+                ) : null}
                 {tahap && (
                   <div>
                     <p className="text-sm text-muted-foreground">{tPO('tahap.label')}</p>
@@ -908,7 +944,6 @@ export default function PODetailPage() {
                   <p className="font-medium">{po.terms}</p>
                 </div>
               )}
-              <RingkasanUtangPo po={po} />
               {po.status !== 'DRAFT' && po.status !== 'CANCELLED' && (
                 <div className="pt-2 space-y-2">
                   <div className="flex gap-2">
@@ -944,12 +979,12 @@ export default function PODetailPage() {
             </CardContent>
           </Card>
 
-          {/* Line Items */}
+          {/* Line Items → Summary */}
           <Card>
             <CardHeader>
               <CardTitle>{tPO('lineItemsTitle')}</CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-4">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -974,148 +1009,167 @@ export default function PODetailPage() {
                       <TableCell className="text-sm text-muted-foreground">
                         {item.variantSku ?? '—'}
                       </TableCell>
-                      <TableCell>{Number(item.qty).toLocaleString('id-ID')}</TableCell>
+                      <TableCell className="tabular-nums">{Number(item.qty).toLocaleString('id-ID')}</TableCell>
                       <TableCell>{item.item.uom.code}</TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="text-right tabular-nums">
                         Rp {Number(item.price).toLocaleString('id-ID')}
                       </TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="text-right tabular-nums">
                         Rp {(Number(item.qty) * Number(item.price)).toLocaleString('id-ID')}
                       </TableCell>
-                      <TableCell>
-                        {Number(item.receivedQty).toLocaleString('id-ID')} / {Number(item.qty).toLocaleString('id-ID')}
+                      <TableCell className="tabular-nums">
+                        {Number(item.heldQtyMenunggu) > 0
+                          ? tPO('receivedMenunggu', {
+                              diterima: Number(item.receivedQty).toLocaleString('id-ID'),
+                              dipesan: Number(item.qty).toLocaleString('id-ID'),
+                              menunggu: Number(item.heldQtyMenunggu).toLocaleString('id-ID'),
+                            })
+                          : `${Number(item.receivedQty).toLocaleString('id-ID')} / ${Number(item.qty).toLocaleString('id-ID')}`}
                       </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
+              <RingkasanUtangPo po={po} />
             </CardContent>
           </Card>
 
-          <LinkedBillLines poId={po.id} />
-          {/* Penerimaan barang (GRN) milik PO ini */}
-          {po.status !== 'DRAFT' && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <PackageCheck className="h-5 w-5" />
-                  {tPO('penerimaan.judul')}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                {grns.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">{tPO('penerimaan.kosong')}</p>
-                ) : (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{tPO('penerimaan.colNomor')}</TableHead>
-                        <TableHead>{tPO('penerimaan.colTanggal')}</TableHead>
-                        <TableHead className="text-right">{tPO('penerimaan.colNilai')}</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {grns.map((g) => (
-                        <TableRow key={g.id}>
-                          <TableCell>
-                            <div className="flex flex-wrap items-center gap-2">
-                              {bolehBukaGrn ? (
-                                <Link href={`/backoffice/inventory/grn/${g.id}`} className={TAUTAN_DOKUMEN}>
-                                  {g.docNumber}
-                                </Link>
-                              ) : (
-                                <span className="font-medium">{g.docNumber}</span>
-                              )}
-                              {g.keadaanPemilik === 'menunggu' && (
-                                <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">
-                                  {tInv('awaitingOwnerApproval')}
-                                </Badge>
-                              )}
-                              {g.keadaanPemilik === 'ditolak' && (
-                                <Badge variant="outline" className="border-destructive/50 text-destructive">
-                                  {tInv('declinedByOwner')}
-                                </Badge>
-                              )}
+          {/* Additional sections (tabbed to save vertical space without hiding primary summary) */}
+          <Tabs defaultValue="related" className="space-y-4">
+            <TabsList>
+              <TabsTrigger value="related">{tPO('tabs.related')}</TabsTrigger>
+              <TabsTrigger value="history">
+                {tPO('tabs.history', { count: po.statusHistory?.length ?? 0 })}
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="related" className="space-y-4">
+              <LinkedBillLines poId={po.id} tampilkanKosong />
+              {/* Penerimaan barang (GRN) milik PO ini */}
+              {po.status !== 'DRAFT' && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <PackageCheck className="h-5 w-5" />
+                      {tPO('penerimaan.judul')}
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    {grns.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">{tPO('penerimaan.kosong')}</p>
+                    ) : (
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>{tPO('penerimaan.colNomor')}</TableHead>
+                            <TableHead>{tPO('penerimaan.colTanggal')}</TableHead>
+                            <TableHead className="text-right">{tPO('penerimaan.colNilai')}</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {grns.map((g) => (
+                            <TableRow key={g.id}>
+                              <TableCell>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {bolehBukaGrn ? (
+                                    <Link href={`/backoffice/inventory/grn/${g.id}`} className={TAUTAN_DOKUMEN}>
+                                      {g.docNumber}
+                                    </Link>
+                                  ) : (
+                                    <span className="font-medium">{g.docNumber}</span>
+                                  )}
+                                  {g.keadaanPemilik === 'menunggu' && (
+                                    <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">
+                                      {tInv('awaitingOwnerApproval')}
+                                    </Badge>
+                                  )}
+                                  {g.keadaanPemilik === 'ditolak' && (
+                                    <Badge variant="outline" className="border-destructive/50 text-destructive">
+                                      {tInv('declinedByOwner')}
+                                    </Badge>
+                                  )}
+                                </div>
+                              </TableCell>
+                              <TableCell>{formatDisplayDate(g.grnDate, locale)}</TableCell>
+                              <TableCell
+                                className={`text-right tabular-nums ${g.keadaanPemilik === 'ditolak' ? 'text-muted-foreground line-through' : ''}`}
+                              >
+                                Rp {Number(g.totalAmount).toLocaleString('id-ID')}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+            </TabsContent>
+            <TabsContent value="history">
+              {/* Status History */}
+              <Card>
+                <CardHeader>
+                  <CardTitle>{tPO('statusHistoryTitle')}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-4">
+                    {po.statusHistory?.map((history: any, index: number) => {
+                      const isPaymentMarked = history.paymentEvent === 'MARKED';
+                      const isPaymentUnmarked = history.paymentEvent === 'UNMARKED';
+                      const isPaymentEvent = isPaymentMarked || isPaymentUnmarked;
+                      const badgeLabel = isPaymentMarked
+                        ? tSupplierPayments('historyMarked')
+                        : isPaymentUnmarked
+                          ? tSupplierPayments('historyUnmarked')
+                          : statusLabel(history.status);
+                      const badgeClass = isPaymentMarked
+                        ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200'
+                        : isPaymentUnmarked
+                          ? 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200'
+                          : statusColors[history.status as POStatus];
+                      return (
+                        <div key={history.id} className="flex items-start gap-4">
+                          <div className="flex flex-col items-center">
+                            <div className={`w-2 h-2 rounded-full mt-[5px] mb-[5px] text-lg ${
+                              index === 0 ? 'bg-primary' : 'bg-muted'
+                            }`} />
+                            {index < po.statusHistory.length - 1 && (
+                              <div className="w-px h-8 bg-muted" />
+                            )}
+                          </div>
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2">
+                              <Badge className={badgeClass}>
+                                {badgeLabel}
+                              </Badge>
+                              <span className="text-sm text-muted-foreground">
+                                {formatDisplayDateTime(history.createdAt, locale)}
+                              </span>
                             </div>
-                          </TableCell>
-                          <TableCell>{formatDisplayDate(g.grnDate, locale)}</TableCell>
-                          <TableCell
-                            className={`text-right tabular-nums ${g.keadaanPemilik === 'ditolak' ? 'text-muted-foreground line-through' : ''}`}
-                          >
-                            Rp {Number(g.totalAmount).toLocaleString('id-ID')}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                )}
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Status History */}
-          <Card>
-            <CardHeader>
-              <CardTitle>{tPO('statusHistoryTitle')}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                {po.statusHistory?.map((history: any, index: number) => {
-                  const isPaymentMarked = history.paymentEvent === 'MARKED';
-                  const isPaymentUnmarked = history.paymentEvent === 'UNMARKED';
-                  const isPaymentEvent = isPaymentMarked || isPaymentUnmarked;
-                  const badgeLabel = isPaymentMarked
-                    ? tSupplierPayments('historyMarked')
-                    : isPaymentUnmarked
-                      ? tSupplierPayments('historyUnmarked')
-                      : statusLabel(history.status);
-                  const badgeClass = isPaymentMarked
-                    ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200'
-                    : isPaymentUnmarked
-                      ? 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200'
-                      : statusColors[history.status as POStatus];
-                  return (
-                    <div key={history.id} className="flex items-start gap-4">
-                      <div className="flex flex-col items-center">
-                        <div className={`w-2 h-2 rounded-full mt-[5px] mb-[5px] text-lg ${
-                          index === 0 ? 'bg-primary' : 'bg-muted'
-                        }`} />
-                        {index < po.statusHistory.length - 1 && (
-                          <div className="w-px h-8 bg-muted" />
-                        )}
-                      </div>
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <Badge className={badgeClass}>
-                            {badgeLabel}
-                          </Badge>
-                          <span className="text-sm text-muted-foreground">
-                            {formatDisplayDateTime(history.createdAt, locale)}
-                          </span>
+                            {history.changedBy && (
+                              <p className="text-sm text-muted-foreground mt-1">
+                                {tPO('byUser', { name: history.changedBy.name || history.changedBy.email })}
+                              </p>
+                            )}
+                            {!isPaymentEvent && (() => {
+                              const catatan = catatanRiwayatPo(history.notes);
+                              if (!catatan) return null;
+                              const teks =
+                                'teks' in catatan
+                                  ? catatan.teks
+                                  : catatan.kunci === 'statusBerubah'
+                                    ? tPO('riwayat.statusBerubah', { status: statusLabel(catatan.nilai.status ?? '') })
+                                    : tPO(`riwayat.${catatan.kunci}` as never, catatan.nilai as never);
+                              return <p className="text-sm mt-1 whitespace-pre-wrap break-words">{teks}</p>;
+                            })()}
+                          </div>
                         </div>
-                        {history.changedBy && (
-                          <p className="text-sm text-muted-foreground mt-1">
-                            {tPO('byUser', { name: history.changedBy.name || history.changedBy.email })}
-                          </p>
-                        )}
-                        {!isPaymentEvent && (() => {
-                          const catatan = catatanRiwayatPo(history.notes);
-                          if (!catatan) return null;
-                          const teks =
-                            'teks' in catatan
-                              ? catatan.teks
-                              : catatan.kunci === 'statusBerubah'
-                                ? tPO('riwayat.statusBerubah', { status: statusLabel(catatan.nilai.status ?? '') })
-                                : tPO(`riwayat.${catatan.kunci}` as never, catatan.nilai as never);
-                          return <p className="text-sm mt-1 whitespace-pre-wrap break-words">{teks}</p>;
-                        })()}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </CardContent>
-          </Card>
+                      );
+                    })}
+                  </div>
+                </CardContent>
+              </Card>
+            </TabsContent>
+          </Tabs>
 
           {/* Actions */}
           <div className="flex flex-wrap items-start justify-end gap-2">
@@ -1198,6 +1252,43 @@ export default function PODetailPage() {
       />
 
       <DialogCetakPo open={cetakOpen} onOpenChange={setCetakOpen} onCetak={handlePrint} />
+
+      <Dialog
+        open={skuGandaDialog != null}
+        onOpenChange={(open) => {
+          if (!open) setSkuGandaDialog(null);
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{tPO("form.konfirmasiSkuGandaJudul")}</DialogTitle>
+            <DialogDescription>{tPO("form.konfirmasiSkuGandaIsi")}</DialogDescription>
+          </DialogHeader>
+          <ul className="max-h-60 space-y-2 overflow-y-auto text-sm">
+            {(skuGandaDialog ?? []).map((p) => (
+              <li key={`${p.key}-${p.barisA}-${p.barisB}`} className="rounded border px-3 py-2">
+                {tPO("form.skuGandaHargaBedaBaris", { a: p.barisA, b: p.barisB, sku: p.label })}
+                <span className="mt-1 block text-xs text-muted-foreground">
+                  Rp {p.priceA.toLocaleString("id-ID")} · Rp {p.priceB.toLocaleString("id-ID")}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setSkuGandaDialog(null)} disabled={isSaving}>
+              {tPO("keepPO")}
+            </Button>
+            <Button
+              type="button"
+              disabled={isSaving}
+              onClick={() => void handleStatusChange("SUBMITTED", undefined, { konfirmasiSkuGandaHargaBeda: true })}
+            >
+              {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              {tPO("form.konfirmasiSkuGandaLanjut")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <BatalPoDialog
         open={cancelDialogOpen}

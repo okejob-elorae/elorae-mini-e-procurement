@@ -20,9 +20,9 @@ import {
 const TEMPLATE_GUIDE: string[][] = [
   ["Kolom", "Wajib", "Keterangan"],
   [
-    "No. PO *",
-    "Ya",
-    "Nomor PO yang akan disimpan di sistem (contoh: PO/2026/0007). Harus unik di file dan belum dipakai di Daftar PO. Sama di semua baris dalam satu Grup PO.",
+    "No. PO",
+    "Tidak",
+    "Kosongkan untuk nomor otomatis dari sistem. Jika diisi (contoh: PO/2026/0007), nomor harus unik di file, belum dipakai di Daftar PO, dan sama di semua baris dalam satu Grup PO.",
   ],
   [
     "Grup PO *",
@@ -88,7 +88,7 @@ const TEMPLATE_GUIDE: string[][] = [
   [
     "Validasi dulu, buat per PO",
     "",
-    "Semua error harus diperbaiki sebelum tombol Buat aktif. Saat membuat, setiap No. PO diproses sendiri — yang gagal ditandai dengan alasan, yang berhasil tetap tersimpan sebagai DRAFT.",
+    "Semua error harus diperbaiki sebelum tombol Buat aktif. Saat membuat, setiap PO diproses sendiri — yang gagal ditandai dengan alasan, yang berhasil tetap tersimpan sebagai DRAFT.",
   ],
 ];
 
@@ -113,7 +113,7 @@ export function buildPoImportTemplate(master: PoTemplateMasterData): Buffer {
   // 2. Main PO entry sheet (required columns marked with *)
   const poSheet = XLSX.utils.aoa_to_sheet([PO_TEMPLATE_HEADERS]);
   poSheet["!cols"] = [
-    { wch: 18 }, // No. PO *
+    { wch: 18 }, // No. PO
     { wch: 16 }, // Grup PO *
     { wch: 22 }, // Kode Pemasok *
     { wch: 24 }, // SKU Barang *

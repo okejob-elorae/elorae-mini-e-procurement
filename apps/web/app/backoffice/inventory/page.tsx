@@ -11,7 +11,7 @@ import { DEFAULT_PAGE_SIZE } from '@/lib/constants/pagination';
 import { InventoryPageClient } from './InventoryPageClient';
 import { statusStokDariUrl } from '@/lib/inventory/stock-status';
 import { SARINGAN_SUMBER_BAWAAN } from '@/lib/inventory/jenis-gerakan-stok';
-import { konfirmasiGrnDariUrl } from './tab-inventori';
+import { konfirmasiGrnDariUrl, persetujuanGrnDariUrl } from './tab-inventori';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +22,7 @@ function serializeGrnRows(
     grnDate: Date;
     totalAmount: number;
     requiresOwnerApproval?: boolean;
+    heldForApproval?: boolean;
     ownerApprovedAt?: Date | null;
     ownerDeclinedAt?: Date | null;
     supplier: { name: string };
@@ -36,6 +37,7 @@ function serializeGrnRows(
     grnDate: grn.grnDate.toISOString(),
     totalAmount: String(grn.totalAmount),
     requiresOwnerApproval: grn.requiresOwnerApproval,
+    heldForApproval: grn.heldForApproval === true,
     ownerApprovedAt: grn.ownerApprovedAt?.toISOString() ?? null,
     ownerDeclinedAt: grn.ownerDeclinedAt?.toISOString() ?? null,
     supplier: grn.supplier,
@@ -78,7 +80,13 @@ function serializeAdjustmentRows(
 export default async function InventoryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; oversold?: string; status?: string; konfirmasi?: string }>;
+  searchParams: Promise<{
+    tab?: string;
+    oversold?: string;
+    status?: string;
+    konfirmasi?: string;
+    persetujuan?: string;
+  }>;
 }) {
   const session = await auth();
   if (!session) redirect('/login');
@@ -97,10 +105,18 @@ export default async function InventoryPage({
   // `?konfirmasi=menunggu` (tautan Beranda `grnNoPoPending` / lonceng): hanya GRN tanpa PO yang
   // menunggu konfirmasi admin — syarat yang sama dengan hitungan Beranda, jadi angka = baris.
   const konfirmasiTanpaPo = konfirmasiGrnDariUrl(sp.konfirmasi);
+  const persetujuanDitahan = persetujuanGrnDariUrl(sp.persetujuan);
+  const grnFilter = {
+    ...(konfirmasiTanpaPo ? { konfirmasiTanpaPo } : {}),
+    ...(persetujuanDitahan ? { persetujuanDitahan } : {}),
+  };
 
   const [invData, grnData, adjData, adjustmentItemList] = await Promise.all([
     getInventorySnapshot(pageOpts),
-    getGRNs(konfirmasiTanpaPo ? { konfirmasiTanpaPo } : undefined, { page: 1, pageSize: DEFAULT_PAGE_SIZE }),
+    getGRNs(Object.keys(grnFilter).length ? grnFilter : undefined, {
+      page: 1,
+      pageSize: DEFAULT_PAGE_SIZE,
+    }),
     // Saringan sumber bawaan layar; tanpa `sumber` aksi ini mengembalikan semua sumber.
     getStockAdjustments(undefined, { page: 1, pageSize: DEFAULT_PAGE_SIZE, sumber: SARINGAN_SUMBER_BAWAAN }),
     getCurrentStockSummary(),

@@ -210,6 +210,8 @@ d("ubah WO, keluarkan bahan berkunci, bahan tambahan (test bed only)", () => {
     await prisma.stockLedgerEntry.deleteMany({ where: { itemId: seededId(kancingId) } });
     await prisma.materialIssue.deleteMany({ where: { woId: { in: seededIds(woIds) } } });
     await prisma.workOrderStep.deleteMany({ where: { woId: { in: seededIds(woIds) } } });
+    await prisma.itemRequestLine.deleteMany({ where: { request: { sourceWoId: { in: seededIds(woIds) } } } });
+    await prisma.itemRequest.deleteMany({ where: { sourceWoId: { in: seededIds(woIds) } } });
     await prisma.workOrder.deleteMany({ where: { id: { in: seededIds(woIds) } } });
     await prisma.consumptionRule.deleteMany({ where: { finishedGoodId: seededId(fgId) } });
     await prisma.inventoryValue.deleteMany({ where: { itemId: { in: seededIds([kancingId, fgId, fgTanpaBomId]) } } });
@@ -358,18 +360,18 @@ d("ubah WO, keluarkan bahan berkunci, bahan tambahan (test bed only)", () => {
       expect((await keadaanWo(woId)).rencanaKancing).toEqual({ plannedQty: 50, issuedQty: 3, returnedQty: 1 });
     });
 
-    it("balapan: ubah membaca WO draf lalu tertahan, keluarkan bahan 10 commit → ubah ditolak WO_BUKAN_DRAF, issuedQty 10 tetap", async () => {
+    it("balapan: ubah membaca WO draf lalu tertahan, keluarkan bahan 10 menunggu kunci baris → keduanya masuk, issuedQty 10 tidak tertimpa", async () => {
       woId = await buatWo("DRAFT");
       const [ubah, keluar] = await balapan(
         () => updateWorkOrder(woId, dataWo(50), userId),
         () => keluarkanBahan(kancing(woId, 10)),
       );
       expect(keluar).toMatchObject({ status: "fulfilled", value: { ok: true } });
-      expect(ubah).toEqual({ status: "fulfilled", value: { ok: false, code: "WO_BUKAN_DRAF" } });
+      expect(ubah).toMatchObject({ status: "fulfilled", value: { ok: true } });
       expect(await keadaanWo(woId)).toMatchObject({
         status: "IN_PRODUCTION",
-        plannedQty: 100,
-        rencanaKancing: { plannedQty: 100, issuedQty: 10 },
+        plannedQty: 50,
+        rencanaKancing: { plannedQty: 50, issuedQty: 10 },
       });
       expect(await stok()).toBe(90);
     });
@@ -426,6 +428,7 @@ d("ubah WO, keluarkan bahan berkunci, bahan tambahan (test bed only)", () => {
         id: expect.any(String),
         docNumber: expect.any(String),
         totalCost: 5_000,
+        isPartial: true,
       });
       expect(await stok()).toBe(95);
       expect(await keadaanWo(woId)).toMatchObject({ pengeluaran: 1, pelaku: [userId] });
@@ -460,6 +463,7 @@ d("ubah WO, keluarkan bahan berkunci, bahan tambahan (test bed only)", () => {
         id: expect.any(String),
         docNumber: expect.any(String),
         totalCost: expect.any(Number),
+        isPartial: true,
       });
       expect(await stok()).toBe(0);
       const tanpaBom = await buatWo("IN_PRODUCTION", { fg: fgTanpaBomId, rencana: [] });

@@ -1,15 +1,17 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma, seededId, seededIds } from "@elorae/db";
+import type { PoImportPlannedOrder } from "./types";
 
 const tarif = vi.hoisted(() => ({ persen: 11 }));
 vi.mock("@/app/actions/settings/ppn", () => ({ getPpnRatePercent: async () => tarif.persen }));
 
-const { createPurchaseOrdersFromImport } = await import("./writer");
+const { createPurchaseOrderFromImport, PurchaseOrderDocNumberExistsError } = await import("./writer");
+const { findSimilarPos } = await import("./lookups");
 
 const url = process.env.DATABASE_URL ?? "";
 const d = url.includes(":3307") || url.includes("api.elorae.cloud") ? describe.skip : describe;
 
-d("createPurchaseOrdersFromImport (test bed only)", () => {
+d("createPurchaseOrderFromImport (test bed only)", () => {
   const token = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
   let userId = "";
   let typeId = "";
@@ -80,10 +82,8 @@ d("createPurchaseOrdersFromImport (test bed only)", () => {
     await prisma.user.deleteMany({ where: { id: seededId(userId) } });
   });
 
-  it("creates multiple DRAFT POs atomically with doc numbers, PPN, supplier terms inheritance, and status history", async () => {
-    const created = await createPurchaseOrdersFromImport(
-      {
-        orders: [
+  it("creates DRAFT POs with a typed or automatic number, PPN mode, supplier terms inheritance, and status history", async () => {
+    const orders: PoImportPlannedOrder[] = [
           {
             docNumber: `PO/IMP/${token}-1`,
             poGroup: "PO-1",
@@ -94,6 +94,7 @@ d("createPurchaseOrdersFromImport (test bed only)", () => {
             paymentDueDate: null,
             notes: "Import batch 1",
             terms: "Net 14",
+            ppnMode: "EXCLUSIVE",
             items: [
               {
                 itemId: itemVariantId,
@@ -109,14 +110,14 @@ d("createPurchaseOrdersFromImport (test bed only)", () => {
                 variantSku: undefined,
                 qty: 20,
                 price: 5_000,
-                ppnIncluded: true,
+                ppnIncluded: false,
                 uomId,
                 notes: undefined,
               },
             ],
           },
           {
-            docNumber: `PO/IMP/${token}-2`,
+            docNumber: "",
             poGroup: "PO-2",
             supplierId,
             supplierName: "Pemasok Import Uji",
@@ -125,6 +126,7 @@ d("createPurchaseOrdersFromImport (test bed only)", () => {
             paymentDueDate: null,
             notes: undefined,
             terms: undefined,
+            ppnMode: "INCLUSIVE",
             items: [
               {
                 itemId: itemSimpleId,
@@ -137,17 +139,16 @@ d("createPurchaseOrdersFromImport (test bed only)", () => {
               },
             ],
           },
-        ],
-      },
-      userId,
-    );
+    ];
+    const created = [];
+    for (const order of orders) created.push(await createPurchaseOrderFromImport(order, userId));
 
     poIds.push(...created.map((c) => c.id));
     expect(created).toHaveLength(2);
     expect(created[0].docNumber).toBe(`PO/IMP/${token}-1`);
-    expect(created[1].docNumber).toBe(`PO/IMP/${token}-2`);
-    // 10*100k (excl 11% -> 110k) + 20*5k (incl) = subtotal 1,100,000 + tax 110,000 = 1,210,000
-    expect(created[0].grandTotal).toBe(1_210_000);
+    expect(created[1].docNumber).toMatch(/^PO\/\d{4}\/\d+$/);
+    // EXCLUSIVE both lines: 10*100k + 20*5k = 1,100,000; tax 11% = 121,000 → 1,221,000
+    expect(created[0].grandTotal).toBe(1_221_000);
     expect(created[1].grandTotal).toBe(50_000);
 
     const dbPo1 = await prisma.purchaseOrder.findUniqueOrThrow({
@@ -155,6 +156,7 @@ d("createPurchaseOrdersFromImport (test bed only)", () => {
       include: { items: true, statusHistory: true },
     });
     expect(dbPo1.status).toBe("DRAFT");
+    expect(dbPo1.ppnMode).toBe("EXCLUSIVE");
     expect(dbPo1.paymentTermsDays).toBe(14);
     expect(dbPo1.items).toHaveLength(2);
     expect(dbPo1.statusHistory).toHaveLength(1);
@@ -166,5 +168,68 @@ d("createPurchaseOrdersFromImport (test bed only)", () => {
     });
     expect(dbPo2.paymentTermsDays).toBe(30);
     expect(dbPo2.status).toBe("DRAFT");
+  });
+
+  const simpleOrder = (over: Partial<PoImportPlannedOrder> = {}): PoImportPlannedOrder => ({
+    docNumber: "",
+    poGroup: "PO-1",
+    supplierId,
+    supplierName: "Pemasok Import Uji",
+    etaDate: null,
+    paymentTermsDays: undefined,
+    paymentDueDate: null,
+    notes: undefined,
+    terms: undefined,
+    ppnMode: "INCLUSIVE",
+    items: [
+      { itemId: itemSimpleId, variantSku: undefined, qty: 5, price: 10_000, ppnIncluded: true, uomId, notes: undefined },
+    ],
+    ...over,
+  });
+
+  it("refuses a typed number that is already used, whatever its case", async () => {
+    const docNumber = `PO/IMP/${token}-A`;
+    poIds.push((await createPurchaseOrderFromImport(simpleOrder({ docNumber }), userId)).id);
+    await expect(
+      createPurchaseOrderFromImport(simpleOrder({ docNumber: docNumber.toLowerCase() }), userId),
+    ).rejects.toBeInstanceOf(PurchaseOrderDocNumberExistsError);
+  });
+
+  it("creates one PO when two requests race for the same typed number", async () => {
+    const order = simpleOrder({ docNumber: `PO/IMP/${token}-R` });
+    const results = await Promise.allSettled([
+      createPurchaseOrderFromImport(order, userId),
+      createPurchaseOrderFromImport(order, userId),
+    ]);
+    const ok = results.filter((x) => x.status === "fulfilled");
+    poIds.push(...ok.map((x) => x.value.id));
+    expect(ok).toHaveLength(1);
+    expect(results.find((x) => x.status === "rejected")?.reason).toBeInstanceOf(PurchaseOrderDocNumberExistsError);
+  });
+
+  it("skips a typed number when the automatic counter reaches it", async () => {
+    const first = await createPurchaseOrderFromImport(simpleOrder(), userId);
+    poIds.push(first.id);
+    const [, prefix, n] = /^(.*\/)(\d+)$/.exec(first.docNumber)!;
+    const next = `${prefix}${String(Number(n) + 1).padStart(n.length, "0")}`;
+    poIds.push((await createPurchaseOrderFromImport(simpleOrder({ docNumber: next }), userId)).id);
+    const auto = await createPurchaseOrderFromImport(simpleOrder(), userId);
+    poIds.push(auto.id);
+    expect(Number(auto.docNumber.slice(prefix.length))).toBeGreaterThan(Number(n) + 1);
+  });
+
+  it("warns only for an unnumbered PO with the same supplier and identical lines", async () => {
+    const saved = await createPurchaseOrderFromImport(simpleOrder(), userId);
+    poIds.push(saved.id);
+    const otherQty = { ...simpleOrder().items[0], qty: 6 };
+    const similar = await findSimilarPos([
+      simpleOrder({ poGroup: "same" }),
+      simpleOrder({ poGroup: "numbered", docNumber: `PO/IMP/${token}-N` }),
+      simpleOrder({ poGroup: "different", items: [otherQty] }),
+    ]);
+    expect([...similar]).toEqual([["same", saved.docNumber]]);
+
+    await prisma.purchaseOrder.update({ where: { id: seededId(saved.id) }, data: { status: "CANCELLED" } });
+    expect((await findSimilarPos([simpleOrder()])).size).toBe(0);
   });
 });

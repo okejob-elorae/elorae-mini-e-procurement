@@ -81,7 +81,7 @@ export function ItemRequestDetailClient({
   const pricesValid = selected.every((r) => prices[r.id] !== "" && Number(prices[r.id]) >= 0);
   const qtysValid = selected.every((r) => {
     const q = Number(qtys[r.id]);
-    return Number.isFinite(q) && q > 0 && q <= Number(r.qty);
+    return Number.isFinite(q) && q > 0;
   });
 
   const submitConvert = async () => {
@@ -254,13 +254,19 @@ export function ItemRequestDetailClient({
                       <Input
                         type="number"
                         min={0.01}
-                        max={Number(r.qty)}
                         step="any"
                         className="text-right"
                         aria-label={`${t("colQtyPo")} ${r.itemName}`}
                         value={qtys[r.id] ?? ""}
                         onChange={(e) => setQtys((q) => ({ ...q, [r.id]: e.target.value }))}
                       />
+                      {Number(qtys[r.id]) > Number(r.qty) ? (
+                        <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                          {t("diAtasPermintaan", {
+                            lebih: (Number(qtys[r.id]) - Number(r.qty)).toLocaleString(),
+                          })}
+                        </p>
+                      ) : null}
                     </TableCell>
                     <TableCell>
                       <Input
