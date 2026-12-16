@@ -19,17 +19,19 @@ import { SearchableCombobox } from "@/components/ui/searchable-combobox";
 import { formatIDR } from "@/lib/sales-orders/format";
 import { formatDateOnly } from "@/lib/date-only";
 import { createVendorBillAction, getBillableSources } from "@/app/actions/vendor-billing";
-import type { BillableCmtClaim, BillableGrnItem, BillableWoStep } from "@/lib/vendor-billing/billable";
+import type { BillableGrnItem } from "@/lib/vendor-billing/billable";
 import { namaLangkahWo } from "@/lib/vendor-billing/label-langkah-wo";
+import { hitungPpnBaris, potonganKlaimCmt, ringkasPpnTagihan, type BasisPpnBaris, type HasilPpnBaris } from "@/lib/vendor-billing/ppn-baris";
 
 type Draft = { on: boolean; qty: string; price: string };
-type Sources = { grnItems: BillableGrnItem[]; woSteps: BillableWoStep[]; cmtClaims: BillableCmtClaim[] };
+type Sources = Awaited<ReturnType<typeof getBillableSources>>;
 
-const lineTotal = (key: string, d: Draft | undefined) => {
-  if (!d?.on) return 0;
-  if (key.startsWith("CMT_CLAIM:")) return -Math.round(Number(d.price) * 100) / 100 || 0;
-  return Math.round(Number(d.qty) * Number(d.price) * 100) / 100 || 0;
+const BASIS_VARIANT: Record<BasisPpnBaris, "secondary" | "outline" | "default"> = {
+  INCLUDE: "secondary",
+  EXCLUDE: "default",
+  TANPA_PPN: "outline",
 };
+
 /** Draft key of a GRN row: one per GRN and item key (decision 2026-10-29: invoices name receipts). */
 const grnKey = (i: Pick<BillableGrnItem, "grnId" | "itemId" | "variantSku">) => `GRN:${i.grnId}:${i.itemId}:${i.variantSku ?? ""}`;
 
@@ -49,6 +51,7 @@ export function NewVendorBillClient({
 }) {
   const t = useTranslations("vendorBills");
   const tGrn = useTranslations("vendorBills.grn");
+  const tPpn = useTranslations("vendorBills.ppn");
   const router = useRouter();
   const [suppliers, setSuppliers] = useState<Array<{ id: string; name: string; code: string }>>([]);
   const [supplierId, setSupplierId] = useState("");
@@ -115,7 +118,61 @@ export function NewVendorBillClient({
   }, [sources, woId]);
 
   const chosen = useMemo(() => Object.entries(drafts).filter(([, d]) => d.on), [drafts]);
-  const total = chosen.reduce((s, [key, d]) => s + lineTotal(key, d), 0);
+
+  const ppnPerBaris = useMemo(() => {
+    const map = new Map<string, HasilPpnBaris>();
+    if (!sources) return map;
+    for (const i of sources.grnItems) {
+      const key = grnKey(i);
+      const d = drafts[key];
+      map.set(
+        key,
+        hitungPpnBaris({
+          type: "GRN_ITEM",
+          qty: d?.on ? Number(d.qty) : 0,
+          price: d?.on ? Number(d.price) : 0,
+          ppnMode: i.ppnMode,
+          ppnIncluded: i.poPpnIncluded,
+          tarifPo: i.poPpnRatePercent,
+          pemasokPkp: sources.supplierIsPkp,
+          tanggal: i.grnDate,
+          pengaturan: sources.pengaturanPpn,
+        })
+      );
+    }
+    for (const s of woStepsTampil) {
+      const key = `WO_STEP:${s.woStepId}`;
+      const d = drafts[key];
+      map.set(
+        key,
+        hitungPpnBaris({
+          type: "WO_STEP",
+          qty: d?.on ? Number(d.qty) : 0,
+          price: d?.on ? Number(d.price) : 0,
+          ppnIncluded: s.servicePpnIncluded,
+          pemasokPkp: sources.supplierIsPkp,
+          tanggal: billDate,
+          pengaturan: sources.pengaturanPpn,
+        })
+      );
+    }
+    for (const c of sources.cmtClaims) {
+      const key = `CMT_CLAIM:${c.claimId}`;
+      const d = drafts[key];
+      map.set(key, potonganKlaimCmt(d?.on ? Number(d.price) : 0));
+    }
+    return map;
+  }, [sources, woStepsTampil, drafts, billDate]);
+
+  const ringkasan = useMemo(() => {
+    const terpilih: HasilPpnBaris[] = [];
+    for (const [key] of chosen) {
+      const h = ppnPerBaris.get(key);
+      if (h) terpilih.push(h);
+    }
+    return ringkasPpnTagihan(terpilih);
+  }, [chosen, ppnPerBaris]);
+
   const linesValid =
     chosen.length > 0 &&
     chosen.every(([key, d]) => {
@@ -277,7 +334,10 @@ export function NewVendorBillClient({
                           *
                         </span>
                       </TableHead>
-                      <TableHead className="text-right">{t("colAmount")}</TableHead>
+                      <TableHead>{tPpn("colBasis")}</TableHead>
+                      <TableHead className="text-right">{tPpn("colDpp")}</TableHead>
+                      <TableHead className="text-right">{tPpn("colPpn")}</TableHead>
+                      <TableHead className="text-right">{tPpn("colGrandTotal")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -285,6 +345,7 @@ export function NewVendorBillClient({
                       const key = grnKey(i);
                       const d = drafts[key];
                       const terhalang = i.terhalang != null;
+                      const ppn = ppnPerBaris.get(key);
                       return (
                         <TableRow key={key}>
                           <TableCell className="align-top">
@@ -323,6 +384,7 @@ export function NewVendorBillClient({
                               type="number"
                               min={0}
                               max={i.remainingQty}
+                              className="min-w-[100px]"
                               aria-label={`${t("colQty")} ${i.itemName}`}
                               disabled={!d?.on}
                               value={d?.qty ?? ""}
@@ -333,6 +395,7 @@ export function NewVendorBillClient({
                             <Input
                               type="number"
                               min={0}
+                              className="min-w-[120px]"
                               aria-label={`${t("colPrice")} ${i.itemName}`}
                               disabled={!d?.on}
                               value={d?.price ?? ""}
@@ -349,7 +412,17 @@ export function NewVendorBillClient({
                               </>
                             )}
                           </TableCell>
-                          <TableCell className="align-top text-right">{d?.on ? formatIDR(lineTotal(key, d)) : "-"}</TableCell>
+                          <TableCell className="align-top whitespace-nowrap">
+                            {ppn && (
+                              <Badge variant={BASIS_VARIANT[ppn.basis]}>
+                                {tPpn(`basis.${ppn.basis}`)}
+                                {ppn.tarifPersen > 0 ? ` ${ppn.tarifPersen}%` : ""}
+                              </Badge>
+                            )}
+                          </TableCell>
+                          <TableCell className="align-top text-right tabular-nums">{d?.on && ppn ? formatIDR(ppn.dpp) : "-"}</TableCell>
+                          <TableCell className="align-top text-right tabular-nums">{d?.on && ppn ? formatIDR(ppn.ppn) : "-"}</TableCell>
+                          <TableCell className="align-top text-right font-medium tabular-nums">{d?.on && ppn ? formatIDR(ppn.total) : "-"}</TableCell>
                         </TableRow>
                       );
                     })}
@@ -390,13 +463,17 @@ export function NewVendorBillClient({
                           *
                         </span>
                       </TableHead>
-                      <TableHead className="text-right">{t("colAmount")}</TableHead>
+                      <TableHead>{tPpn("colBasis")}</TableHead>
+                      <TableHead className="text-right">{tPpn("colDpp")}</TableHead>
+                      <TableHead className="text-right">{tPpn("colPpn")}</TableHead>
+                      <TableHead className="text-right">{tPpn("colGrandTotal")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {woStepsTampil.map((s) => {
                       const key = `WO_STEP:${s.woStepId}`;
                       const d = drafts[key];
+                      const ppn = ppnPerBaris.get(key);
                       const nama = namaLangkahWo({
                         sequence: s.sequence,
                         serviceTypeName: s.serviceTypeName,
@@ -433,6 +510,7 @@ export function NewVendorBillClient({
                               type="number"
                               min={0}
                               max={s.remainingQty}
+                              className="min-w-[100px]"
                               aria-label={`${t("colQty")} ${s.woDocNumber} ${label}`}
                               disabled={!d?.on}
                               value={d?.qty ?? ""}
@@ -444,6 +522,7 @@ export function NewVendorBillClient({
                               type="number"
                               min={0.01}
                               step="any"
+                              className="min-w-[120px]"
                               aria-label={`${t("colPrice")} ${s.woDocNumber} ${label}`}
                               disabled={!d?.on}
                               value={d?.price ?? ""}
@@ -461,7 +540,17 @@ export function NewVendorBillClient({
                               </>
                             )}
                           </TableCell>
-                          <TableCell className="text-right">{d?.on ? formatIDR(lineTotal(key, d)) : "-"}</TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            {ppn && (
+                              <Badge variant={BASIS_VARIANT[ppn.basis]}>
+                                {tPpn(`basis.${ppn.basis}`)}
+                                {ppn.tarifPersen > 0 ? ` ${ppn.tarifPersen}%` : ""}
+                              </Badge>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">{d?.on && ppn ? formatIDR(ppn.dpp) : "-"}</TableCell>
+                          <TableCell className="text-right tabular-nums">{d?.on && ppn ? formatIDR(ppn.ppn) : "-"}</TableCell>
+                          <TableCell className="text-right font-medium tabular-nums">{d?.on && ppn ? formatIDR(ppn.total) : "-"}</TableCell>
                         </TableRow>
                       );
                     })}
@@ -471,7 +560,7 @@ export function NewVendorBillClient({
             </CardContent>
           </Card>
 
-          {(sources.cmtClaims?.length ?? 0) > 0 && (
+          {sources.cmtClaims.length > 0 && (
             <Card>
               <CardHeader>
                 <CardTitle>{t("cmtClaimsTitle")}</CardTitle>
@@ -521,7 +610,7 @@ export function NewVendorBillClient({
                               onChange={(e) => setDraft(key, { price: e.target.value })}
                             />
                           </TableCell>
-                          <TableCell className="text-right">{d?.on ? formatIDR(lineTotal(key, d)) : "-"}</TableCell>
+                          <TableCell className="text-right">{d?.on ? formatIDR(ppnPerBaris.get(key)?.total ?? 0) : "-"}</TableCell>
                         </TableRow>
                       );
                     })}
@@ -531,15 +620,40 @@ export function NewVendorBillClient({
             </Card>
           )}
 
-          <div className="flex flex-wrap items-center justify-end gap-4">
-            <p className="text-lg font-semibold">
-              {t("totalDicatat")}: {formatIDR(total)}
-            </p>
-            <Button onClick={save} disabled={!canSave}>
-              {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              {t("save")}
-            </Button>
-          </div>
+          <Card>
+            <CardContent className="flex flex-col items-end gap-4 pt-6 sm:flex-row sm:items-end sm:justify-between">
+              <div className="w-full max-w-sm space-y-1.5 text-sm sm:ml-auto">
+                <div className="flex items-center justify-between gap-6">
+                  <span className="text-muted-foreground">{tPpn("subtotalDpp")}</span>
+                  <span className="tabular-nums">{formatIDR(ringkasan.dpp)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-6">
+                  <span className="text-muted-foreground">{tPpn("totalPpn")}</span>
+                  <span className="tabular-nums">{formatIDR(ringkasan.ppn)}</span>
+                </div>
+                {ringkasan.potonganKlaim < 0 && (
+                  <div className="flex items-center justify-between gap-6">
+                    <span className="text-muted-foreground">{tPpn("potonganKlaim")}</span>
+                    <span className="tabular-nums">{formatIDR(ringkasan.potonganKlaim)}</span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-6 border-t pt-2 text-base font-semibold">
+                  <span>{tPpn("grandTotal")}</span>
+                  <span className="tabular-nums">{formatIDR(ringkasan.grandTotal)}</span>
+                </div>
+                {Math.abs(ringkasan.grandTotal - ringkasan.totalDicatat) > 0.005 && (
+                  <div className="flex items-center justify-between gap-6 text-xs text-muted-foreground">
+                    <span>{tPpn("totalDicatatCatatan")}</span>
+                    <span className="tabular-nums">{formatIDR(ringkasan.totalDicatat)}</span>
+                  </div>
+                )}
+              </div>
+              <Button onClick={save} disabled={!canSave}>
+                {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                {t("save")}
+              </Button>
+            </CardContent>
+          </Card>
         </>
       )}
     </div>

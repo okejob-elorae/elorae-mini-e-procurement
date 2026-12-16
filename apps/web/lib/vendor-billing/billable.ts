@@ -1,6 +1,9 @@
+import { ppnIncludedBarisPo } from "./ppn-baris";
 import { prisma, type Prisma } from "@elorae/db";
 import { grnBelumDiproses } from "@/lib/grn/grn-tanpa-po";
 import { formatDateOnlyJakarta } from "@/lib/date-only";
+import { bacaPengaturanPpn } from "@/lib/finance/pajak/ppn-pengaturan";
+import type { PengaturanPpn } from "@/lib/finance/pajak/ppn";
 import { grnLineKey, grnLineSource, invoicedReturnedQty, readGrnLines, readGrnLinesDetail, splitCents } from "./bill-paid-rule";
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -42,6 +45,10 @@ export type BillableGrnItem = {
   recordedPrice: number;
   /** The PO price when the key maps to a PO item. */
   poPrice: number | null;
+  /** The PO item's inclusive/exclusive PPN flag; null for GRNs without a PO. */
+  poPpnIncluded: boolean | null;
+  /** The PO's snapshot PPN rate percent; null for GRNs without a PO or legacy POs. */
+  poPpnRatePercent: number | null;
   ppnMode: "PPN_MASUKAN" | "PPN_MODAL" | "TANPA";
   /** Why the row cannot be billed yet; null = billable. */
   terhalang: null | "MENUNGGU_PEMILIK" | "MENUNGGU_KONFIRMASI";
@@ -360,8 +367,14 @@ export type BillableCmtClaim = {
 export async function listBillableSources(
   supplierId: string,
   db: Db = prisma
-): Promise<{ grnItems: BillableGrnItem[]; woSteps: BillableWoStep[]; cmtClaims: BillableCmtClaim[] }> {
-  const [grns, woSteps, cmtClaimsRaw] = await Promise.all([
+): Promise<{
+  grnItems: BillableGrnItem[];
+  woSteps: BillableWoStep[];
+  cmtClaims: BillableCmtClaim[];
+  supplierIsPkp: boolean | null;
+  pengaturanPpn: PengaturanPpn;
+}> {
+  const [grns, woSteps, cmtClaimsRaw, supplier, pengaturanPpn] = await Promise.all([
     db.gRN.findMany({
       where: {
         supplierId,
@@ -380,7 +393,18 @@ export async function listBillableSources(
         heldForApproval: true,
         requiresNoPoConfirmation: true,
         noPoConfirmedAt: true,
-        po: { select: { docNumber: true, paidAt: true, items: { select: { id: true, itemId: true, variantSku: true, price: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] } } },
+        po: {
+          select: {
+            docNumber: true,
+            paidAt: true,
+            ppnRatePercent: true,
+            ppnMode: true,
+            items: {
+              select: { id: true, itemId: true, variantSku: true, price: true, ppnIncluded: true },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            },
+          },
+        },
       },
       orderBy: [{ grnDate: "asc" }, { docNumber: "asc" }],
     }),
@@ -415,6 +439,8 @@ export async function listBillableSources(
       },
       orderBy: [{ finalizedAt: "asc" }, { docNumber: "asc" }],
     }),
+    db.supplier.findUnique({ where: { id: supplierId }, select: { isPkp: true } }),
+    bacaPengaturanPpn(db),
   ]);
 
   const grnIds = grns.map((g) => g.id);
@@ -476,6 +502,8 @@ export async function listBillableSources(
         remainingQty,
         recordedPrice: k.qty > 0 ? round2(k.dasar / k.qty) : 0,
         poPrice: poItem ? Number(poItem.price) : null,
+        poPpnIncluded: poItem ? ppnIncludedBarisPo(g.po?.ppnMode, poItem.ppnIncluded) : null,
+        poPpnRatePercent: g.po?.ppnRatePercent != null ? Number(g.po.ppnRatePercent) : null,
         ppnMode: k.masukan ? "PPN_MASUKAN" : k.modal ? "PPN_MODAL" : "TANPA",
         terhalang,
       });
@@ -484,6 +512,8 @@ export async function listBillableSources(
 
   return {
     grnItems,
+    supplierIsPkp: supplier?.isPkp ?? null,
+    pengaturanPpn,
     woSteps: woSteps
       .map((s) => {
         const qty = Number(s.qty ?? 0);
