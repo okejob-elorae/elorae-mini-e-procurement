@@ -160,6 +160,7 @@ describe("fanOutAdminNotification", () => {
     ["VENDOR_BILL_PRICE_DIFFERENCE", "vendor_bills:decide_price"],
     ["SUPPLIER_INVOICE_OVERDUE", "vendor_bills:manage"],
     ["GRN_NO_PO_PENDING", "goods_receipts:confirm_no_po"],
+    ["GRN_OVER_RECEIVE_PENDING", "inventory:manage"],
     ["SPG_SCHEDULE_SUBMITTED", "spg_schedules:approve"],
     // The check-in record: entered by spg_attendance:record, checked by spg_attendance:verify (P7e, P61a).
     ["SPG_ATTENDANCE_NEEDED", "spg_attendance:record"],

@@ -46,7 +46,8 @@ export async function batalkanPurchaseOrder(input: {
         id: true,
         docNumber: true,
         status: true,
-        grns: { select: { id: true }, take: 1 },
+        // A receipt the owner rejected brought nothing in, so it does not block the cancellation.
+        grns: { where: { ownerDeclinedAt: null }, select: { id: true }, take: 1 },
         items: { select: { receivedQty: true } },
       },
     });

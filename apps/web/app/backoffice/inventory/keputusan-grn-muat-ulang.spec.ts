@@ -12,7 +12,7 @@ const sumber = readFileSync(path.join(__dirname, "InventoryPageClient.tsx"), "ut
 
 describe("keputusan pemilik atas GRN memuat ulang daftar GRN", () => {
   it("efek daftar GRN ikut bergantung pada pemicu muat ulang", () => {
-    expect(sumber).toContain("[grnPage, grnPageSize, grnSearchDebounced, grnKonfirmasi, grnMuatUlang, tToasts]");
+    expect(sumber).toContain("[grnPage, grnPageSize, grnSearchDebounced, grnKonfirmasi, grnPersetujuan, grnMuatUlang, tToasts]");
   });
 
   it("keputusan pemilik menaikkan pemicu itu, lalu memuat ulang stok dan penyesuaian", () => {

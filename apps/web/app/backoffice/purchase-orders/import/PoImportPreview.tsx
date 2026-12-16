@@ -44,6 +44,8 @@ const ERROR_KEY: Record<PoImportErrorCode, `err.${PoImportErrorCode}`> = {
   VARIANT_NOT_ALLOWED: "err.VARIANT_NOT_ALLOWED",
   UNKNOWN_UOM: "err.UNKNOWN_UOM",
   INCONSISTENT_PO_HEADER: "err.INCONSISTENT_PO_HEADER",
+  PPN_CAMPUR: "err.PPN_CAMPUR",
+  SKU_GANDA_HARGA_SAMA: "err.SKU_GANDA_HARGA_SAMA",
 };
 
 const COLUMN_HEADER = new Map<PoImportColumnKey, string>(PO_IMPORT_COLUMNS.map((c) => [c.key, c.header]));

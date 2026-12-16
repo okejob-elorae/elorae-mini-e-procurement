@@ -9,10 +9,10 @@ import { hitungTotalPo } from "./ppn";
  * "Exclude PPN", dengan tarif yang tercatat di PO), bukan `costValue` retur
  * (harga rata-rata stok): yang kita utangi ke pemasok adalah harga PO.
  *
- * Padanan baris: varian sama (null dan "" dianggap sama); kalau tidak ada,
- * semua baris PO barang itu — dipakai hanya bila harga dan pilihan PPN-nya
- * sama semua. Selain itu tidak ditebak: baris masuk `tanpaPadanan` dan tidak
- * mengurangi utang.
+ * Padanan baris: varian sama (null dan "" dianggap sama). Exact match with the
+ * same PPN flag uses the quantity-weighted average of those PO line prices
+ * even when unit prices differ. Fallback to all item lines (no exact variant)
+ * still refuses when prices or PPN flags differ (`HARGA_VARIAN_BERBEDA`).
  */
 
 type Angka = number | string | { toString(): string };
@@ -22,6 +22,8 @@ export type BarisPoUntukKredit = {
   variantSku: string | null;
   price: Angka;
   ppnIncluded: boolean;
+  /** Ordered qty — weights the average when several exact-match lines differ in price. */
+  qty: Angka;
 };
 
 export type BarisReturUntukKredit = {
@@ -68,6 +70,21 @@ function angka(v: Angka): Decimal | null {
   }
 }
 
+function hargaRataTertimbang(calon: readonly BarisPoUntukKredit[]): Decimal | null {
+  let nilai = new Decimal(0);
+  let bobot = new Decimal(0);
+  for (const p of calon) {
+    const harga = angka(p.price);
+    if (!harga) continue;
+    const qRaw = angka(p.qty);
+    const q = qRaw && qRaw.gt(0) ? qRaw : new Decimal(1);
+    nilai = nilai.plus(harga.mul(q));
+    bobot = bobot.plus(q);
+  }
+  if (bobot.lte(0)) return null;
+  return nilai.div(bobot);
+}
+
 export function hitungKreditRetur(
   barisPo: readonly BarisPoUntukKredit[],
   ppnRatePercent: number | null,
@@ -82,14 +99,46 @@ export function hitungKreditRetur(
     const varianRetur = r.variantSku == null || varian(r.variantSku) === "" ? null : varian(r.variantSku);
     const sebarang = barisPo.filter((p) => p.itemId === r.itemId);
     const persis = sebarang.filter((p) => varian(p.variantSku) === (varianRetur ?? ""));
-    const calon = persis.length > 0 ? persis : sebarang;
+    if (persis.length > 0) {
+      const ppn0 = persis[0]!.ppnIncluded;
+      if (!persis.every((p) => p.ppnIncluded === ppn0)) {
+        tanpaPadanan.push({
+          itemId: r.itemId,
+          variantSku: varianRetur,
+          qty: qty.toNumber(),
+          sebab: "HARGA_VARIAN_BERBEDA",
+        });
+        continue;
+      }
+      const harga = hargaRataTertimbang(persis);
+      if (!harga) {
+        tanpaPadanan.push({
+          itemId: r.itemId,
+          variantSku: varianRetur,
+          qty: qty.toNumber(),
+          sebab: "TIDAK_ADA_DI_PO",
+        });
+        continue;
+      }
+      rincian.push({
+        itemId: r.itemId,
+        variantSku: varianRetur,
+        qty: qty.toNumber(),
+        harga: harga.toNumber(),
+        ppnIncluded: ppn0,
+        nilai: qty.mul(harga).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber(),
+      });
+      continue;
+    }
+
+    const calon = sebarang;
     if (calon.length === 0) {
       tanpaPadanan.push({ itemId: r.itemId, variantSku: varianRetur, qty: qty.toNumber(), sebab: "TIDAK_ADA_DI_PO" });
       continue;
     }
-    const harga0 = angka(calon[0].price) ?? new Decimal(0);
+    const harga0 = angka(calon[0]!.price) ?? new Decimal(0);
     const seragam = calon.every(
-      (p) => (angka(p.price) ?? new Decimal(0)).eq(harga0) && p.ppnIncluded === calon[0].ppnIncluded,
+      (p) => (angka(p.price) ?? new Decimal(0)).eq(harga0) && p.ppnIncluded === calon[0]!.ppnIncluded,
     );
     if (!seragam) {
       tanpaPadanan.push({ itemId: r.itemId, variantSku: varianRetur, qty: qty.toNumber(), sebab: "HARGA_VARIAN_BERBEDA" });
@@ -100,7 +149,7 @@ export function hitungKreditRetur(
       variantSku: varianRetur,
       qty: qty.toNumber(),
       harga: harga0.toNumber(),
-      ppnIncluded: calon[0].ppnIncluded,
+      ppnIncluded: calon[0]!.ppnIncluded,
       nilai: qty.mul(harga0).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber(),
     });
   }

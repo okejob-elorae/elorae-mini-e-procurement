@@ -236,7 +236,7 @@ export function MaterialRollAllocation({
     <div className="space-y-4 border-t pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <Label>Alokasi per roll (opsional)</Label>
+          <Label>Alokasi per roll</Label>
           <p className="text-xs text-muted-foreground">
             {description ?? 'Pilih roll utuh (whole rolls only) per warna dan bahan. Total per bagian minimal sama dengan kebutuhannya.'}
           </p>

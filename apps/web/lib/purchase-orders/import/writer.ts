@@ -25,6 +25,7 @@ export async function createPurchaseOrdersFromImport(
             paymentDueDate: order.paymentDueDate ? parseDateOnly(order.paymentDueDate) ?? null : null,
             notes: order.notes,
             terms: order.terms,
+            ppnMode: order.ppnMode,
             items: order.items,
           },
           userId,

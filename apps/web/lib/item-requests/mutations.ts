@@ -1,6 +1,7 @@
 import { prisma, type Prisma } from "@elorae/db";
 import { generateDocNumber } from "@/lib/docNumber";
 import { createPurchaseOrder } from "@/lib/purchase-orders/mutations";
+import { hargaPo2dp, temukanBarisGanda } from "@/lib/purchase-orders/baris-ganda";
 import { getWoShortages, woMasihButuhBahan, type WoShortage } from "./shortage";
 import { deriveRequestStatus } from "./status";
 
@@ -131,7 +132,7 @@ async function normalizeWoRequests(tx: Prisma.TransactionClient, woId: string) {
     await tx.itemRequestLine.updateMany({ where: { requestId: { in: extraIds }, status: "OPEN" }, data: { status: "CANCELLED" } });
     await refreshHeaders(tx, extraIds);
   }
-  await syncOpenLines(tx, keeper.id, await getUncoveredShortages(tx, woId, await getWoShortages(wo)));
+  await syncOpenLines(tx, keeper.id, await getUncoveredShortages(tx, woId, await getWoShortages(wo, tx)));
 }
 
 /**
@@ -189,6 +190,48 @@ function resolveRequestGap(gap: WoShortage[], overrides: RequestLineOverride[] |
   return out;
 }
 
+async function createOpenRequest(
+  tx: Prisma.TransactionClient,
+  wo: { id: string; docNumber: string; targetDate: Date | null },
+  userId: string,
+  wanted: WoShortage[],
+) {
+  const docNumber = await generateDocNumber("ITEMREQ", tx);
+  return tx.itemRequest.create({
+    data: {
+      docNumber,
+      sourceWoId: wo.id,
+      neededBy: wo.targetDate,
+      notes: `Kekurangan bahan ${wo.docNumber}`,
+      createdById: userId,
+      lines: { create: wanted.map((s) => ({ itemId: s.itemId, qty: s.shortage, uomId: s.uomId })) },
+    },
+    select: { id: true, docNumber: true },
+  });
+}
+
+/**
+ * Terbitkan (#576): short accessories do not hold the WO back, so its uncovered gap must be with
+ * purchasing from that moment. Brings the OPEN request up to date, or creates one when the WO has
+ * none. A material purchasing cancelled for this WO is not asked for again; the WO page still
+ * offers it by hand. Returns the new request, null when none was needed. Runs in the caller's
+ * transaction, with the WO row already locked.
+ */
+export async function ensureRequestForWo(tx: Prisma.TransactionClient, woId: string, userId: string) {
+  await normalizeWoRequests(tx, woId);
+  const wo = await tx.workOrder.findUnique({ where: { id: woId }, select: woSelect });
+  if (!wo || !woMasihButuhBahan(wo.status)) return null;
+  if ((await tx.itemRequest.count({ where: { sourceWoId: woId, status: "OPEN" } })) > 0) return null;
+  const cancelled = await tx.itemRequestLine.findMany({
+    where: { status: "CANCELLED", request: { sourceWoId: woId } },
+    select: { itemId: true },
+  });
+  const skip = new Set(cancelled.map((l) => l.itemId));
+  const gap = (await getUncoveredShortages(tx, woId, await getWoShortages(wo, tx))).filter((g) => !skip.has(g.itemId));
+  if (gap.length === 0) return null;
+  return createOpenRequest(tx, { id: woId, ...wo }, userId, gap);
+}
+
 /**
  * One request per WO that still needs materials, a line per short material not already on order.
  * Idempotent: an OPEN request for the WO is brought up to date and returned instead of a second one.
@@ -208,7 +251,7 @@ export async function createRequestFromWo(
       throw new ItemRequestError("Request Item hanya bisa dibuat dari WO yang masih membutuhkan bahan");
     }
 
-    const gap = await getUncoveredShortages(tx, woId, await getWoShortages(wo));
+    const gap = await getUncoveredShortages(tx, woId, await getWoShortages(wo, tx));
     const wanted = resolveRequestGap(gap, lines);
     const existing = await tx.itemRequest.findFirst({
       where: { sourceWoId: woId, status: "OPEN" },
@@ -220,18 +263,7 @@ export async function createRequestFromWo(
     }
     if (wanted.length === 0) throw new ItemRequestError("Tidak ada kekurangan bahan yang belum dipesan untuk WO ini");
 
-    const docNumber = await generateDocNumber("ITEMREQ", tx);
-    const request = await tx.itemRequest.create({
-      data: {
-        docNumber,
-        sourceWoId: woId,
-        neededBy: wo.targetDate,
-        notes: `Kekurangan bahan ${wo.docNumber}`,
-        createdById: userId,
-        lines: { create: wanted.map((s) => ({ itemId: s.itemId, qty: s.shortage, uomId: s.uomId })) },
-      },
-      select: { id: true, docNumber: true },
-    });
+    const request = await createOpenRequest(tx, { id: woId, ...wo }, userId, wanted);
     return { ...request, created: true };
   });
 }
@@ -325,11 +357,9 @@ function resolveConvertQty(lineId: string, requestQty: number, qtys?: Record<str
   if (!(raw > 0) || !Number.isFinite(raw)) {
     throw new ItemRequestError("Qty PO harus lebih dari 0");
   }
-  const qty = Math.min(Math.round(raw * 100) / 100, requestQty);
+  // #588: PO qty may exceed the request; no ceiling. Partial buy still splits below.
+  const qty = Math.round(raw * 100) / 100;
   if (!(qty > 0)) throw new ItemRequestError("Qty PO harus lebih dari 0");
-  if (raw > requestQty + 1e-9) {
-    throw new ItemRequestError(`Qty PO tidak boleh melebihi qty request (${requestQty})`);
-  }
   return qty;
 }
 
@@ -365,6 +395,7 @@ export async function convertLinesToPo(input: ConvertInput, userId: string) {
           variantSku: true,
           qty: true,
           uomId: true,
+          item: { select: { sku: true } },
           request: { select: { docNumber: true, sourceWo: { select: { docNumber: true, status: true } } } },
         },
         orderBy: { createdAt: "asc" },
@@ -382,11 +413,30 @@ export async function convertLinesToPo(input: ConvertInput, userId: string) {
         line: l,
         qty: resolveConvertQty(l.id, Number(l.qty), input.qtys),
       }));
+      // #593: same SKU at the same price is refused, never merged silently; a different price is
+      // allowed here and confirmed when the PO is submitted.
+      const { hargaSama } = temukanBarisGanda(
+        poQtys.map(({ line: l }, idx) => ({
+          itemId: l.itemId,
+          variantSku: l.variantSku,
+          price: input.prices[l.id] ?? 0,
+          baris: idx + 1,
+          label: l.variantSku?.trim() || l.item.sku,
+        })),
+      );
+      if (hargaSama.length > 0) {
+        const p = hargaSama[0]!;
+        const dok = [...new Set([p.barisA, p.barisB].map((b) => poQtys[b - 1]!.line.request.docNumber))].join(" dan ");
+        throw new ItemRequestError(
+          `SKU ${p.label} terpilih dua kali dengan harga sama (${dok}). Buat PO-nya terpisah, atau pilih satu baris dan naikkan qty-nya.`,
+        );
+      }
       const po = await createPurchaseOrder(
         {
           supplierId: input.supplierId,
           etaDate: input.etaDate ?? undefined,
           notes: `Dari ${[...new Set(lines.map((l) => l.request.docNumber))].join(", ")}`,
+          ppnMode: "INCLUSIVE",
           items: poQtys.map(({ line: l, qty }) => ({
             itemId: l.itemId,
             variantSku: l.variantSku || undefined,
@@ -412,7 +462,8 @@ export async function convertLinesToPo(input: ConvertInput, userId: string) {
           (i) =>
             i.itemId === line.itemId &&
             (i.variantSku ?? "") === (line.variantSku ?? "") &&
-            Number(i.qty) === qty,
+            Number(i.qty) === qty &&
+            hargaPo2dp(Number(i.price)) === hargaPo2dp(input.prices[line.id] ?? 0),
         );
         const poItem = at >= 0 ? unused.splice(at, 1)[0] : null;
         await tx.itemRequestLine.update({

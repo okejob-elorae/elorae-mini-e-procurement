@@ -96,8 +96,20 @@ export function PoBaruClient({ dariTahap, tahapHilang }: { dariTahap: IsiPoDariT
     try {
       const hasil = await createPO(data, session.user.id);
       if (!hasil.ok) {
-        // Tahapnya dihapus sejak formulir dibuka: lepas tahap lalu simpan lagi.
-        toast.error(tPO("tahap.errTahapTidakAda"));
+        if (hasil.code === "TAHAP_TIDAK_ADA") {
+          toast.error(tPO("tahap.errTahapTidakAda"));
+        } else if (hasil.code === "PPN_CAMPUR") {
+          toast.error(tPO("form.errPpnCampur"));
+        } else if (hasil.code === "SKU_GANDA_HARGA_SAMA") {
+          const p = hasil.pasangan[0];
+          toast.error(
+            p
+              ? tPO("form.errSkuGandaHargaSama", { a: p.barisA, b: p.barisB, sku: p.label })
+              : tPO("createFailed"),
+          );
+        } else {
+          toast.error(tPO("createFailed"));
+        }
         return;
       }
       toast.success(tPO("toastCreated"));

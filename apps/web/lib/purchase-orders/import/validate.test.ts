@@ -69,7 +69,7 @@ function makeRow(overrides: Partial<PoImportRow> = {}): PoImportRow {
 }
 
 describe("validatePoImport", () => {
-  it("groups rows by poGroup, resolves master references case-insensitively, defaults UOM & PPN, and calculates totals", () => {
+  it("rejects mixed PPN in one group (PPN_CAMPUR)", () => {
     const rows = [
       makeRow({
         row: 2,
@@ -98,6 +98,40 @@ describe("validatePoImport", () => {
         notes: "Kain batch A",
       }),
     ];
+    const res = validatePoImport(rows, makeLookups(), 11);
+    expect(res.plan).toBeNull();
+    expect(res.errors.some((e) => e.code === "PPN_CAMPUR")).toBe(true);
+  });
+
+  it("groups rows with one PPN mode and calculates totals", () => {
+    const rows = [
+      makeRow({
+        row: 2,
+        poGroup: "PO-1",
+        supplierCode: "sup-001",
+        itemSku: "fab-001",
+        variantSku: "fab-001-mrh",
+        qty: 12,
+        price: 85_000,
+        uomCode: "",
+        ppnIncluded: "Tidak",
+        etaDate: "2026-12-20",
+        notes: "Kain batch A",
+      }),
+      makeRow({
+        row: 3,
+        poGroup: "po-1",
+        supplierCode: "SUP-001",
+        itemSku: "ACC-001",
+        variantSku: "",
+        qty: 10,
+        price: 50_000,
+        uomCode: "PCS",
+        ppnIncluded: "Tidak",
+        etaDate: "2026-12-20",
+        notes: "Kain batch A",
+      }),
+    ];
 
     const res = validatePoImport(rows, makeLookups(), 11);
     expect(res.errors).toEqual([]);
@@ -107,7 +141,7 @@ describe("validatePoImport", () => {
 
     const order = res.plan!.orders[0];
     expect(order.supplierId).toBe("sup_1");
-    expect(order.paymentTermsDays).toBeUndefined(); // inherits supplier default in createPurchaseOrder
+    expect(order.ppnMode).toBe("EXCLUSIVE");
     expect(order.items[0]).toEqual({
       itemId: "item_fab",
       variantSku: "FAB-001-MRH",
@@ -122,15 +156,15 @@ describe("validatePoImport", () => {
       variantSku: undefined,
       qty: 10,
       price: 50_000,
-      ppnIncluded: true,
+      ppnIncluded: false,
       uomId: "uom_pcs",
       notes: undefined,
     });
 
-    // 12 * 85,000 (excl. 11% PPN = 112,200) + 10 * 50,000 (incl. PPN) = subtotal 1,520,000, tax 112,200, grand 1,632,200
+    // Both exclusive: subtotal 1,520,000; tax floor(1,520,000 * 11%) = 167,200; grand 1,687,200
     expect(res.preview[0].subtotal).toBe(1_520_000);
-    expect(res.preview[0].taxAmount).toBe(112_200);
-    expect(res.preview[0].grandTotal).toBe(1_632_200);
+    expect(res.preview[0].taxAmount).toBe(167_200);
+    expect(res.preview[0].grandTotal).toBe(1_687_200);
     expect(res.preview[0].paymentTermsDays).toBe(30);
   });
 

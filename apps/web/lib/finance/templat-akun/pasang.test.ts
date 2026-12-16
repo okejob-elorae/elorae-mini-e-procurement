@@ -3,7 +3,7 @@ import { prisma, type Prisma } from "@elorae/db";
 import { POSTING_ROLES } from "@/lib/constants/journal-roles";
 import { ID_JEJAK_TEMPLAT, JEJAK_TEMPLAT_AKUN, bacaKeadaanBagan, pasangTemplatDalamTx } from "./pasang";
 import { rencanaPasangTemplat } from "./rencana";
-import type { AkunTemplat } from "./templat";
+import { PERAN_TANPA_AKUN_TEMPLAT, type AkunTemplat } from "./templat";
 
 /*
  * Pemasang templat dijalankan di dalam transaksi yang SELALU dibatalkan di
@@ -50,8 +50,8 @@ d("pasangTemplatDalamTx (basis data uji, transaksi dibatalkan)", () => {
 
       // Pemetaan lama tidak tersentuh.
       for (const [peran, akunId] of sebelum) expect(sesudah.get(peran), peran).toBe(akunId);
-      // Setiap peran kini terpetakan, kecuali yang dilaporkan konflik.
-      const terhalang = new Set(pertama.rencana.konflik.flatMap((k) => k.peran));
+      // Setiap peran kini terpetakan, kecuali yang dilaporkan konflik atau yang akunnya belum diputuskan.
+      const terhalang = new Set([...pertama.rencana.konflik.flatMap((k) => k.peran), ...PERAN_TANPA_AKUN_TEMPLAT]);
       for (const peran of POSTING_ROLES) {
         if (!terhalang.has(peran)) expect(sesudah.has(peran), peran).toBe(true);
       }

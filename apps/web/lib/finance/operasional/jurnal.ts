@@ -1145,7 +1145,7 @@ export function postJurnalReturPemasok(returnId: string, postedById: string, cli
       if (angka(grn?.ppnAmount) > 0 && r.poId) {
         const po = await client.purchaseOrder.findUnique({
           where: { id: r.poId },
-          select: { ppnRatePercent: true, items: { select: { itemId: true, variantSku: true, price: true, ppnIncluded: true } } },
+          select: { ppnRatePercent: true, items: { select: { itemId: true, variantSku: true, price: true, ppnIncluded: true, qty: true } } },
         });
         if (po) {
           const h = hitungKreditRetur(
