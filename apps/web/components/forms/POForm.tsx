@@ -27,17 +27,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Plus, Trash2, Loader2, AlertTriangle, WifiOff, Factory, X, Undo2 } from 'lucide-react';
+import { Plus, Trash2, Loader2, AlertTriangle, WifiOff, Factory, X, Undo2, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import type { z } from 'zod';
 import { isOnline } from '@/lib/offline/sync';
@@ -55,6 +47,7 @@ import {
 } from '@/lib/purchase-orders/kebutuhan-tahap';
 import { jumlahRoll } from '@/lib/purchase-orders/rincian-warna';
 import { opsiVarianWarna, tcxDariLabel } from '@/lib/purchase-orders/varian-warna';
+import { filterPoLineItems } from '@/lib/purchase-orders/filter-line-items';
 import { hexPantoneAction } from '@/app/actions/po-varian-warna';
 import { PanelKebutuhanTahap } from '@/components/forms/po/PanelKebutuhanTahap';
 import { AlatMassalPo } from '@/components/forms/po/AlatMassalPo';
@@ -401,10 +394,13 @@ export function POForm({
   }, [lineItems, setValue]);
 
   const addLineItem = () => {
+    if (searchQuery.trim()) {
+      setSearchQuery('');
+    }
     setLineItems([
       ...lineItems,
       {
-        id: `line-${Date.now()}`,
+        id: `line-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         itemId: '',
         variantSku: undefined,
         qty: 0,
@@ -513,6 +509,8 @@ export function POForm({
       variantSku: k === 0 ? asal.variantSku : undefined,
     }));
     setLineItems([...lineItems.slice(0, i), ...baru, ...lineItems.slice(i + 1)]);
+    // Baris baru belum berwarna, jadi pencarian yang sedang aktif bisa menyembunyikannya.
+    setSearchQuery('');
     toast.success(tRincian('toastHitungWarna', { n: bagian.length }));
   };
 
@@ -585,14 +583,27 @@ export function POForm({
     return temukanBarisGanda(baris);
   }, [lineItems, items]);
 
-  const filteredItems = items.filter(
-    (item) =>
-      item.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.nameId.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.nameEn.toLowerCase().includes(searchQuery.toLowerCase())
+  const getItemDisplayName = (item: Item) => (locale === 'en' ? item.nameEn : item.nameId);
+
+  const itemsById = useMemo(
+    () => new Map(items.map((item) => [item.id, item])),
+    [items]
   );
 
-  const getItemDisplayName = (item: Item) => (locale === 'en' ? item.nameEn : item.nameId);
+  const itemPickerOptions = useMemo(
+    () =>
+      items.map((item) => ({
+        value: item.id,
+        label: `${item.sku} - ${locale === 'en' ? item.nameEn : item.nameId}`,
+        keywords: `${item.sku} ${item.nameId} ${item.nameEn}`,
+      })),
+    [items, locale]
+  );
+
+  const visibleLineItems = useMemo(
+    () => filterPoLineItems(lineItems, itemsById, searchQuery),
+    [lineItems, itemsById, searchQuery]
+  );
 
   const tolakHargaSama = () => {
     const p = barisGanda.hargaSama[0];
@@ -946,20 +957,41 @@ export function POForm({
               {errors.items.message}
             </p>
           )}
-          <div className="flex justify-between items-center">
-            <div className="flex-1 max-w-sm">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative flex-1 max-w-md">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
-                placeholder={tPlaceholders('cariBarangSkuNama')}
-                aria-label={tPlaceholders('cariBarangSkuNama')}
+                placeholder={tf('cariBarisPo')}
+                aria-label={tf('cariBarisPo')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                className={searchQuery ? 'pl-9 pr-9' : 'pl-9'}
               />
+              {searchQuery ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2"
+                  onClick={() => setSearchQuery('')}
+                  aria-label={tf('hapusPencarian')}
+                  title={tf('hapusPencarian')}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              ) : null}
             </div>
-            <Button type="button" variant="outline" size="sm" onClick={addLineItem}>
+            <Button type="button" variant="outline" size="sm" onClick={addLineItem} className="self-start sm:self-auto">
               <Plus className="h-4 w-4 mr-2" />
               {tf('tambahBarang')}
             </Button>
           </div>
+
+          {searchQuery.trim() ? (
+            <p className="text-xs text-muted-foreground">
+              {tf('menampilkanBaris', { shown: visibleLineItems.length, total: lineItems.length })}
+            </p>
+          ) : null}
 
           <AlatMassalPo
             onQtySemua={(n) => isiSemuaBaris('qty', n)}
@@ -967,60 +999,97 @@ export function POForm({
             onBagiRata={kebutuhanAktif ? bagiRataKebutuhan : undefined}
           />
 
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{tf('colBarang')}</TableHead>
-                  <TableHead>{tf('colVarian')}</TableHead>
-                  <TableHead>{tf('colQty')}</TableHead>
-                  <TableHead>{tf('colSatuan')}</TableHead>
-                  <TableHead className="text-right">{tRincian('colRoll')}</TableHead>
-                  <TableHead>{tf('colHarga')}</TableHead>
-                  <TableHead className="text-right">{tf('colTotal')}</TableHead>
-                  <TableHead>{tf('colCatatan')}</TableHead>
-                  <TableHead className="w-20">
-                    <span className="sr-only">{tf('colAksi')}</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {lineItems.map((lineItem) => {
-                  const selectedItem = items.find((i) => i.id === lineItem.itemId);
-                  const lineTotal = calculateLineTotal(lineItem.qty, lineItem.price);
-                  const variantOpts = variantSelectOptions(parseItemVariants(selectedItem?.variants));
-                  const bahan = bahanNonJadi(selectedItem) ? selectedItem : null;
-                  const warnaOpts = bahan ? opsiVarianWarna(bahan.variants) : [];
-                  const roll = jumlahRoll(lineItem.qty, selectedItem?.kgPerRoll, selectedItem?.uom.code);
-                  const swatchTerpilih = warnaOpts.find((o) => o.sku === lineItem.variantSku)?.pantone ?? null;
+          {visibleLineItems.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-8 text-center">
+              <p className="text-sm text-muted-foreground">{tf('barisTidakDitemukan')}</p>
+              <Button type="button" variant="outline" size="sm" onClick={() => setSearchQuery('')}>
+                {tf('resetPencarian')}
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {visibleLineItems.map(({ line: lineItem, index }) => {
+                const selectedItem = itemsById.get(lineItem.itemId);
+                const lineTotal = calculateLineTotal(lineItem.qty, lineItem.price);
+                const variantOpts = variantSelectOptions(parseItemVariants(selectedItem?.variants));
+                const bahan = bahanNonJadi(selectedItem) ? selectedItem : null;
+                const warnaOpts = bahan ? opsiVarianWarna(bahan.variants) : [];
+                const roll = jumlahRoll(lineItem.qty, selectedItem?.kgPerRoll, selectedItem?.uom.code);
+                const swatchTerpilih = warnaOpts.find((o) => o.sku === lineItem.variantSku)?.pantone ?? null;
+                const qtyId = `po-qty-${lineItem.id}`;
+                const priceId = `po-price-${lineItem.id}`;
+                const notesId = `po-notes-${lineItem.id}`;
 
-                  return (
-                    <TableRow key={lineItem.id}>
-                      <TableCell>
+                return (
+                  <div
+                    key={lineItem.id}
+                    className="rounded-lg border bg-card p-3 sm:p-4 space-y-3"
+                  >
+                    {/* Baris atas: nomor, barang, varian, aksi */}
+                    <div className="flex flex-col gap-3 md:flex-row md:items-start">
+                      <div className="flex items-center justify-between md:hidden">
+                        <span className="text-xs font-medium text-muted-foreground">
+                          {tf('nomorBaris', { n: index + 1 })}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {bahan ? (
+                            <HitungWarnaPopover
+                              namaBahan={getItemDisplayName(bahan)}
+                              satuan={bahan.uom.code}
+                              qtyAwal={lineItem.qty}
+                              onBuat={(bagian) => pecahPerWarna(lineItem.id, bagian)}
+                            />
+                          ) : null}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => removeLineItem(lineItem.id)}
+                            aria-label={tf('hapusBaris')}
+                            title={tf('hapusBaris')}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div className="hidden md:flex md:h-9 md:w-8 md:shrink-0 md:items-center md:justify-center md:mt-5">
+                        <span className="text-xs font-medium tabular-nums text-muted-foreground">
+                          #{index + 1}
+                        </span>
+                      </div>
+
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <Label className="text-xs text-muted-foreground">{tf('colBarang')}</Label>
                         <SearchableCombobox
-                          options={filteredItems.map((item) => ({
-                            value: item.id,
-                            label: `${item.sku} - ${getItemDisplayName(item)}`,
-                          }))}
+                          options={itemPickerOptions}
                           value={lineItem.itemId}
                           onValueChange={(value) => updateLineItem(lineItem.id, 'itemId', value)}
                           placeholder={tPlaceholders('pilihBarang')}
                           searchPlaceholder={tPlaceholders('cariBarang')}
-                          triggerClassName="max-w-[16rem] min-w-0"
+                          aria-label={[`${tf('colBarang')} #${index + 1}`, selectedItem && `${selectedItem.sku} - ${selectedItem.nameId}`].filter(Boolean).join(', ')}
+                          triggerClassName="w-full min-w-0"
+                          contentClassName="w-[min(32rem,calc(100vw-2rem))]"
+                          truncateOptions={false}
                         />
-                      </TableCell>
-                      <TableCell className="min-w-[10rem] max-w-[16rem]">
+                      </div>
+
+                      <div className="w-full md:w-64 lg:w-72 shrink-0 space-y-1">
+                        <Label className="text-xs text-muted-foreground">{tf('colVarian')}</Label>
                         {bahan ? (
                           warnaOpts.length === 0 ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => bukaWarnaBaru(lineItem.id, bahan.id)}
-                            >
-                              <Plus className="mr-1 h-4 w-4" />
-                              {tRincian('tambahWarna')}
-                            </Button>
+                            <div>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-9 w-full"
+                                onClick={() => bukaWarnaBaru(lineItem.id, bahan.id)}
+                              >
+                                <Plus className="mr-1 h-4 w-4" />
+                                {tRincian('tambahWarna')}
+                              </Button>
+                            </div>
                           ) : (
                             <div className="flex items-center gap-2">
                               {swatchPantone(swatchTerpilih) ? (
@@ -1040,7 +1109,7 @@ export function POForm({
                                   updateLineItem(lineItem.id, 'variantSku', v === '__none__' ? undefined : v);
                                 }}
                               >
-                                <SelectTrigger className="w-full max-w-[14rem]">
+                                <SelectTrigger className="w-full">
                                   <SelectValue placeholder={tf('colVarian')} />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -1065,7 +1134,7 @@ export function POForm({
                             </div>
                           )
                         ) : variantOpts.length === 0 ? (
-                          <span className="text-sm text-muted-foreground">—</span>
+                          <div className="flex h-9 items-center text-sm text-muted-foreground">—</div>
                         ) : (
                           <Select
                             value={lineItem.variantSku?.trim() ? lineItem.variantSku : '__none__'}
@@ -1077,7 +1146,7 @@ export function POForm({
                               )
                             }
                           >
-                            <SelectTrigger className="w-full max-w-[14rem]">
+                            <SelectTrigger className="w-full">
                               <SelectValue placeholder={tf('colVarian')} />
                             </SelectTrigger>
                             <SelectContent>
@@ -1090,9 +1159,38 @@ export function POForm({
                             </SelectContent>
                           </Select>
                         )}
-                      </TableCell>
-                      <TableCell>
+                      </div>
+
+                      <div className="hidden md:flex md:items-center md:justify-end md:gap-1 md:shrink-0 md:mt-5">
+                        {bahan ? (
+                          <HitungWarnaPopover
+                            namaBahan={getItemDisplayName(bahan)}
+                            satuan={bahan.uom.code}
+                            qtyAwal={lineItem.qty}
+                            onBuat={(bagian) => pecahPerWarna(lineItem.id, bagian)}
+                          />
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => removeLineItem(lineItem.id)}
+                          aria-label={tf('hapusBaris')}
+                          title={tf('hapusBaris')}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    {/* Baris bawah: qty, satuan/roll, harga, total, catatan */}
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-12 items-end md:pl-11">
+                      <div className="space-y-1 lg:col-span-2">
+                        <Label htmlFor={qtyId} className="text-xs text-muted-foreground">
+                          {tf('colQty')}
+                        </Label>
                         <Input
+                          id={qtyId}
                           type="number"
                           step="0.01"
                           min="0"
@@ -1105,18 +1203,30 @@ export function POForm({
                             )
                           }
                           placeholder="0.00"
+                          className="min-w-[5.5rem] tabular-nums"
                         />
-                      </TableCell>
-                      <TableCell>
-                        <span className="text-sm text-muted-foreground">
-                          {selectedItem?.uom.code || '-'}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-right text-sm tabular-nums text-muted-foreground">
-                        {roll == null ? '—' : roll.toLocaleString('id-ID')}
-                      </TableCell>
-                      <TableCell>
+                      </div>
+
+                      <div className="space-y-1 lg:col-span-2">
+                        <Label className="text-xs text-muted-foreground">
+                          {roll == null ? tf('colSatuan') : `${tf('colSatuan')} · ${tRincian('colRoll')}`}
+                        </Label>
+                        <div className="flex h-9 items-center gap-1.5 rounded-md border border-transparent bg-muted/40 px-2.5 text-sm text-muted-foreground tabular-nums">
+                          <span>{selectedItem?.uom.code || '-'}</span>
+                          {roll != null ? (
+                            <span className="text-xs">
+                              · {roll.toLocaleString('id-ID')} {tRincian('colRoll').toLowerCase()}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1 lg:col-span-2">
+                        <Label htmlFor={priceId} className="text-xs text-muted-foreground">
+                          {tf('colHarga')}
+                        </Label>
                         <Input
+                          id={priceId}
                           type="number"
                           step="0.01"
                           min="0"
@@ -1129,48 +1239,47 @@ export function POForm({
                             )
                           }
                           placeholder="0.00"
+                          className="min-w-[6.5rem] tabular-nums"
                         />
-                      </TableCell>
-                      <TableCell className="text-right font-medium">
-                        Rp {lineTotal.toLocaleString('id-ID')}
-                      </TableCell>
-                      <TableCell>
+                      </div>
+
+                      <div className="space-y-1 lg:col-span-2">
+                        <Label className="text-xs text-muted-foreground block lg:text-right">
+                          {tf('colTotal')}
+                        </Label>
+                        <div className="flex h-9 items-center lg:justify-end font-medium tabular-nums whitespace-nowrap text-sm">
+                          Rp {lineTotal.toLocaleString('id-ID')}
+                        </div>
+                      </div>
+
+                      <div className="col-span-2 space-y-1 sm:col-span-4 lg:col-span-4">
+                        <Label htmlFor={notesId} className="text-xs text-muted-foreground">
+                          {tf('colCatatan')}
+                        </Label>
                         <Input
+                          id={notesId}
                           value={lineItem.notes || ''}
                           onChange={(e) =>
                             updateLineItem(lineItem.id, 'notes', e.target.value)
                           }
                           placeholder={tPlaceholders('optional')}
                         />
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center justify-end">
-                          {bahan ? (
-                            <HitungWarnaPopover
-                              namaBahan={getItemDisplayName(bahan)}
-                              satuan={bahan.uom.code}
-                              qtyAwal={lineItem.qty}
-                              onBuat={(bagian) => pecahPerWarna(lineItem.id, bagian)}
-                            />
-                          ) : null}
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => removeLineItem(lineItem.id)}
-                            aria-label={tf('hapusBaris')}
-                            title={tf('hapusBaris')}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {lineItems.length >= 5 ? (
+            <div className="flex justify-start">
+              <Button type="button" variant="outline" size="sm" onClick={addLineItem}>
+                <Plus className="h-4 w-4 mr-2" />
+                {tf('tambahBarang')}
+              </Button>
+            </div>
+          ) : null}
 
           {barisGanda.hargaSama.length > 0 && (
             <Alert variant="destructive">
