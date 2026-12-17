@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parsePoImportPayload, validatePoImport, type PoImportLookups } from "./validate";
 import type { PoImportRow } from "./types";
+import { skuMatchKey } from "@/lib/items/sku-match-key";
 
 function makeLookups(): PoImportLookups {
   return {
@@ -44,12 +45,14 @@ function makeLookups(): PoImportLookups {
       ["pcs", { id: "uom_pcs", code: "PCS" }],
       ["roll", { id: "uom_roll", code: "ROLL" }],
     ]),
+    existingDocNumbers: new Set(),
   };
 }
 
 function makeRow(overrides: Partial<PoImportRow> = {}): PoImportRow {
   return {
     row: 2,
+    docNumber: "PO/2026/0001",
     poGroup: "PO-1",
     supplierCode: "SUP-001",
     itemSku: "ACC-001",
@@ -66,6 +69,10 @@ function makeRow(overrides: Partial<PoImportRow> = {}): PoImportRow {
     lineNotes: "",
     ...overrides,
   };
+}
+
+function makeLookupsWithDocs(...docs: string[]): PoImportLookups {
+  return { ...makeLookups(), existingDocNumbers: new Set(docs.map(skuMatchKey)) };
 }
 
 describe("validatePoImport", () => {
@@ -140,6 +147,8 @@ describe("validatePoImport", () => {
     expect(res.plan?.orders).toHaveLength(1);
 
     const order = res.plan!.orders[0];
+    expect(order.docNumber).toBe("PO/2026/0001");
+    expect(res.preview[0].docNumber).toBe("PO/2026/0001");
     expect(order.supplierId).toBe("sup_1");
     expect(order.ppnMode).toBe("EXCLUSIVE");
     expect(order.items[0]).toEqual({
@@ -170,11 +179,11 @@ describe("validatePoImport", () => {
 
   it("strictly rejects unknown or inactive suppliers, items, variants, and UOMs (never creates on-the-fly)", () => {
     const rows = [
-      makeRow({ row: 2, poGroup: "PO-A", supplierCode: "SUP-NEW", itemSku: "ITEM-NEW", uomCode: "BOX" }),
-      makeRow({ row: 3, poGroup: "PO-B", supplierCode: "SUP-OLD", itemSku: "ITEM-OFF" }),
-      makeRow({ row: 4, poGroup: "PO-C", supplierCode: "SUP-001", itemSku: "FAB-001", variantSku: "" }),
-      makeRow({ row: 5, poGroup: "PO-D", supplierCode: "SUP-001", itemSku: "FAB-001", variantSku: "FAB-001-UNK" }),
-      makeRow({ row: 6, poGroup: "PO-E", supplierCode: "SUP-001", itemSku: "ACC-001", variantSku: "EXTRA-VAR" }),
+      makeRow({ row: 2, docNumber: "PO/A", poGroup: "PO-A", supplierCode: "SUP-NEW", itemSku: "ITEM-NEW", uomCode: "BOX" }),
+      makeRow({ row: 3, docNumber: "PO/B", poGroup: "PO-B", supplierCode: "SUP-OLD", itemSku: "ITEM-OFF" }),
+      makeRow({ row: 4, docNumber: "PO/C", poGroup: "PO-C", supplierCode: "SUP-001", itemSku: "FAB-001", variantSku: "" }),
+      makeRow({ row: 5, docNumber: "PO/D", poGroup: "PO-D", supplierCode: "SUP-001", itemSku: "FAB-001", variantSku: "FAB-001-UNK" }),
+      makeRow({ row: 6, docNumber: "PO/E", poGroup: "PO-E", supplierCode: "SUP-001", itemSku: "ACC-001", variantSku: "EXTRA-VAR" }),
     ];
 
     const res = validatePoImport(rows, makeLookups(), 11);
@@ -236,5 +245,49 @@ describe("validatePoImport", () => {
     expect(parsePoImportPayload("not-an-array")).toBeNull();
     expect(parsePoImportPayload([{ row: 1 }])).toBeNull();
     expect(parsePoImportPayload([makeRow()])).toHaveLength(1);
+  });
+
+  it("allows a blank No. PO, rejects duplicates in-file and against existing Daftar PO", () => {
+    const blank = validatePoImport(
+      [makeRow({ docNumber: "", poGroup: "G1" }), makeRow({ row: 3, docNumber: "", poGroup: "G2" })],
+      makeLookups(),
+      11,
+    );
+    expect(blank.errors).toEqual([]);
+    expect(blank.plan?.orders.map((o) => o.docNumber)).toEqual(["", ""]);
+
+    const halfFilled = validatePoImport(
+      [makeRow({ docNumber: "PO/X" }), makeRow({ row: 3, docNumber: "", price: 6000 })],
+      makeLookups(),
+      11,
+    );
+    expect(halfFilled.errors.map((e) => `${e.row}:${e.column}:${e.code}`)).toEqual([
+      "3:docNumber:INCONSISTENT_PO_HEADER",
+    ]);
+
+    const clash = validatePoImport(
+      [
+        makeRow({ row: 2, docNumber: "PO/2026/0007", poGroup: "G1" }),
+        makeRow({ row: 3, docNumber: "po/2026/0007", poGroup: "G2", itemSku: "ACC-001" }),
+      ],
+      makeLookups(),
+      11,
+    );
+    expect(clash.errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "DUPLICATE_DOC_NUMBER", column: "docNumber", detail: "2" }),
+      ]),
+    );
+
+    const exists = validatePoImport(
+      [makeRow({ docNumber: "PO/2026/0007" })],
+      makeLookupsWithDocs("PO/2026/0007"),
+      11,
+    );
+    expect(exists.errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "DOC_NUMBER_EXISTS", detail: "PO/2026/0007" }),
+      ]),
+    );
   });
 });

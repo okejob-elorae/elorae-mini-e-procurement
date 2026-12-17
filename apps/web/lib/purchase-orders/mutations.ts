@@ -40,6 +40,14 @@ export type OfflinePOCreatePayload = {
   }>;
 };
 
+export class PurchaseOrderDocNumberExistsError extends Error {
+  readonly code = "DOC_NUMBER_EXISTS" as const;
+  constructor(readonly docNumber: string) {
+    super(`Purchase order docNumber already exists: ${docNumber}`);
+    this.name = "PurchaseOrderDocNumberExistsError";
+  }
+}
+
 export type KodeTolakTulisPo =
   | "PPN_CAMPUR"
   | "SKU_GANDA_HARGA_SAMA"
@@ -94,10 +102,13 @@ export async function createPurchaseOrder(
     applyLeadTime?: boolean;
     tx?: Prisma.TransactionClient;
     allowMixedPpnAsNull?: boolean;
+    /** Use this number instead of the next generated one. */
+    docNumber?: string;
   },
 ) {
   const validated = poSchema.parse(data);
   const applyLeadTime = options?.applyLeadTime !== false;
+  const forcedDocNumber = options?.docNumber?.trim() || null;
   const ppnMode = resolvePpnModeForWrite(validated.ppnMode, validated.items, {
     allowMixedAsNull: options?.allowMixedPpnAsNull,
   });
@@ -116,7 +127,17 @@ export async function createPurchaseOrder(
     await assertLinesVariantSkusMatchItemDefinitions(tx.item, itemsStamped);
     if (validated.planStageId) await pastikanTahapAda(tx, validated.planStageId);
 
-    const docNumber = await generateDocNumber("PO", tx);
+    let docNumber: string;
+    if (forcedDocNumber) {
+      const clash = await tx.purchaseOrder.findUnique({
+        where: { docNumber: forcedDocNumber },
+        select: { id: true },
+      });
+      if (clash) throw new PurchaseOrderDocNumberExistsError(forcedDocNumber);
+      docNumber = forcedDocNumber;
+    } else {
+      docNumber = await generateDocNumber("PO", tx);
+    }
     const total = hitungTotalPo(itemsStamped, ppnRatePercent, { ppnMode });
 
     let etaDate = validated.etaDate ?? null;

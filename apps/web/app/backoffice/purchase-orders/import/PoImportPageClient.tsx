@@ -4,24 +4,52 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { ArrowLeft, CheckCircle2, Download, FileSpreadsheet, Loader2, RotateCw, Upload } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  Loader2,
+  RotateCw,
+  Upload,
+  XCircle,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
-import { commitPoImport, previewPoImport } from "@/app/actions/purchase-order-import";
+import { commitOnePoImport, notifyPoImportFinished, previewPoImport } from "@/app/actions/purchase-order-import";
 import {
   PO_IMPORT_MAX_BYTES,
   PO_IMPORT_MAX_ROWS,
   poImportError,
-  type PoImportCommitResult,
+  type PoImportCommitOneResult,
+  type PoImportCreatedSummary,
   type PoImportError,
+  type PoImportErrorCode,
+  type PoImportPreviewGroup,
   type PoImportPreviewResult,
   type PoImportRow,
   type PoImportValidatedResult,
 } from "@/lib/purchase-orders/import/types";
 import { PoImportErrorTable, PoImportPreviewList, usePoImportErrorMessage } from "./PoImportPreview";
 
-type CreatedResult = Extract<PoImportCommitResult, { status: "created" }>;
+type PoProgressStatus = "pending" | "running" | "ok" | "error";
+
+type PoProgressRow = {
+  group: PoImportPreviewGroup;
+  status: PoProgressStatus;
+  /** The saved number, once created. */
+  docNumber?: string;
+  errorCode?: PoImportErrorCode;
+  errorDetail?: string | null;
+};
+
+type DoneResult = {
+  orders: PoImportCreatedSummary[];
+  failed: Array<{ docNumber: string; poGroup: string; code: PoImportErrorCode; detail: string | null }>;
+  lineCount: number;
+};
 
 type Phase =
   | { kind: "idle" }
@@ -29,10 +57,14 @@ type Phase =
   | { kind: "fileError"; fileName: string; errors: PoImportError[] }
   | { kind: "checkFailed"; fileName: string; rows: PoImportRow[]; parseErrors: PoImportError[] }
   | { kind: "preview"; fileName: string; rows: PoImportRow[]; result: PoImportValidatedResult }
-  | { kind: "committing"; fileName: string; rows: PoImportRow[]; result: PoImportValidatedResult }
-  | { kind: "done"; result: CreatedResult };
+  | { kind: "importing"; progress: PoProgressRow[] }
+  | { kind: "done"; result: DoneResult };
 
 const MAX_MB = PO_IMPORT_MAX_BYTES / (1024 * 1024);
+
+function countSimilar(result: PoImportValidatedResult): number {
+  return result.preview.filter((g) => g.similarDocNumber).length;
+}
 
 function withParseErrors(
   result: PoImportValidatedResult,
@@ -59,7 +91,10 @@ export function PoImportPageClient() {
   const [downloading, setDownloading] = useState(false);
   const [commitError, setCommitError] = useState(false);
 
-  const busy = phase.kind === "reading" || phase.kind === "committing";
+  const [preparing, setPreparing] = useState(false);
+  const committing = useRef(false);
+
+  const busy = preparing || phase.kind === "reading" || phase.kind === "importing";
 
   async function downloadTemplate() {
     setDownloading(true);
@@ -128,30 +163,88 @@ export function PoImportPageClient() {
   }
 
   async function commit() {
-    if (phase.kind !== "preview") return;
-    const { fileName, rows, result } = phase;
-    setCommitError(false);
-    setPhase({ kind: "committing", fileName, rows, result });
+    // The ref, not the disabled button, is what stops a fast second click.
+    if (phase.kind !== "preview" || committing.current) return;
+    committing.current = true;
+    setPreparing(true);
     try {
-      const r = await commitPoImport(rows);
-      if (r.status === "created") {
-        setPhase({ kind: "done", result: r });
-      } else if (r.status === "invalid") {
-        toast.error(t("errorsTitle", { count: r.errors.length }));
-        setPhase({ kind: "preview", fileName, rows, result: r });
-      } else if (r.status === "forbidden") {
-        toast.error(t("forbidden"));
-        setPhase({ kind: "preview", fileName, rows, result });
-      } else {
-        toast.error(t("commitFailed"));
-        setCommitError(true);
-        setPhase({ kind: "preview", fileName, rows, result });
-      }
+      await runImport(phase.fileName, phase.rows, phase.result);
+    } finally {
+      committing.current = false;
+      setPreparing(false);
+    }
+  }
+
+  async function runImport(fileName: string, rows: PoImportRow[], shown: PoImportValidatedResult) {
+    setCommitError(false);
+
+    let checked: PoImportPreviewResult;
+    try {
+      checked = await previewPoImport(rows);
     } catch {
       toast.error(t("commitFailed"));
       setCommitError(true);
-      setPhase({ kind: "preview", fileName, rows, result });
+      return;
     }
+    if (checked.status === "forbidden") {
+      toast.error(t("forbidden"));
+      return;
+    }
+    if (checked.errors.length > 0) {
+      toast.error(t("errorsTitle", { count: checked.errors.length }));
+      setPhase({ kind: "preview", fileName, rows, result: checked });
+      return;
+    }
+    // An identical PO appeared since the preview (another tab or a colleague): show it before creating.
+    const known = new Set(shown.preview.filter((g) => g.similarDocNumber).map((g) => g.poGroup));
+    if (checked.preview.some((g) => g.similarDocNumber && !known.has(g.poGroup))) {
+      toast.warning(t("similarSummary", { count: countSimilar(checked) }));
+      setPhase({ kind: "preview", fileName, rows, result: checked });
+      return;
+    }
+
+    // Typed numbers first, so an automatic number never takes one used later in the same file.
+    const groups = [...checked.preview].sort((a, b) => Number(a.docNumber === "") - Number(b.docNumber === ""));
+    setPhase({ kind: "importing", progress: groups.map((group) => ({ group, status: "pending" })) });
+    const update = (index: number, change: Partial<PoProgressRow>) =>
+      setPhase((prev) =>
+        prev.kind === "importing"
+          ? { ...prev, progress: prev.progress.map((row, i) => (i === index ? { ...row, ...change } : row)) }
+          : prev,
+      );
+
+    const created: PoImportCreatedSummary[] = [];
+    const failed: DoneResult["failed"] = [];
+    for (let i = 0; i < groups.length; i++) {
+      const group = groups[i];
+      const groupRows = new Set(group.rows);
+      update(i, { status: "running" });
+
+      let one: PoImportCommitOneResult;
+      try {
+        one = await commitOnePoImport(rows.filter((r) => groupRows.has(r.row)));
+      } catch {
+        // The response was lost; the server may still have saved the PO.
+        one = { status: "failed", code: "COMMIT_UNKNOWN", detail: null };
+      }
+
+      if (one.status === "created") {
+        created.push(one.order);
+        update(i, { status: "ok", docNumber: one.order.docNumber });
+        continue;
+      }
+      if (one.status === "forbidden") toast.error(t("forbidden"), { id: "po-import-forbidden" });
+      const code = one.status === "failed" ? one.code : "COMMIT_FAILED";
+      const detail = one.status === "failed" ? one.detail : null;
+      failed.push({ docNumber: group.docNumber, poGroup: group.poGroup, code, detail });
+      update(i, { status: "error", errorCode: code, errorDetail: detail });
+    }
+
+    if (created.length > 0) void notifyPoImportFinished(created.map((po) => po.id)).catch(() => {});
+    setPhase({
+      kind: "done",
+      result: { orders: created, failed, lineCount: created.reduce((sum, po) => sum + po.lineCount, 0) },
+    });
   }
 
   function reset() {
@@ -162,36 +255,68 @@ export function PoImportPageClient() {
 
   if (phase.kind === "done") {
     const { result } = phase;
+    const okCount = result.orders.length;
+    const failCount = result.failed.length;
     return (
       <div className="space-y-6">
         <Header />
         <Card>
           <CardContent className="space-y-4 pt-6">
             <div className="flex items-center gap-2 text-lg font-semibold">
-              <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-              {t("doneTitle", { count: result.orders.length, lines: result.lineCount })}
+              {okCount > 0 ? (
+                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+              ) : (
+                <XCircle className="h-5 w-5 text-destructive" />
+              )}
+              {failCount === 0
+                ? t("doneTitle", { count: okCount, lines: result.lineCount })
+                : t("donePartialTitle", { ok: okCount, fail: failCount, lines: result.lineCount })}
             </div>
-            <p className="text-sm text-muted-foreground">{t("doneSubtitle")}</p>
-            <ul className="divide-y rounded-md border">
-              {result.orders.map((po) => (
-                <li key={po.id}>
-                  <Link
-                    href={`/backoffice/purchase-orders/${po.id}`}
-                    className="flex min-h-10 flex-wrap items-center justify-between gap-3 px-3 py-2 hover:bg-muted/50"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span className="shrink-0 font-mono text-sm font-medium">{po.docNumber}</span>
-                      <span className="truncate text-sm text-muted-foreground">
-                        {po.poGroup} · {po.supplierName}
+            <p className="text-sm text-muted-foreground">
+              {failCount === 0 ? t("doneSubtitle") : t("donePartialSubtitle")}
+            </p>
+            {okCount > 0 ? (
+              <ul className="divide-y rounded-md border">
+                {result.orders.map((po) => (
+                  <li key={po.id}>
+                    <Link
+                      href={`/backoffice/purchase-orders/${po.id}`}
+                      className="flex min-h-10 flex-wrap items-center justify-between gap-3 px-3 py-2 hover:bg-muted/50"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="shrink-0 font-mono text-sm font-medium">{po.docNumber}</span>
+                        <span className="truncate text-sm text-muted-foreground">
+                          {po.poGroup} · {po.supplierName}
+                        </span>
+                      </div>
+                      <span className="text-sm font-medium tabular-nums">
+                        Rp {po.grandTotal.toLocaleString("id-ID")}
                       </span>
-                    </div>
-                    <span className="text-sm font-medium tabular-nums">
-                      Rp {po.grandTotal.toLocaleString("id-ID")}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {failCount > 0 ? (
+              <div className="space-y-2">
+                <p className="text-sm font-medium text-destructive">{t("failedListTitle")}</p>
+                <ul className="divide-y rounded-md border border-destructive/40">
+                  {result.failed.map((f) => (
+                    <li
+                      key={`${f.docNumber}-${f.poGroup}`}
+                      className="flex min-h-10 flex-wrap items-center justify-between gap-3 px-3 py-2 text-sm"
+                    >
+                      <span className="font-mono font-medium">
+                        {f.docNumber ? `${f.docNumber} · ${f.poGroup}` : f.poGroup}
+                      </span>
+                      <span className="text-destructive">
+                        {errorMessage(poImportError(f.code, { detail: f.detail }))}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             <div className="flex flex-wrap gap-2">
               <Button size="lg" onClick={reset}>
                 {t("importAnother")}
@@ -208,7 +333,61 @@ export function PoImportPageClient() {
     );
   }
 
-  const validated = phase.kind === "preview" || phase.kind === "committing" ? phase.result : null;
+  if (phase.kind === "importing") {
+    const doneCount = phase.progress.filter((p) => p.status === "ok" || p.status === "error").length;
+    const pct = phase.progress.length === 0 ? 0 : Math.round((doneCount / phase.progress.length) * 100);
+    return (
+      <div className="space-y-6">
+        <Header />
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">{t("progressTitle")}</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-sm">
+                <span>{t("progressOverall", { done: doneCount, total: phase.progress.length })}</span>
+                <span className="tabular-nums text-muted-foreground">{pct}%</span>
+              </div>
+              <Progress value={pct} />
+            </div>
+            <ul className="divide-y rounded-md border">
+              {phase.progress.map((row) => (
+                <li key={row.group.poGroup} className="space-y-2 px-3 py-3">
+                  <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="shrink-0 font-mono text-sm font-medium">
+                        {row.docNumber || row.group.docNumber || t("autoNumber")}
+                      </span>
+                      <span className="truncate text-sm text-muted-foreground">
+                        {row.group.poGroup} · {row.group.supplierName}
+                      </span>
+                    </div>
+                    <PoStatusLabel status={row.status} />
+                  </div>
+                  <Progress
+                    value={row.status === "pending" ? 0 : row.status === "running" ? 55 : 100}
+                    className={cn(
+                      "h-2",
+                      row.status === "error" && "[&_[data-slot=progress-indicator]]:bg-destructive",
+                      row.status === "ok" && "[&_[data-slot=progress-indicator]]:bg-emerald-600",
+                    )}
+                  />
+                  {row.status === "error" && row.errorCode ? (
+                    <p className="text-xs text-destructive">
+                      {errorMessage(poImportError(row.errorCode, { detail: row.errorDetail ?? null }))}
+                    </p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  const validated = phase.kind === "preview" ? phase.result : null;
   const errorCount = validated?.errors.length ?? 0;
 
   return (
@@ -329,6 +508,11 @@ export function PoImportPageClient() {
               </CardContent>
             </Card>
           ) : null}
+          {countSimilar(validated) > 0 ? (
+            <div className="rounded-md border border-amber-500/50 bg-amber-500/10 p-4 text-sm">
+              {t("similarSummary", { count: countSimilar(validated) })}
+            </div>
+          ) : null}
           {validated.preview.length > 0 ? (
             <PoImportPreviewList groups={validated.preview} ppnRatePercent={validated.ppnRatePercent} />
           ) : null}
@@ -345,14 +529,43 @@ export function PoImportPageClient() {
                 onClick={() => void commit()}
                 disabled={busy || errorCount > 0 || validated.poCount === 0}
               >
-                {phase.kind === "committing" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                {phase.kind === "committing" ? t("committing") : t("commit", { count: validated.poCount })}
+                {preparing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                {preparing ? t("committing") : t("commit", { count: validated.poCount })}
               </Button>
             </div>
           </div>
         </>
       ) : null}
     </div>
+  );
+}
+
+function PoStatusLabel({ status }: { status: PoProgressStatus }) {
+  const t = useTranslations("poImport");
+  if (status === "pending") {
+    return <span className="text-xs text-muted-foreground">{t("progressPending")}</span>;
+  }
+  if (status === "running") {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+        <Loader2 className="h-3 w-3 animate-spin" />
+        {t("progressRunning")}
+      </span>
+    );
+  }
+  if (status === "ok") {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-emerald-600">
+        <CheckCircle2 className="h-3 w-3" />
+        {t("progressOk")}
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 text-xs text-destructive">
+      <XCircle className="h-3 w-3" />
+      {t("progressError")}
+    </span>
   );
 }
 

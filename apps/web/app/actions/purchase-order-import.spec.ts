@@ -6,18 +6,28 @@ import type { PoImportLookups } from "@/lib/purchase-orders/import/validate";
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/app/actions/settings/ppn", () => ({ getPpnRatePercent: vi.fn().mockResolvedValue(11) }));
-vi.mock("@/lib/purchase-orders/import/lookups", () => ({ loadPoImportLookups: vi.fn() }));
-vi.mock("@/lib/purchase-orders/import/writer", () => ({ createPurchaseOrdersFromImport: vi.fn() }));
+vi.mock("@/lib/purchase-orders/import/lookups", () => ({
+  loadPoImportLookups: vi.fn(),
+  findSimilarPos: vi.fn(),
+}));
+vi.mock("@/lib/purchase-orders/import/writer", () => ({
+  createPurchaseOrderFromImport: vi.fn(),
+  PurchaseOrderDocNumberExistsError: class extends Error {
+    constructor(readonly docNumber: string) {
+      super(docNumber);
+    }
+  },
+}));
 
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
-import { loadPoImportLookups } from "@/lib/purchase-orders/import/lookups";
-import { createPurchaseOrdersFromImport } from "@/lib/purchase-orders/import/writer";
-import { commitPoImport, previewPoImport } from "./purchase-order-import";
+import { findSimilarPos, loadPoImportLookups } from "@/lib/purchase-orders/import/lookups";
+import { createPurchaseOrderFromImport, PurchaseOrderDocNumberExistsError } from "@/lib/purchase-orders/import/writer";
+import { commitOnePoImport, previewPoImport } from "./purchase-order-import";
 
 const mockAuth = vi.mocked(auth);
 const mockLookups = vi.mocked(loadPoImportLookups);
-const mockWriter = vi.mocked(createPurchaseOrdersFromImport);
+const mockWriter = vi.mocked(createPurchaseOrderFromImport);
 const mockRevalidate = vi.mocked(revalidatePath);
 
 function sampleLookups(): PoImportLookups {
@@ -42,12 +52,14 @@ function sampleLookups(): PoImportLookups {
     ]),
     inactiveItemSkus: new Set(),
     activeUomsByCode: new Map([["pcs", { id: "uom_pcs", code: "PCS" }]]),
+    existingDocNumbers: new Set(),
   };
 }
 
 const VALID_ROWS: PoImportRow[] = [
   {
     row: 2,
+    docNumber: "PO/2026/0007",
     poGroup: "PO-1",
     supplierCode: "SUP-001",
     itemSku: "ACC-001",
@@ -69,12 +81,13 @@ describe("purchase-order-import server actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockLookups.mockResolvedValue(sampleLookups());
+    vi.mocked(findSimilarPos).mockResolvedValue(new Map());
   });
 
   it("forbids users without purchase_orders:create", async () => {
     mockAuth.mockResolvedValue({ user: { id: "u1", permissions: [PERMISSIONS.PURCHASE_ORDERS_VIEW] } } as never);
     expect(await previewPoImport(VALID_ROWS)).toEqual({ status: "forbidden" });
-    expect(await commitPoImport(VALID_ROWS)).toEqual({ status: "forbidden" });
+    expect(await commitOnePoImport(VALID_ROWS)).toEqual({ status: "forbidden" });
     expect(mockWriter).not.toHaveBeenCalled();
   });
 
@@ -96,42 +109,61 @@ describe("purchase-order-import server actions", () => {
     }
   });
 
-  it("commits valid rows via writer and revalidates PO list", async () => {
+  it("marks a group that matches an existing PO", async () => {
     mockAuth.mockResolvedValue({ user: { id: "u1", permissions: [PERMISSIONS.PURCHASE_ORDERS_CREATE] } } as never);
-    mockWriter.mockResolvedValue([
-      {
-        id: "po_1",
-        docNumber: "PO/2026/12/0001",
-        poGroup: "PO-1",
-        supplierName: "PT Tekstil Jaya",
-        lineCount: 1,
-        grandTotal: 50_000,
-      },
-    ]);
+    vi.mocked(findSimilarPos).mockResolvedValue(new Map([["PO-1", "PO/2026/0003"]]));
+    const res = await previewPoImport([{ ...VALID_ROWS[0], docNumber: "" }]);
+    expect(res.status === "validated" && res.preview[0].similarDocNumber).toBe("PO/2026/0003");
+    expect(res.status === "validated" && res.errors).toEqual([]);
+  });
 
-    const res = await commitPoImport(VALID_ROWS);
-    expect(res).toEqual({
-      status: "created",
-      orders: [
-        {
-          id: "po_1",
-          docNumber: "PO/2026/12/0001",
-          poGroup: "PO-1",
-          supplierName: "PT Tekstil Jaya",
-          lineCount: 1,
-          grandTotal: 50_000,
-        },
-      ],
+  it("creates one PO from its rows, keeping the PPN mode", async () => {
+    mockAuth.mockResolvedValue({ user: { id: "u1", permissions: [PERMISSIONS.PURCHASE_ORDERS_CREATE] } } as never);
+    const order = {
+      id: "po_1",
+      docNumber: "PO/2026/0007",
+      poGroup: "PO-1",
+      supplierName: "PT Tekstil Jaya",
       lineCount: 1,
-    });
+      grandTotal: 55_500,
+    };
+    mockWriter.mockResolvedValue(order);
+
+    expect(await commitOnePoImport([{ ...VALID_ROWS[0], ppnIncluded: "Tidak" }])).toEqual({ status: "created", order });
     expect(mockWriter).toHaveBeenCalledOnce();
+    expect(mockWriter.mock.calls[0][0]).toMatchObject({ docNumber: "PO/2026/0007", ppnMode: "EXCLUSIVE" });
     expect(mockRevalidate).toHaveBeenCalledWith("/backoffice/purchase-orders");
   });
 
-  it("refuses commit without calling writer when validation fails", async () => {
+  it("validates again at creation and refuses rows that are no longer valid", async () => {
     mockAuth.mockResolvedValue({ user: { id: "u1", permissions: [PERMISSIONS.PURCHASE_ORDERS_CREATE] } } as never);
-    const res = await commitPoImport([{ ...VALID_ROWS[0], itemSku: "MISSING-ITEM" }]);
-    expect(res.status).toBe("invalid");
+    const lookups = sampleLookups();
+    lookups.activeSuppliersByCode.clear();
+    lookups.inactiveSupplierCodes.add("sup-001");
+    mockLookups.mockResolvedValue(lookups);
+    expect(await commitOnePoImport(VALID_ROWS)).toEqual({
+      status: "failed",
+      code: "SUPPLIER_NOT_ACTIVE",
+      detail: "SUP-001",
+    });
     expect(mockWriter).not.toHaveBeenCalled();
+  });
+
+  it("refuses rows of more than one PO, and a prepared plan", async () => {
+    mockAuth.mockResolvedValue({ user: { id: "u1", permissions: [PERMISSIONS.PURCHASE_ORDERS_CREATE] } } as never);
+    const two = [VALID_ROWS[0], { ...VALID_ROWS[0], row: 3, docNumber: "", poGroup: "PO-2" }];
+    expect(await commitOnePoImport(two)).toMatchObject({ status: "failed", code: "INVALID_PAYLOAD" });
+    expect(await commitOnePoImport({ supplierId: "sup_1", items: [] })).toMatchObject({ code: "INVALID_PAYLOAD" });
+    expect(mockWriter).not.toHaveBeenCalled();
+  });
+
+  it("reports a number taken in the meantime", async () => {
+    mockAuth.mockResolvedValue({ user: { id: "u1", permissions: [PERMISSIONS.PURCHASE_ORDERS_CREATE] } } as never);
+    mockWriter.mockRejectedValue(new PurchaseOrderDocNumberExistsError("PO/2026/0007"));
+    expect(await commitOnePoImport(VALID_ROWS)).toEqual({
+      status: "failed",
+      code: "DOC_NUMBER_EXISTS",
+      detail: "PO/2026/0007",
+    });
   });
 });

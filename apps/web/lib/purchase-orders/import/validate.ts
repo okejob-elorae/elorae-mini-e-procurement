@@ -3,6 +3,7 @@ import { PAYMENT_TERMS_DAYS_MAX } from "@/lib/purchase-orders/payment-terms";
 import { temukanBarisGanda } from "@/lib/purchase-orders/baris-ganda";
 import { bulatkanTarifPpn, hitungTotalPo, modeDariBarisSeragam } from "@/lib/purchase-orders/ppn";
 import {
+  PO_IMPORT_MAX_DOC_NUMBER_LENGTH,
   PO_IMPORT_MAX_GROUP_LENGTH,
   PO_IMPORT_MAX_LINE_NOTES_LENGTH,
   PO_IMPORT_MAX_ROWS,
@@ -42,6 +43,8 @@ export type PoImportLookups = {
   activeItemsBySku: Map<string, PoImportItemLookup>;
   inactiveItemSkus: Set<string>;
   activeUomsByCode: Map<string, { id: string; code: string }>;
+  /** `skuMatchKey` of the No. PO values in this file that already exist (the unique index ignores case and accents). */
+  existingDocNumbers: Set<string>;
 };
 
 const MAX_QTY = 99_999_999.99;
@@ -68,6 +71,7 @@ export function parsePoImportPayload(raw: unknown): PoImportRow[] | null {
       typeof r.row !== "number" ||
       !Number.isInteger(r.row) ||
       r.row < 2 ||
+      typeof r.docNumber !== "string" ||
       typeof r.poGroup !== "string" ||
       typeof r.supplierCode !== "string" ||
       typeof r.itemSku !== "string" ||
@@ -87,6 +91,7 @@ export function parsePoImportPayload(raw: unknown): PoImportRow[] | null {
     }
     rows.push({
       row: r.row,
+      docNumber: r.docNumber.trim(),
       poGroup: r.poGroup.trim(),
       supplierCode: r.supplierCode.trim(),
       itemSku: r.itemSku.trim(),
@@ -210,6 +215,8 @@ export function validatePoImport(
 
   const errors: PoImportError[] = [];
   const groups = new Map<string, PoImportRow[]>();
+  /** First row that claimed each No. PO — used to reject cross-group duplicates. */
+  const docNumberOwners = new Map<string, { row: number; poGroup: string }>();
 
   for (const r of rows) {
     if (r.poGroup === "") {
@@ -252,6 +259,9 @@ export function validatePoImport(
     const parsedDueFirst = parseOptionalYmd(first.paymentDueDate);
 
     for (const r of groupRows) {
+      if (r.docNumber.length > PO_IMPORT_MAX_DOC_NUMBER_LENGTH) {
+        push("TOO_LONG", r, "docNumber", String(PO_IMPORT_MAX_DOC_NUMBER_LENGTH));
+      }
       if (r.supplierCode === "") push("REQUIRED", r, "supplierCode");
       if (r.notes.length > PO_IMPORT_MAX_TEXT_LENGTH) {
         push("TOO_LONG", r, "notes", String(PO_IMPORT_MAX_TEXT_LENGTH));
@@ -271,6 +281,7 @@ export function validatePoImport(
 
     // Check PO-level header consistency across rows of the same group
     const headerFields: Array<{ column: PoImportColumnKey; value: (r: PoImportRow) => string }> = [
+      { column: "docNumber", value: (r) => r.docNumber },
       { column: "supplierCode", value: (r) => skuMatchKey(r.supplierCode) },
       { column: "etaDate", value: (r) => r.etaDate },
       {
@@ -290,6 +301,20 @@ export function validatePoImport(
         if (value(r) !== expected) {
           push("INCONSISTENT_PO_HEADER", r, column, String(first.row));
         }
+      }
+    }
+
+    const docNumber = first.docNumber;
+    if (docNumber !== "" && docNumber.length <= PO_IMPORT_MAX_DOC_NUMBER_LENGTH) {
+      const docKey = skuMatchKey(docNumber);
+      const owner = docNumberOwners.get(docKey);
+      if (owner && owner.poGroup.toLowerCase() !== poGroup.toLowerCase()) {
+        push("DUPLICATE_DOC_NUMBER", first, "docNumber", String(owner.row));
+      } else if (!owner) {
+        docNumberOwners.set(docKey, { row: first.row, poGroup });
+      }
+      if (lookups.existingDocNumbers.has(docKey)) {
+        push("DOC_NUMBER_EXISTS", first, "docNumber", docNumber);
       }
     }
 
@@ -439,6 +464,7 @@ export function validatePoImport(
         : supplier?.paymentTermsDays ?? null;
 
     preview.push({
+      docNumber,
       poGroup,
       supplierCode: supplier?.code ?? first.supplierCode,
       supplierName: supplier?.name ?? null,
@@ -461,6 +487,7 @@ export function validatePoImport(
 
     if (supplier && parsedEtaFirst.ok && parsedTermsFirst.ok && parsedDueFirst.ok && ppnModeGroup) {
       plannedOrders.push({
+        docNumber,
         poGroup,
         supplierId: supplier.id,
         supplierName: supplier.name,

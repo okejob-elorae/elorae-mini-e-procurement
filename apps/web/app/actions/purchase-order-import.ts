@@ -4,12 +4,18 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { hasPermission, PERMISSIONS } from "@/lib/rbac";
 import { getPpnRatePercent } from "@/app/actions/settings/ppn";
-import { loadPoImportLookups } from "@/lib/purchase-orders/import/lookups";
+import { prisma } from "@elorae/db";
+import { findSimilarPos, loadPoImportLookups } from "@/lib/purchase-orders/import/lookups";
 import { parsePoImportPayload, validatePoImport } from "@/lib/purchase-orders/import/validate";
-import { createPurchaseOrdersFromImport } from "@/lib/purchase-orders/import/writer";
 import {
+  createPurchaseOrderFromImport,
+  PurchaseOrderDocNumberExistsError,
+} from "@/lib/purchase-orders/import/writer";
+import {
+  PO_IMPORT_MAX_ROWS,
   poImportError,
-  type PoImportCommitResult,
+  type PoImportCommitOneResult,
+  type PoImportPlan,
   type PoImportPreviewResult,
   type PoImportValidatedResult,
 } from "@/lib/purchase-orders/import/types";
@@ -45,39 +51,66 @@ function validatedPart(v: PoImportValidatedResult): PoImportValidatedResult {
   };
 }
 
-export async function previewPoImport(rawRows: unknown): Promise<PoImportPreviewResult> {
-  if (!(await sessionUserWithCreate())) return { status: "forbidden" };
-  const ppnRatePercent = await getPpnRatePercent();
+async function validateRows(
+  rawRows: unknown,
+  ppnRatePercent: number,
+): Promise<PoImportValidatedResult & { plan: PoImportPlan | null }> {
   const rows = parsePoImportPayload(rawRows);
-  if (rows === null) return { status: "validated", ...invalidPayload(ppnRatePercent) };
-
-  const lookups = await loadPoImportLookups();
-  const v = validatePoImport(rows, lookups, ppnRatePercent);
-  return { status: "validated", ...validatedPart(v) };
+  if (rows === null) return { ...invalidPayload(ppnRatePercent), plan: null };
+  const lookups = await loadPoImportLookups(rows.map((r) => r.docNumber));
+  return validatePoImport(rows, lookups, ppnRatePercent);
 }
 
-export async function commitPoImport(rawRows: unknown): Promise<PoImportCommitResult> {
+/** Checks the whole file. Writes nothing. Also run again right before creating. */
+export async function previewPoImport(rawRows: unknown): Promise<PoImportPreviewResult> {
+  if (!(await sessionUserWithCreate())) return { status: "forbidden" };
+  const v = await validateRows(rawRows, await getPpnRatePercent());
+  const result = validatedPart(v);
+  if (v.plan) {
+    const similar = await findSimilarPos(v.plan.orders);
+    result.preview = result.preview.map((g) =>
+      similar.has(g.poGroup) ? { ...g, similarDocNumber: similar.get(g.poGroup) } : g,
+    );
+  }
+  return { status: "validated", ...result };
+}
+
+/**
+ * Creates one PO from the rows of a single Grup PO. Takes the raw rows, not a prepared plan, and
+ * validates them again: the caller is a browser, and master data may have changed since the preview.
+ */
+export async function commitOnePoImport(rawRows: unknown): Promise<PoImportCommitOneResult> {
   const user = await sessionUserWithCreate();
   if (!user) return { status: "forbidden" };
-  const ppnRatePercent = await getPpnRatePercent();
-  const rows = parsePoImportPayload(rawRows);
-  if (rows === null) return { status: "invalid", ...invalidPayload(ppnRatePercent) };
 
-  const lookups = await loadPoImportLookups();
-  const v = validatePoImport(rows, lookups, ppnRatePercent);
-  if (!v.plan) return { status: "invalid", ...validatedPart(v) };
+  const v = await validateRows(rawRows, await getPpnRatePercent());
+  if (v.errors.length > 0) return { status: "failed", code: v.errors[0].code, detail: v.errors[0].detail };
+  if (v.plan?.orders.length !== 1) return { status: "failed", code: "INVALID_PAYLOAD", detail: null };
 
-  let created;
   try {
-    created = await createPurchaseOrdersFromImport(v.plan, user.id);
+    const order = await createPurchaseOrderFromImport(v.plan.orders[0], user.id);
+    revalidatePath("/backoffice/purchase-orders");
+    return { status: "created", order };
   } catch (e) {
-    console.error("[po-import] commit failed", e);
-    return { status: "failed" };
+    if (e instanceof PurchaseOrderDocNumberExistsError) {
+      return { status: "failed", code: "DOC_NUMBER_EXISTS", detail: e.docNumber };
+    }
+    console.error("[po-import] commitOne failed", e);
+    return { status: "failed", code: "COMMIT_FAILED", detail: null };
   }
+}
 
-  void notifyPoImported(user.id, created).catch(() => {});
-  revalidatePath("/backoffice/purchase-orders");
-  return { status: "created", orders: created, lineCount: v.lineCount };
+/** One notification for the whole import, sent after the last PO. */
+export async function notifyPoImportFinished(rawIds: unknown): Promise<void> {
+  const user = await sessionUserWithCreate();
+  if (!user || !Array.isArray(rawIds) || rawIds.length > PO_IMPORT_MAX_ROWS) return;
+  const ids = rawIds.filter((id): id is string => typeof id === "string" && id !== "");
+  if (ids.length === 0) return;
+  const orders = await prisma.purchaseOrder.findMany({
+    where: { id: { in: ids }, createdById: user.id },
+    select: { id: true, docNumber: true },
+  });
+  await notifyPoImported(user.id, orders).catch((e) => console.error("[po-import] notify failed", e));
 }
 
 async function notifyPoImported(

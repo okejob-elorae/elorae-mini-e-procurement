@@ -44,6 +44,10 @@ const ERROR_KEY: Record<PoImportErrorCode, `err.${PoImportErrorCode}`> = {
   VARIANT_NOT_ALLOWED: "err.VARIANT_NOT_ALLOWED",
   UNKNOWN_UOM: "err.UNKNOWN_UOM",
   INCONSISTENT_PO_HEADER: "err.INCONSISTENT_PO_HEADER",
+  DUPLICATE_DOC_NUMBER: "err.DUPLICATE_DOC_NUMBER",
+  DOC_NUMBER_EXISTS: "err.DOC_NUMBER_EXISTS",
+  COMMIT_FAILED: "err.COMMIT_FAILED",
+  COMMIT_UNKNOWN: "err.COMMIT_UNKNOWN",
   PPN_CAMPUR: "err.PPN_CAMPUR",
   SKU_GANDA_HARGA_SAMA: "err.SKU_GANDA_HARGA_SAMA",
 };
@@ -106,7 +110,10 @@ export function PoImportPreviewList({
         {groups.map((group) => (
           <details key={group.poGroup} className="rounded-md border" open={groups.length <= 5}>
             <summary className="flex min-h-10 cursor-pointer flex-wrap items-center gap-2 px-3 py-2">
-              <span className="shrink-0 font-mono text-sm font-medium">{group.poGroup}</span>
+              <span className="shrink-0 font-mono text-sm font-medium underline decoration-primary underline-offset-2">
+                {group.docNumber || t("autoNumber")}
+              </span>
+              <span className="shrink-0 font-mono text-xs text-muted-foreground">{group.poGroup}</span>
               <span className="min-w-0 flex-1 truncate text-sm">
                 {group.supplierName ? `${group.supplierName} (${group.supplierCode})` : group.supplierCode}
               </span>
@@ -120,6 +127,12 @@ export function PoImportPreviewList({
               ) : null}
             </summary>
             <div className="space-y-3 border-t px-3 py-3 text-sm">
+              {group.similarDocNumber ? (
+                <p className="flex items-start gap-2 text-amber-700 dark:text-amber-400">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  {t("similar", { docNumber: group.similarDocNumber })}
+                </p>
+              ) : null}
               <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
                 {group.etaDate ? <span>{t("metaEta", { value: group.etaDate })}</span> : null}
                 {group.paymentTermsDays !== null ? (

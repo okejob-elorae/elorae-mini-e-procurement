@@ -68,6 +68,7 @@ function dateCell(value: unknown, cell: XLSX.CellObject | undefined): string {
 }
 
 const STRICT_TEXT_COLUMNS: PoImportColumnKey[] = [
+  "docNumber",
   "poGroup",
   "supplierCode",
   "itemSku",
@@ -135,6 +136,7 @@ export function parsePoImportWorkbook(data: ArrayBuffer): { rows: PoImportRow[];
 
     rows.push({
       row: rowNumber,
+      docNumber: textCell(read(cells, "docNumber"), 128),
       poGroup,
       supplierCode: textCell(read(cells, "supplierCode"), 191),
       itemSku: textCell(read(cells, "itemSku"), 191),
