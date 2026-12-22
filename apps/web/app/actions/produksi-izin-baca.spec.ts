@@ -75,8 +75,8 @@ const AKSI: Array<{ nama: string; panggil: () => Promise<unknown>; sah: string[]
     sah: [["work_orders:view"], ["vendor_returns:view"]],
   },
   {
-    nama: "getWorkOrderRollAllocationStatus",
-    panggil: () => produksi.getWorkOrderRollAllocationStatus(TIDAK_ADA),
+    nama: "getRollWorkOrder",
+    panggil: () => produksi.getRollWorkOrder(TIDAK_ADA),
     sah: [["work_orders:view"]],
   },
   {

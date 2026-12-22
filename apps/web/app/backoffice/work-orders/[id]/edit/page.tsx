@@ -42,8 +42,6 @@ import {
   getMaterialPlan,
   computePlannedQtyFromConsumption,
 } from '@/app/actions/production';
-import { MaterialRollAllocation, type MaterialRollEntry } from '@/components/work-orders/MaterialRollAllocation';
-import { entryMatchesNeed, rollNeedsFromPlan, withRollItemIds, type RollEntry, withRollColors } from '@/lib/production/roll-allocation';
 import { previewChainDays } from '@/app/actions/lead-time';
 import { EtaSuggestionHint } from '@/components/lead-time/eta-suggestion-hint';
 import { getItemsByType, getConsumptionRules, getItemById } from '@/app/actions/items';
@@ -164,7 +162,6 @@ export default function EditWorkOrderPage() {
     supplierCode: string;
   } | null>(null);
   const [notes, setNotes] = useState('');
-  const [rollBreakdown, setRollBreakdown] = useState<MaterialRollEntry[]>([]);
   const [poId, setPoId] = useState('');
   const [purchaseOrders, setPurchaseOrders] = useState<Array<{ id: string; docNumber: string }>>([]);
   const [isLoadingPOs, setIsLoadingPOs] = useState(true);
@@ -299,16 +296,6 @@ export default function EditWorkOrderPage() {
     setTargetDate(w.targetDate ? formatDateOnly(new Date(w.targetDate)) : '');
     setNotes(w.notes ?? '');
     setPoId(w.poId ?? '');
-    const rolls = Array.isArray(w.rollBreakdown) ? (w.rollBreakdown as Array<Partial<RollEntry>>) : [];
-    // Rolls saved before they were per material belong to the WO's consumption material (#437).
-    setRollBreakdown(withRollItemIds(rolls.map((r) => ({
-      itemId: r.itemId,
-      colorId: r.colorId,
-      rollRef: r.rollRef ?? '',
-      qty: typeof r.qty === 'number' ? r.qty : 0,
-      notes: r.notes,
-    })), w.consumptionMaterialId ?? null));
-
     const stepList = Array.isArray(w.steps) ? w.steps : [];
     const mapped: WoJasaLineForm[] = stepList
       .map((s: {
@@ -581,10 +568,6 @@ export default function EditWorkOrderPage() {
   }, [pemasokJahitId, plannedNum, pilihanVendor, targetTouched, targetDate]);
 
   const hasShortage = materialPlan.some((m) => m.shortage > 0);
-  // Rolls per material and per finished-good colour of the plan (#437, #410); a section left
-  // without rolls is not checked. Rolls saved before #410 join their material's first colour.
-  const rollNeeds = rollNeedsFromPlan(materialPlan);
-  const planRolls = withRollColors(rollBreakdown, rollNeeds).filter((r) => rollNeeds.some((n) => entryMatchesNeed(r, n)));
   const variantRatioSum = variantRatios.reduce((s, x) => s + x.ratioPercent, 0);
   const skuVariantValid =
     outputMode !== 'SKU' ||
@@ -594,7 +577,7 @@ export default function EditWorkOrderPage() {
         : selectedVariantSku.length > 0));
   const noVariantsForSku = outputMode === 'SKU' && !!finishedGoodId && !isLoadingVariants && finishedGoodVariants.length === 0;
   // Satu aturan untuk tombol simpan dan kalimat di bawahnya (lib/production/rencana-wo.ts), sama dengan formulir baru.
-  // Stok / roll kurang tidak menghalangi simpan DRAFT (#576 / #586); hard-block belongs at Issue.
+  // Stok kurang tidak menghalangi simpan DRAFT (#576 / #586); roll dipilih saat bahan dikeluarkan.
   const keadaan: KeadaanFormulirWo = {
     barangJadi: !!finishedGoodId,
     modeSku: outputMode === 'SKU',
@@ -645,7 +628,6 @@ export default function EditWorkOrderPage() {
           targetDate: parseDateOnly(targetDate),
           poId: poId.trim() || undefined,
           notes: notes.trim() || undefined,
-          rollBreakdown: planRolls.length > 0 ? planRolls : undefined,
           skuBreakdown:
             outputMode === 'SKU'
               ? finishedGoodVariants.length > 1
@@ -1008,12 +990,6 @@ export default function EditWorkOrderPage() {
                           {tR('stokKurang')}
                         </p>
                       )}
-
-                      <MaterialRollAllocation
-                        lines={rollNeeds}
-                        value={planRolls}
-                        onChange={setRollBreakdown}
-                      />
                     </>
                   )}
                 </>

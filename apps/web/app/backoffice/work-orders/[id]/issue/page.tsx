@@ -76,7 +76,7 @@ interface IssueLine {
   maxQty: number;
 }
 
-/** The WO's planned rolls that still have length left, each at what remains on it (#437: per material). */
+/** Rolls picked on a WO made before rolls moved to this page (#576), if they still have length left, each at what remains on it (#437: per material). */
 function plannedRollsStillAvailable(
   planned: MaterialRollEntry[],
   availableByItem: Map<string, Array<{ rollCode: string; rollRef: string; remainingLength: number }>>
@@ -117,6 +117,8 @@ export default function WorkOrderIssuePage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const [rollBreakdown, setRollBreakdown] = useState<MaterialRollEntry[]>([]);
+  /** Bahan yang masih punya roll terbuka: kainnya hanya bisa keluar dengan roll terpilih. */
+  const [bahanBerRoll, setBahanBerRoll] = useState<string[]>([]);
   const prefilledWoIdRef = useRef<string | null>(null);
   // Kunci idempotensi per isian: simpan ulang sesudah galat (mis. jawaban hilang) tidak mengeluarkan bahan dua kali.
   const [kunciIsian, setKunciIsian] = useState(() => newLocalId());
@@ -170,7 +172,7 @@ export default function WorkOrderIssuePage() {
       ? String((wo as { consumptionMaterialId?: string | null }).consumptionMaterialId ?? "")
       : "";
 
-  // Prefill once with the WO's planned rolls that still have length left, per material (#437).
+  // Prefill once with an older WO's own picks that still have length left, per material (#437).
   useEffect(() => {
     if (!wo || prefilledWoIdRef.current === id) return;
     prefilledWoIdRef.current = id;
@@ -282,7 +284,15 @@ export default function WorkOrderIssuePage() {
       .map((l) => ({ itemId: l.itemId, qty: l.qty })),
     lineRolls
   );
-  const rollValid = rollGaps.length === 0;
+  // Same rule as the server's ROLL_BELUM_DIPILIH: FABRIC with open rolls needs rolls picked.
+  const rollBelumDipilih = lines.find(
+    (l) =>
+      l.qty > 0 &&
+      bahanBerRoll.includes(l.itemId) &&
+      materials.some((m) => m.id === l.itemId) &&
+      !lineRolls.some((r) => r.itemId === l.itemId)
+  );
+  const rollValid = rollGaps.length === 0 && !rollBelumDipilih;
 
   /** Pesan untuk penolakan berkode dari `keluarkanBahan` (pesan lemparan disamarkan di produksi). */
   const pesanTolak = (hasil: Extract<KeluarkanBahanResult, { ok: false }>) => {
@@ -290,6 +300,8 @@ export default function WorkOrderIssuePage() {
     switch (hasil.code) {
       case 'ROLL_KURANG_DARI_KAIN':
         return tI('rollBelowFabric', { roll: angka(hasil.roll), fabric: angka(hasil.kain) });
+      case 'ROLL_BELUM_DIPILIH':
+        return tTolak('ROLL_BELUM_DIPILIH', { barang: hasil.barang ?? '' });
       case 'STOK_BAHAN_KURANG':
         return tTolak('STOK_BAHAN_KURANG', { barang: hasil.barang ?? '' });
       case 'ROLL_TIDAK_CUKUP':
@@ -307,6 +319,10 @@ export default function WorkOrderIssuePage() {
     const valid = lines.filter((l) => l.qty > 0);
     if (valid.length === 0) {
       toast.error(t('addAtLeastOneLine'));
+      return;
+    }
+    if (rollBelumDipilih) {
+      toast.error(tTolak('ROLL_BELUM_DIPILIH', { barang: rollBelumDipilih.itemName }));
       return;
     }
     if (rollGaps.length > 0) {
@@ -404,9 +420,11 @@ export default function WorkOrderIssuePage() {
     ? null
     : lines.length === 0
       ? tI('alasanBelumAdaBahan')
-      : !rollValid
-        ? tI('alasanRollKurang')
-        : null;
+      : rollBelumDipilih
+        ? tTolak('ROLL_BELUM_DIPILIH', { barang: rollBelumDipilih.itemName })
+        : !rollValid
+          ? tI('alasanRollKurang')
+          : null;
 
   return (
     <div className="space-y-6">
@@ -601,8 +619,11 @@ export default function WorkOrderIssuePage() {
                   .filter((l) => isFabricItem(l.itemId))
                   .map((l) => ({ itemId: l.itemId, itemName: l.itemName, qty: l.qty }))}
                 value={lineRolls}
-                onChange={setRollBreakdown}
-                description="Pilih roll utuh per bahan. Total per bahan minimal sama dengan qty yang di-issue."
+                onChange={(next) =>
+                  setRollBreakdown((prev) => [...prev.filter((r) => !fabricLineIds.has(r.itemId)), ...next])
+                }
+                onRollsLoaded={setBahanBerRoll}
+                description={tI('rollHint')}
               />
               <div className="space-y-1">
                 <Button type="submit" disabled={isSubmitting || lines.length === 0 || !rollValid}>

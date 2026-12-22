@@ -92,7 +92,7 @@ async function balapan(pertama: () => Promise<unknown>, kedua: () => Promise<unk
   }
 }
 
-const { issueWorkOrder, terbitkanWorkOrder, issueMaterials, keluarkanBahan, cancelWorkOrder } = await import(
+const { issueWorkOrder, terbitkanWorkOrder, issueMaterials, keluarkanBahan, cancelWorkOrder, getRollWorkOrder } = await import(
   "./production"
 );
 
@@ -477,10 +477,40 @@ d("terbitkan WO & keluarkan bahan (test bed only)", () => {
       expect(ir2[0].lines).toHaveLength(1);
     });
 
-    it("kain punya roll tetapi WO belum memilih roll → Terbitkan ditolak walau stoknya cukup", async () => {
+    it("WO tanpa rincian roll tetap terbit selama total stok kainnya cukup", async () => {
       woId = await buatWoDenganRencana("DRAFT", 50);
       await prisma.workOrder.update({ where: { id: seededId(woId) }, data: { rollBreakdown: [] } });
-      expect(await terbitkanWorkOrder(woId)).toMatchObject({ ok: false, code: "KAIN_BELUM_CUKUP", kain: [{ reason: "rolls", shortfall: 50 }] });
+      expect(await terbitkanWorkOrder(woId)).toEqual({ ok: true });
+    });
+
+    it("kain yang masih punya roll tidak bisa keluar tanpa roll; roll yang keluar tercatat di dokumennya", async () => {
+      woId = await buatWoDenganRencana("ISSUED", 50);
+      await prisma.workOrder.update({ where: { id: seededId(woId) }, data: { rollBreakdown: [] } });
+      const sebelum = await stok(kainId);
+      expect(await keluarkanBahan({ ...kain(woId, 10, 10), rollBreakdown: [] })).toMatchObject({
+        ok: false,
+        code: "ROLL_BELUM_DIPILIH",
+      });
+      expect(await stok(kainId)).toEqual(sebelum);
+
+      const hasil = await keluarkanBahan(kain(woId, 10, 500));
+      expect(hasil).toMatchObject({ ok: true });
+      expect(await sisaRoll()).toBe(490);
+      expect(await getRollWorkOrder(woId)).toEqual([
+        expect.objectContaining({
+          rollRef: kodeRoll,
+          qty: 10,
+          docNumber: hasil.ok ? hasil.docNumber : "",
+          remainingLength: 490,
+          used: 10,
+        }),
+      ]);
+    });
+
+    it("stok kain yang tidak punya roll terbuka tetap bisa keluar tanpa roll", async () => {
+      await prisma.fabricRoll.update({ where: { id: seededId(rollId) }, data: { remainingLength: 0 } });
+      woId = await buatWoDenganRencana("ISSUED", 50);
+      expect(await keluarkanBahan({ ...kain(woId, 10, 10), rollBreakdown: [] })).toMatchObject({ ok: true });
     });
 
     it("DRAFT kainnya kurang: bahan apa pun belum bisa keluar; kain cukup → aksesoris keluar dan Request Item terbuat", async () => {
@@ -490,7 +520,7 @@ d("terbitkan WO & keluarkan bahan (test bed only)", () => {
       expect(await keluarkanBahan(kain(woId, 5, 5))).toMatchObject({
         ok: false,
         code: "KAIN_BELUM_CUKUP",
-        daftarKain: [{ reason: "stock", shortfall: 45 }],
+        daftarKain: [{ shortfall: 45 }],
       });
       expect(await keluarkanBahan(kancing(woId, 10))).toMatchObject({ ok: false, code: "KAIN_BELUM_CUKUP" });
       expect(await stok(kainId)).toEqual([5]);

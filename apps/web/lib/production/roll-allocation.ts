@@ -1,66 +1,20 @@
 /**
- * Roll allocation per material (#437). A work order's `rollBreakdown` (and an issue's) names each
- * roll's material, so a colour-scoped BOM with one fabric per colour — or an accessory bought in
- * rolls — gets its own rolls. An entry without `itemId` predates this and belongs to the WO's
+ * Rolls per material (#437). They are picked when material is ISSUED (#576): a work order plans
+ * totals only, and the issue document records the rolls it drew. `WorkOrder.rollBreakdown` still
+ * holds the picks of WOs made before that; an entry there without `itemId` belongs to the WO's
  * consumption material (`consumptionMaterialId`), the only material rolls were picked for then.
  */
 export type RollEntry = {
   itemId?: string;
-  /** The finished-good colour the roll is cut for (#410); null = variants without a resolved colour. */
+  /** Only on old WO picks (#410): the finished-good colour the roll was meant for. */
   colorId?: string | null;
   rollRef: string;
   qty: number;
   notes?: string;
 };
 
-/**
- * One roll section of a WO: a material, and — when the WO has a variant mix — the finished-good
- * colour it is needed for (#410). Ops keep one fabric item per colour, so a roll's colour is its
- * item's; the section only says which finished-good colour the rolls are cut for. `colorId`
- * undefined = the material as a whole (GENERIC, or the issue page, which issues per material).
- */
-export type RollNeed = {
-  itemId: string;
-  itemName: string;
-  itemType?: string;
-  uomCode?: string;
-  colorId?: string | null;
-  colorName?: string | null;
-  qty: number;
-};
-
-type PlanLineForRolls = {
-  itemId: string;
-  itemName: string;
-  itemType?: string;
-  uomCode?: string;
-  plannedQty: number;
-  byColor?: Array<{ colorId: string | null; colorName: string | null; plannedQty: number }>;
-};
-
-/** Roll sections for a plan: one per colour share of each line, or one per line without a mix. */
-export function rollNeedsFromPlan(lines: PlanLineForRolls[]): RollNeed[] {
-  return lines.flatMap((l) => {
-    const base = { itemId: l.itemId, itemName: l.itemName, itemType: l.itemType, uomCode: l.uomCode };
-    return l.byColor && l.byColor.length > 0
-      ? l.byColor.map((c) => ({ ...base, colorId: c.colorId, colorName: c.colorName, qty: c.plannedQty }))
-      : [{ ...base, qty: l.plannedQty }];
-  });
-}
-
-export function entryMatchesNeed(entry: RollEntry, need: Pick<RollNeed, "itemId" | "colorId">): boolean {
-  if (entry.itemId !== need.itemId) return false;
-  return need.colorId === undefined || (entry.colorId ?? null) === need.colorId;
-}
-
-/** Gives entries saved before #410 (no colour) their material's first colour section. */
-export function withRollColors<T extends RollEntry & { itemId: string }>(entries: T[], needs: RollNeed[]): T[] {
-  return entries.map((e) => {
-    if (e.colorId !== undefined) return e;
-    const need = needs.find((n) => n.itemId === e.itemId && n.colorId !== undefined);
-    return need ? { ...e, colorId: need.colorId } : e;
-  });
-}
+/** A roll as recorded on an issue line: `qty` is what that issue took from it. */
+export type RollKeluar = { rollCode: string; rollRef: string; qty: number; notes?: string };
 
 const EPSILON = 1e-6;
 
@@ -81,22 +35,30 @@ export function rollsForItem<T extends RollEntry>(entries: T[], itemId: string, 
   return entries.filter((e) => (e.itemId || legacyItemId) === itemId);
 }
 
-/**
- * Sections that have rolls allocated but fewer than they need; a section with no rolls is not
- * checked. A requirement without colorId covers all of its material's rolls (the issue page).
- */
+/** Materials whose picked rolls fall short of the quantity; one with no rolls picked is not listed. */
 export function rollShortfalls(
-  required: Array<{ itemId: string; colorId?: string | null; qty: number }>,
+  required: Array<{ itemId: string; qty: number }>,
   entries: Array<RollEntry & { itemId: string }>,
-): Array<{ itemId: string; colorId?: string | null; required: number; allocated: number }> {
-  const out: Array<{ itemId: string; colorId?: string | null; required: number; allocated: number }> = [];
+): Array<{ itemId: string; required: number; allocated: number }> {
+  const out: Array<{ itemId: string; required: number; allocated: number }> = [];
   for (const r of required) {
-    const mine = entries.filter((e) => entryMatchesNeed(e, r));
+    const mine = entries.filter((e) => e.itemId === r.itemId);
     if (mine.length === 0) continue;
     const allocated = mine.reduce((s, e) => s + e.qty, 0);
-    if (allocated + EPSILON < r.qty) {
-      out.push({ itemId: r.itemId, ...(r.colorId !== undefined ? { colorId: r.colorId } : {}), required: r.qty, allocated });
-    }
+    if (allocated + EPSILON < r.qty) out.push({ itemId: r.itemId, required: r.qty, allocated });
   }
   return out;
+}
+
+export type IsiRollOtomatis = { qty: number; refs: string[] };
+
+/**
+ * May the issue form fill a material's rolls by itself? Only when nothing is picked or the picks
+ * are still exactly its own last fill, and only once per quantity — so rolls a person added or
+ * removed are never overwritten.
+ */
+export function bolehIsiRollOtomatis(refs: string[], terakhir: IsiRollOtomatis | undefined, qty: number): boolean {
+  if (!(qty > 0) || terakhir?.qty === qty) return false;
+  if (refs.length === 0) return true;
+  return terakhir !== undefined && refs.length === terakhir.refs.length && refs.every((r, i) => r === terakhir.refs[i]);
 }
