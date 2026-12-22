@@ -37,8 +37,6 @@ import {
 import { useLocale, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { createWorkOrder, getMaterialPlan, computePlannedQtyFromConsumption } from '@/app/actions/production';
-import { MaterialRollAllocation, type MaterialRollEntry } from '@/components/work-orders/MaterialRollAllocation';
-import { entryMatchesNeed, rollNeedsFromPlan, withRollColors } from '@/lib/production/roll-allocation';
 import { previewChainDays } from '@/app/actions/lead-time';
 import { EtaSuggestionHint } from '@/components/lead-time/eta-suggestion-hint';
 import { getItemsByType, getConsumptionRules, getItemById } from '@/app/actions/items';
@@ -146,7 +144,6 @@ export default function NewWorkOrderPage() {
     supplierCode: string;
   } | null>(null);
   const [notes, setNotes] = useState('');
-  const [rollBreakdown, setRollBreakdown] = useState<MaterialRollEntry[]>([]);
   const [poId, setPoId] = useState('');
   const [purchaseOrders, setPurchaseOrders] = useState<Array<{ id: string; docNumber: string }>>([]);
   const [isLoadingPOs, setIsLoadingPOs] = useState(true);
@@ -436,10 +433,6 @@ export default function NewWorkOrderPage() {
   }, [pemasokJahitId, plannedNum, tailors, targetTouched, targetDate]);
 
   const hasShortage = materialPlan.some((m) => m.shortage > 0);
-  // Rolls per material and per finished-good colour of the plan (#437, #410); a section left
-  // without rolls is not checked. Rolls saved before #410 join their material's first colour.
-  const rollNeeds = rollNeedsFromPlan(materialPlan);
-  const planRolls = withRollColors(rollBreakdown, rollNeeds).filter((r) => rollNeeds.some((n) => entryMatchesNeed(r, n)));
   const variantRatioSum = variantRatios.reduce((s, x) => s + x.ratioPercent, 0);
   const skuVariantValid =
     outputMode !== 'SKU' ||
@@ -449,8 +442,8 @@ export default function NewWorkOrderPage() {
         : selectedVariantSku.length > 0));
   const noVariantsForSku = outputMode === 'SKU' && !!finishedGoodId && !isLoadingVariants && finishedGoodVariants.length === 0;
   // Satu aturan untuk tombol simpan dan kalimat di bawahnya (lib/production/rencana-wo.ts).
-  // Stok / roll kurang tidak menghalangi Create: WO tersimpan sebagai DRAFT (#576 / #586).
-  // Alokasi roll tetap menampilkan short text + Suggest Fit toast; hard-block belongs at Issue.
+  // Stok kurang tidak menghalangi Create: WO tersimpan sebagai DRAFT (#576 / #586). WO hanya memuat
+  // total kebutuhan kain; roll dipilih saat bahan dikeluarkan.
   const keadaan: KeadaanFormulirWo = {
     barangJadi: !!finishedGoodId,
     modeSku: outputMode === 'SKU',
@@ -499,7 +492,6 @@ export default function NewWorkOrderPage() {
           targetDate: parseDateOnly(targetDate),
           poId: poId.trim() || undefined,
           notes: notes.trim() || undefined,
-          rollBreakdown: planRolls.length > 0 ? planRolls : undefined,
           skuBreakdown:
             outputMode === 'SKU'
               ? finishedGoodVariants.length > 1
@@ -839,12 +831,6 @@ export default function NewWorkOrderPage() {
                           {tR('stokKurang')}
                         </p>
                       )}
-
-                      <MaterialRollAllocation
-                        lines={rollNeeds}
-                        value={planRolls}
-                        onChange={setRollBreakdown}
-                      />
                     </>
                   )}
                 </>

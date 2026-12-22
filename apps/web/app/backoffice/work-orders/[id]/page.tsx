@@ -51,7 +51,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { formatDisplayDate, formatDisplayDateTime } from '@/lib/date-only';
 import {
   getWorkOrderById,
-  getWorkOrderRollAllocationStatus,
+  getRollWorkOrder,
   completeWorkOrder,
   getWorkOrderShortages,
   getMaterialIssueForPrint,
@@ -134,7 +134,7 @@ export default function WorkOrderDetailPage() {
   const [selectedIssueIds, setSelectedIssueIds] = useState<string[]>([]);
   const [combinedPrintBusy, setCombinedPrintBusy] = useState(false);
   const [hppAdditionalCost, setHppAdditionalCost] = useState('');
-  const [rollAllocationStatus, setRollAllocationStatus] = useState<Awaited<ReturnType<typeof getWorkOrderRollAllocationStatus>> | null>(null);
+  const [rollWo, setRollWo] = useState<Awaited<ReturnType<typeof getRollWorkOrder>>>([]);
   const [additionalMaterialsOpen, setAdditionalMaterialsOpen] = useState(false);
   const [additionalQtyInput, setAdditionalQtyInput] = useState('');
   const [additionalPreview, setAdditionalPreview] = useState<Awaited<ReturnType<typeof getAdditionalMaterialsPreview>> | null>(null);
@@ -267,15 +267,9 @@ export default function WorkOrderDetailPage() {
 
   useEffect(() => {
     if (!id || !wo) return;
-    const rb = (wo as { rollBreakdown?: unknown }).rollBreakdown;
-    const hasBreakdown = Array.isArray(rb) && rb.length > 0;
-    if (!hasBreakdown) {
-      setRollAllocationStatus(null);
-      return;
-    }
-    getWorkOrderRollAllocationStatus(id)
-      .then(setRollAllocationStatus)
-      .catch(() => setRollAllocationStatus(null));
+    getRollWorkOrder(id)
+      .then(setRollWo)
+      .catch(() => setRollWo([]));
   }, [id, wo]);
 
   useEffect(() => {
@@ -470,9 +464,6 @@ export default function WorkOrderDetailPage() {
   const berjalan = status === 'ISSUED' || status === 'IN_PRODUCTION' || status === 'PARTIAL';
   const terlambat = hariTerlambatWo((wo as any).targetDate, status);
   const isAdmin = session?.user?.role === 'ADMIN';
-  const rollBreakdown: Array<{ rollRef: string; qty: number; notes?: string }> | null = Array.isArray((wo as any).rollBreakdown)
-    ? (wo as any).rollBreakdown
-    : null;
 
   return (
     <div className="space-y-6">
@@ -853,7 +844,7 @@ export default function WorkOrderDetailPage() {
       {/* Additional sections (tabbed to save space; primary summary stays above) */}
       <Tabs
         value={
-          (tab === 'hpp' && !isAdmin) || (tab === 'rolls' && !(rollBreakdown && rollBreakdown.length > 0))
+          (tab === 'hpp' && !isAdmin) || (tab === 'rolls' && rollWo.length === 0)
             ? 'issues'
             : tab
         }
@@ -862,13 +853,13 @@ export default function WorkOrderDetailPage() {
         <TabsList className="flex flex-wrap h-auto w-full justify-start">
           <TabsTrigger value="issues">{tWO('materialIssues')}</TabsTrigger>
           <TabsTrigger value="receipts">{tWO('penerimaanBarangJadi')}</TabsTrigger>
-          {rollBreakdown && rollBreakdown.length > 0 && (
+          {rollWo.length > 0 && (
             <TabsTrigger value="rolls">{tWO('allocationPerRoll')}</TabsTrigger>
           )}
           <TabsTrigger value="bills">{tD('tabTagihan')}</TabsTrigger>
           {isAdmin && <TabsTrigger value="hpp">{tD('hppTitle')}</TabsTrigger>}
         </TabsList>
-        {rollBreakdown && rollBreakdown.length > 0 && (
+        {rollWo.length > 0 && (
           <TabsContent value="rolls">
             <Card>
               <CardHeader>
@@ -880,45 +871,30 @@ export default function WorkOrderDetailPage() {
                     <TableRow>
                       <TableHead>{tWO('material')}</TableHead>
                       <TableHead>{tD('colRollRef')}</TableHead>
+                      <TableHead>{tD('colRollDokumen')}</TableHead>
                       <TableHead className="text-right">{tD('colAllocated')}</TableHead>
-                      {rollAllocationStatus != null && (
-                        <>
-                          <TableHead className="text-right">{tTable('initial')}</TableHead>
-                          <TableHead className="text-right">{tTable('remaining')}</TableHead>
-                          <TableHead className="text-right">{tD('colUsed')}</TableHead>
-                        </>
-                      )}
+                      <TableHead className="text-right">{tTable('initial')}</TableHead>
+                      <TableHead className="text-right">{tTable('remaining')}</TableHead>
+                      <TableHead className="text-right">{tD('colUsed')}</TableHead>
                       <TableHead>{tWO('notes')}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {rollBreakdown.map((r, i) => {
-                      const status = rollAllocationStatus?.[i];
-                      return (
-                        <TableRow key={i}>
-                          <TableCell>
-                            {status?.colorName ? `${status.colorName} · ` : ''}
-                            {status?.itemName ?? '-'}
-                          </TableCell>
-                          <TableCell>{r.rollRef ?? '-'}</TableCell>
-                          <TableCell className="text-right">{Number(r.qty ?? 0).toLocaleString('id-ID')}</TableCell>
-                          {rollAllocationStatus != null && (
-                            <>
-                              <TableCell className="text-right">
-                                {status?.initialLength != null ? status.initialLength.toLocaleString('id-ID') : '–'}
-                              </TableCell>
-                              <TableCell className="text-right">
-                                {status?.remainingLength != null ? status.remainingLength.toLocaleString('id-ID') : '–'}
-                              </TableCell>
-                              <TableCell className="text-right">
-                                {status?.used != null ? status.used.toLocaleString('id-ID') : '–'}
-                              </TableCell>
-                            </>
-                          )}
-                          <TableCell>{r.notes ?? '-'}</TableCell>
-                        </TableRow>
-                      );
-                    })}
+                    {rollWo.map((r, i) => (
+                      <TableRow key={i}>
+                        <TableCell>
+                          {r.colorName ? `${r.colorName} · ` : ''}
+                          {r.itemName ?? '-'}
+                        </TableCell>
+                        <TableCell>{r.rollRef || '-'}</TableCell>
+                        <TableCell>{r.docNumber ?? tD('rollRencana')}</TableCell>
+                        <TableCell className="text-right">{r.qty.toLocaleString('id-ID')}</TableCell>
+                        <TableCell className="text-right">{r.initialLength?.toLocaleString('id-ID') ?? '–'}</TableCell>
+                        <TableCell className="text-right">{r.remainingLength?.toLocaleString('id-ID') ?? '–'}</TableCell>
+                        <TableCell className="text-right">{r.used?.toLocaleString('id-ID') ?? '–'}</TableCell>
+                        <TableCell>{r.notes ?? '-'}</TableCell>
+                      </TableRow>
+                    ))}
                   </TableBody>
                 </Table>
                 <Button
@@ -939,10 +915,9 @@ export default function WorkOrderDetailPage() {
                         fgName: (wo.finishedGood as { nameId?: string | null } | null)?.nameId,
                         labelKonsumsi: tWO("kebutuhanTotalRencana"),
                         // Rol per bahan (#437): nama bahan ikut di depan ref rolnya.
-                        rolls: rollBreakdown.map((r, i) => {
-                          const s = rollAllocationStatus?.[i];
-                          const bahan = s ? `${s.colorName ? `${s.colorName} · ` : ''}${s.itemName ?? ''}` : '';
-                          return bahan ? { ...r, rollRef: `${bahan} — ${r.rollRef ?? ''}` } : r;
+                        rolls: rollWo.map((r) => {
+                          const bahan = `${r.colorName ? `${r.colorName} · ` : ''}${r.itemName ?? ''}`;
+                          return { rollRef: [bahan, r.rollRef].filter(Boolean).join(' — '), qty: r.qty, notes: r.notes };
                         }),
                         materials: consumptionPlan,
                       }),

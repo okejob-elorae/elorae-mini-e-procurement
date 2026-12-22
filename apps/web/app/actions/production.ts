@@ -20,7 +20,7 @@ import {
 import { accessoryHeadroomPerItem, qtyPerItem } from '@/lib/production/accessory-headroom';
 import { lockWorkOrder, parseCustodyPlan, readWoReturns, toIssueRows, toStageEvents } from '@/lib/production/custody-reader';
 import { MaterialPlanBlockedError } from '@/lib/production/scoped-bom';
-import { rollNeedsFromPlan, rollShortfalls, rollsForItem, withRollColors, withRollItemIds, type RollEntry } from '@/lib/production/roll-allocation';
+import { rollShortfalls, rollsForItem, withRollItemIds, type RollEntry, type RollKeluar } from '@/lib/production/roll-allocation';
 import { fabricShortfalls, type FabricShortfall } from '@/lib/work-orders/fabric-gate';
 import { distinctWoVendors, pemasokJahit, resolveWoHeaderVendorId } from '@/lib/work-orders/vendor-resolve';
 import {
@@ -284,8 +284,6 @@ function serializeWorkOrder(wo: {
 const rollBreakdownItemSchema = z.object({
   /** The roll's material (#437); absent on entries made before rolls were per material = consumptionMaterialId. */
   itemId: idStr.optional(),
-  /** The finished-good colour the roll is cut for (#410); null = variants without a resolved colour. */
-  colorId: z.string().nullable().optional(),
   rollRef: z.string(),
   qty: z.number().nonnegative(),
   notes: z.string().optional(),
@@ -322,7 +320,6 @@ const woSchema = z
     finishedGoodId: idStr,
     poId: idStr.optional(),
     notes: z.string().optional(),
-    rollBreakdown: z.array(rollBreakdownItemSchema).optional(),
     skuBreakdown: skuBreakdownSchema.optional(),
     steps: z.array(woStepSchema).min(1),
     // Markup per WO dihapus (P4a): harga rekomendasi hanya dari pengaturan barang. Kolom
@@ -357,19 +354,7 @@ const woSchema = z
 
 export type WOFormData = z.infer<typeof woSchema>;
 
-/** Rolls are per material (#437) and per finished-good colour (#410): each must match a section of this plan. */
-function assertRollsInPlan(rolls: WOFormData['rollBreakdown'], materialPlan: MaterialPlanItem[]) {
-  for (const r of rolls ?? []) {
-    if (!r.itemId) continue;
-    const line = materialPlan.find((m) => m.itemId === r.itemId);
-    if (!line) throw new Error(`Roll ${r.rollRef} is for a material that is not in this work order's plan`);
-    if (r.colorId !== undefined && line.byColor && !line.byColor.some((c) => c.colorId === r.colorId)) {
-      throw new Error(`Roll ${r.rollRef} is for a colour that is not in this work order's variant mix`);
-    }
-  }
-}
-
-/** A WO's consumptionPlan line; `byColor` is what the issue and roll screens split by colour (#410). */
+/** A WO's consumptionPlan line; `byColor` is each colour's share (#410). */
 function planSnapshotLine(m: MaterialPlanItem) {
   return {
     itemId: m.itemId,
@@ -406,7 +391,6 @@ export async function createWorkOrder(
   const materialPlan = await generateMaterialPlan(data.finishedGoodId, plannedOutput, {
     skuBreakdown: data.outputMode === 'SKU' ? data.skuBreakdown : null,
   });
-  assertRollsInPlan(data.rollBreakdown, materialPlan);
   // A short WO is saved as DRAFT; fabric short blocks Terbitkan (#576), not Create.
   // `skipStockCheck` (planning callers) is kept for their signature and no longer changes anything.
   void options;
@@ -433,9 +417,6 @@ export async function createWorkOrder(
           materialPlan.map(planSnapshotLine)
         ),
       };
-      if (data.rollBreakdown && data.rollBreakdown.length > 0) {
-        createData.rollBreakdown = JSON.stringify(data.rollBreakdown);
-      }
       if (data.outputMode === 'SKU' && data.skuBreakdown) {
         createData.skuBreakdown = JSON.stringify(data.skuBreakdown);
       }
@@ -591,7 +572,6 @@ export async function updateWorkOrder(woId: string, data: WOFormData, _userId?: 
     const materialPlan = await generateMaterialPlan(data.finishedGoodId, plannedOutput, {
       skuBreakdown: data.outputMode === 'SKU' ? data.skuBreakdown : null,
     });
-    assertRollsInPlan(data.rollBreakdown, materialPlan);
 
     docNumber = await runSerializable(async (tx) => {
       // The lock Request Item conversion takes, so it cannot claim lines sized for the old plan
@@ -705,11 +685,6 @@ export async function updateWorkOrder(woId: string, data: WOFormData, _userId?: 
         notes: data.notes ?? null,
         consumptionPlan: JSON.stringify(planResolved),
       };
-      if (data.rollBreakdown && data.rollBreakdown.length > 0) {
-        updateData.rollBreakdown = JSON.stringify(data.rollBreakdown);
-      } else {
-        updateData.rollBreakdown = null;
-      }
       if (data.outputMode === 'SKU' && data.skuBreakdown) {
         updateData.skuBreakdown = JSON.stringify(data.skuBreakdown);
       } else {
@@ -808,12 +783,6 @@ export type TerbitkanWorkOrderResult =
   | { ok: true }
   | { ok: false; code: KodeTolakTerbitWo; kain?: FabricShortfall[] };
 
-function parseWoRolls(raw: unknown): RollEntry[] {
-  if (raw == null) return [];
-  const arr = typeof raw === "string" ? (() => { try { return JSON.parse(raw); } catch { return null; } })() : raw;
-  return Array.isArray(arr) ? (arr as RollEntry[]) : [];
-}
-
 /**
  * Fabric shortfalls that block Terbitkan / fabric issue (#576).
  * Always use the caller's tx client inside a write transaction — never the global prisma.
@@ -824,10 +793,8 @@ async function loadFabricShortfallsForWo(
     plannedQty: unknown;
     outputMode: string;
     skuBreakdown: unknown;
-    consumptionMaterialId?: string | null;
-    rollBreakdown?: unknown;
   },
-  client: Pick<typeof prisma, "inventoryValue" | "fabricRoll"> = prisma,
+  client: Pick<typeof prisma, "inventoryValue"> = prisma,
 ): Promise<FabricShortfall[]> {
   const rawSku = typeof wo.skuBreakdown === "string" ? JSON.parse(wo.skuBreakdown) : wo.skuBreakdown;
   const plan = await generateMaterialPlan(wo.finishedGoodId, new Decimal(String(wo.plannedQty)), {
@@ -835,42 +802,17 @@ async function loadFabricShortfallsForWo(
   });
   const fabricLines = plan.filter((m) => m.itemType === "FABRIC");
   if (fabricLines.length === 0) return [];
-  const needs = rollNeedsFromPlan(
-    fabricLines.map((m) => ({
-      itemId: m.itemId,
-      itemName: m.itemName,
-      itemType: m.itemType,
-      uomCode: m.uomCode,
-      plannedQty: m.plannedQty.toNumber(),
-      byColor: m.byColor?.map((c) => ({
-        colorId: c.colorId,
-        colorName: c.colorName,
-        plannedQty: c.plannedQty.toNumber(),
-      })),
-    })),
-  );
-  const rolls = withRollColors(withRollItemIds(parseWoRolls(wo.rollBreakdown), wo.consumptionMaterialId ?? null), needs);
-  const itemIds = [...new Set(needs.map((n) => n.itemId))];
-  const [stockRows, rollItems] = await Promise.all([
-    client.inventoryValue.findMany({
-      where: { itemId: { in: itemIds } },
-      select: { itemId: true, qtyOnHand: true },
-    }),
-    client.fabricRoll.findMany({
-      where: { itemId: { in: itemIds } },
-      select: { itemId: true },
-      distinct: ["itemId"],
-    }),
-  ]);
+  const stockRows = await client.inventoryValue.findMany({
+    where: { itemId: { in: fabricLines.map((m) => m.itemId) } },
+    select: { itemId: true, qtyOnHand: true },
+  });
   const onHand = new Map<string, number>();
   for (const r of stockRows) {
     onHand.set(r.itemId, (onHand.get(r.itemId) ?? 0) + Number(r.qtyOnHand));
   }
   return fabricShortfalls({
-    needs,
-    rolls,
+    needs: fabricLines.map((m) => ({ itemId: m.itemId, itemName: m.itemName, qty: m.plannedQty.toNumber() })),
     onHandByItem: onHand,
-    itemsWithRollsInSystem: rollItems.map((r) => r.itemId),
   });
 }
 
@@ -905,8 +847,6 @@ export async function issueWorkOrder(id: string, claimedUserId?: string) {
         finishedGoodId: true,
         outputMode: true,
         skuBreakdown: true,
-        consumptionMaterialId: true,
-        rollBreakdown: true,
       },
     });
     if (!wo) throw tolakTerbitWo('WO_TIDAK_DITEMUKAN');
@@ -1055,8 +995,6 @@ export async function getFabricShortfallsAction(woId: string): Promise<FabricSho
       plannedQty: true,
       outputMode: true,
       skuBreakdown: true,
-      consumptionMaterialId: true,
-      rollBreakdown: true,
       status: true,
     },
   });
@@ -1176,6 +1114,7 @@ const PESAN_TOLAK_KELUAR_BAHAN = {
   HEADROOM_AKSESORIS: 'Qty aksesoris melebihi jatah dari hasil tahap (BOM × qty OK) untuk WO ini.',
   CUSTODY_DITUTUP: 'Custody aksesori WO ini sudah ditutup. Buka lagi custody dulu untuk mencatat pergerakan bahan.',
   PEMASOK_BUKAN_WO: 'Pemasok penerima atau langkah tidak ada di WO ini.',
+  ROLL_BELUM_DIPILIH: 'Pilih roll kain yang dikeluarkan dulu.',
   ROLL_KURANG_DARI_KAIN: 'Total roll kurang dari qty kain yang dikeluarkan.',
   ROLL_TIDAK_CUKUP: 'Roll yang dipilih tidak cukup untuk qty kain yang dikeluarkan.',
 } as const;
@@ -1317,7 +1256,9 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
       totalCost: number;
       sellingPrice?: number;
       totalSellingPrice?: number;
+      rolls?: RollKeluar[];
     }> = [];
+    const kainKeluar = new Map<string, string>();
 
     // Created ahead of the deduction loop so its id is a real ledger ref for the moveMainStock
     // calls below — the same read-then-write ordering per row as before this row existed, so a
@@ -1345,8 +1286,9 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
       const variantKey = item.variantSku != null && item.variantSku !== '' ? item.variantSku : '';
       const itemRow = await tx.item.findUnique({
         where: { id: item.itemId },
-        select: { nameId: true, defaultPpnIncluded: true }
+        select: { nameId: true, defaultPpnIncluded: true, type: true }
       });
+      if (itemRow?.type === 'FABRIC') kainKeluar.set(item.itemId, itemRow.nameId);
 
       // Multi-variant / aggregate fallback: use total stock across all variant rows when no single row or single row has insufficient qty (matches material plan)
       const allRows = await tx.inventoryValue.findMany({
@@ -1449,9 +1391,9 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
       });
     }
 
-    // Deduct from this issue's rolls, or the WO plan if the picker was left empty.
-    // Do not overwrite WorkOrder.rollBreakdown — that field is the planned allocation.
-    // Rolls are per material (#437): each issued item draws only the rolls named for it.
+    // Deduct from this issue's rolls; a caller that sends no roll field at all falls back to the
+    // picks an old WO still carries. Never write WorkOrder.rollBreakdown: rolls belong to the issue
+    // (#576). Rolls are per material (#437): each issued item draws only the rolls named for it.
     const consumptionMaterialId = (wo as { consumptionMaterialId?: string | null }).consumptionMaterialId ?? null;
     const parseRolls = (raw: unknown): RollEntry[] | null => {
       if (raw == null) return null;
@@ -1482,8 +1424,9 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
 
     for (const item of validated.items) {
       const itemRolls = rollsToDeduct != null ? rollsForItem(rollsToDeduct, item.itemId, consumptionMaterialId) : [];
+      let remainingToAllocate = item.qty;
       if (itemRolls.length > 0) {
-        let remainingToAllocate = item.qty;
+        const rollTerpakai: RollKeluar[] = [];
         for (const entry of itemRolls) {
           if (remainingToAllocate <= 0) break;
           const roll = await tx.fabricRoll.findFirst({
@@ -1496,7 +1439,7 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
                 { rollRef: entry.rollRef }
               ]
             },
-            select: { id: true, remainingLength: true }
+            select: { id: true, remainingLength: true, rollCode: true, rollRef: true }
           });
           if (!roll) continue;
           const currentRemaining = new Decimal(roll.remainingLength.toString());
@@ -1508,7 +1451,15 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
             data: { remainingLength: newRemaining }
           });
           remainingToAllocate -= deduct;
+          rollTerpakai.push({
+            rollCode: roll.rollCode,
+            rollRef: roll.rollRef,
+            qty: deduct,
+            ...(entry.notes?.trim() ? { notes: entry.notes.trim() } : {}),
+          });
         }
+        const barisDokumen = issueItemsForJson.find((b) => b.itemId === item.itemId && !b.rolls);
+        if (barisDokumen && rollTerpakai.length > 0) barisDokumen.rolls = rollTerpakai;
         if (payloadRolls != null && remainingToAllocate > 1e-6) {
           throw tolakKeluarBahan(
             'ROLL_TIDAK_CUKUP',
@@ -1516,6 +1467,16 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
             `Selected rolls cannot cover issued qty (short ${remainingToAllocate})`
           );
         }
+      }
+      // Issue is the only place rolls are picked (#576): fabric that still has open rolls may not leave
+      // without naming them, or roll lengths drift from stock. That includes an old WO's picks that are
+      // used up or closed. Stock without rolls may leave.
+      if (remainingToAllocate > 1e-6 && kainKeluar.has(item.itemId)) {
+        const adaRoll = await tx.fabricRoll.findFirst({
+          where: { itemId: item.itemId, remainingLength: { gt: 0 }, isClosed: false },
+          select: { id: true },
+        });
+        if (adaRoll) throw tolakKeluarBahan('ROLL_BELUM_DIPILIH', { barang: kainKeluar.get(item.itemId) });
       }
     }
 
@@ -2541,69 +2502,103 @@ export async function getWorkOrderById(id: string) {
   return serialized;
 }
 
-/** Roll allocation status for WO detail: per-roll initial/remaining (so user sees what’s already issued). */
-export async function getWorkOrderRollAllocationStatus(woId: string): Promise<Array<{
-  itemId: string;
+export type BarisRollWo = {
   itemName: string | null;
   colorName: string | null;
   rollRef: string;
-  allocatedQty: number;
+  qty: number;
+  notes: string | null;
+  /** The issue document the roll left on; null = picked on an old WO, not recorded on an issue. */
+  docNumber: string | null;
   initialLength: number | null;
   remainingLength: number | null;
   used: number | null;
-}>> {
+};
+
+/**
+ * Rolls of a WO: those its issue documents recorded (#576), then picks an older WO still carries
+ * that no issue names. `used` is what left the roll in total, other WOs included.
+ */
+export async function getRollWorkOrder(woId: string): Promise<BarisRollWo[]> {
   await wajibBolehBaca(IZIN_BACA_WO);
   const wo = await prisma.workOrder.findUnique({
     where: { id: woId },
-    select: { consumptionMaterialId: true, rollBreakdown: true },
+    select: {
+      consumptionMaterialId: true,
+      rollBreakdown: true,
+      issues: { select: { docNumber: true, items: true }, orderBy: [{ issuedAt: "asc" }, { id: "asc" }] },
+    },
   });
-  if (!wo?.rollBreakdown) return [];
-  const raw = wo.rollBreakdown;
-  const arr = typeof raw === 'string' ? (() => { try { return JSON.parse(raw); } catch { return []; } })() : raw;
-  // Rolls are per material (#437); a legacy entry belongs to the consumption material.
-  const breakdown = withRollItemIds(Array.isArray(arr) ? (arr as RollEntry[]) : [], wo.consumptionMaterialId);
-  if (breakdown.length === 0) return [];
-  const names = new Map(
-    (await prisma.item.findMany({
-      where: { id: { in: [...new Set(breakdown.map((e) => e.itemId))] } },
-      select: { id: true, nameId: true },
-    })).map((i) => [i.id, i.nameId])
-  );
-  const colorIds = [...new Set(breakdown.map((e) => e.colorId).filter((id): id is string => !!id))];
-  const colorNames = new Map(
-    colorIds.length === 0
-      ? []
-      : (await prisma.variantColor.findMany({ where: { id: { in: colorIds } }, select: { id: true, name: true } }))
-          .map((c) => [c.id, c.name] as const)
-  );
+  if (!wo) return [];
+  const larik = (raw: unknown): unknown[] => {
+    const arr = typeof raw === "string" ? (() => { try { return JSON.parse(raw); } catch { return []; } })() : raw;
+    return Array.isArray(arr) ? arr : [];
+  };
 
-  const out: Awaited<ReturnType<typeof getWorkOrderRollAllocationStatus>> = [];
-  for (const entry of breakdown) {
-    const rollRef = entry.rollRef ?? '';
-    const allocatedQty = Number(entry.qty ?? 0);
-    const roll = await prisma.fabricRoll.findFirst({
-      where: {
-        itemId: entry.itemId,
-        OR: [{ rollCode: rollRef }, { rollRef }],
-      },
-      select: { initialLength: true, remainingLength: true },
+  type Dasar = { itemId: string; colorId: string | null; rollCode: string; rollRef: string; qty: number; notes: string | null; docNumber: string | null };
+  const dasar: Dasar[] = wo.issues.flatMap((issue) =>
+    (larik(issue.items) as Array<{ itemId: string; rolls?: RollKeluar[] }>).flatMap((b) =>
+      (b.rolls ?? []).map((r) => ({
+        itemId: b.itemId,
+        colorId: null,
+        rollCode: r.rollCode,
+        rollRef: r.rollRef,
+        qty: Number(r.qty),
+        notes: r.notes ?? null,
+        docNumber: issue.docNumber,
+      })),
+    ),
+  );
+  const tercatat = new Set(dasar.flatMap((r) => [`${r.itemId}|${r.rollCode}`, `${r.itemId}|${r.rollRef}`]));
+  for (const e of withRollItemIds(larik(wo.rollBreakdown) as RollEntry[], wo.consumptionMaterialId)) {
+    const ref = e.rollRef ?? "";
+    if (tercatat.has(`${e.itemId}|${ref}`)) continue;
+    dasar.push({
+      itemId: e.itemId,
+      colorId: e.colorId ?? null,
+      rollCode: ref,
+      rollRef: ref,
+      qty: Number(e.qty ?? 0),
+      notes: e.notes ?? null,
+      docNumber: null,
     });
-    const base = {
-      itemId: entry.itemId,
-      itemName: names.get(entry.itemId) ?? null,
-      colorName: entry.colorId ? colorNames.get(entry.colorId) ?? null : null,
-      rollRef,
-      allocatedQty,
-    };
-    if (roll) {
-      const initial = Number(roll.initialLength);
-      const remaining = Number(roll.remainingLength);
-      out.push({ ...base, initialLength: initial, remainingLength: remaining, used: initial - remaining });
-    } else {
-      out.push({ ...base, initialLength: null, remainingLength: null, used: null });
-    }
   }
-  return out;
+  if (dasar.length === 0) return [];
+
+  const itemIds = [...new Set(dasar.map((r) => r.itemId))];
+  const refs = [...new Set(dasar.flatMap((r) => [r.rollCode, r.rollRef]))];
+  const colorIds = [...new Set(dasar.map((r) => r.colorId).filter((id): id is string => !!id))];
+  const [items, colors, rolls] = await Promise.all([
+    prisma.item.findMany({ where: { id: { in: itemIds } }, select: { id: true, nameId: true } }),
+    colorIds.length === 0
+      ? Promise.resolve([])
+      : prisma.variantColor.findMany({ where: { id: { in: colorIds } }, select: { id: true, name: true } }),
+    prisma.fabricRoll.findMany({
+      where: { itemId: { in: itemIds }, OR: [{ rollCode: { in: refs } }, { rollRef: { in: refs } }] },
+      select: { itemId: true, rollCode: true, rollRef: true, initialLength: true, remainingLength: true },
+      orderBy: { createdAt: "asc" },
+    }),
+  ]);
+  const itemNames = new Map(items.map((i) => [i.id, i.nameId]));
+  const colorNames = new Map(colors.map((c) => [c.id, c.name] as const));
+
+  return dasar.map((r) => {
+    const milik = rolls.filter((x) => x.itemId === r.itemId);
+    const roll = milik.find((x) => x.rollCode === r.rollCode) ?? milik.find((x) => x.rollRef === r.rollRef);
+    const initial = roll ? Number(roll.initialLength) : null;
+    const remaining = roll ? Number(roll.remainingLength) : null;
+    return {
+      itemName: itemNames.get(r.itemId) ?? null,
+      colorName: r.colorId ? colorNames.get(r.colorId) ?? null : null,
+      rollRef: r.rollCode || r.rollRef,
+      qty: r.qty,
+      notes: r.notes,
+      docNumber: r.docNumber,
+      initialLength: initial,
+      remainingLength: remaining,
+      used: initial != null && remaining != null ? initial - remaining : null,
+    };
+  });
 }
 
 type PlanSkuBreakdown = MaterialPlanOptions['skuBreakdown'];
