@@ -1372,6 +1372,7 @@ export async function postSupplierPaymentReversalJournalAction(
 
   // Pembalikan berdiri → PO belum dibayar tanpa jurnal tertinggal: tanda "Jurnal gagal"-nya selesai.
   if (result.ok) {
+    await kaitAkrualUtang({ poId }, postedById);
     await selaraskanCerminTandaiLunas(poId, postedById);
     await tandaiJurnalTertundaSelesai(
       [

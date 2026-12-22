@@ -44,12 +44,14 @@ daftarkanSumberSapuan({
   cariTanpaJurnal: cariAkrualBelumSelaras,
   async posting(id, olehUserId) {
     const unit = bacaKunci(id);
-    if (!unit || (await selaraskanAkrual([unit], olehUserId)) === 0) return { ok: false, code: "NOTHING_TO_POST" };
+    if (!unit) return { ok: false, code: "NOTHING_TO_POST" };
+    const jumlah = await selaraskanAkrual([unit], olehUserId);
     const j = await prisma.journal.findFirst({
       where: { sourceType: SUMBER_AKRUAL_UTANG, sourceId: { startsWith: `${id}#` } },
       orderBy: { createdAt: "desc" },
       select: { id: true },
     });
-    return j ? { ok: true, journalId: j.id, created: true } : { ok: false, code: "NOTHING_TO_POST" };
+    // A hook may have caught up first. NOTHING_TO_POST would hide this receipt from the closing check for good.
+    return j ? { ok: true, journalId: j.id, created: jumlah > 0 } : { ok: false, code: "NOTHING_TO_POST" };
   },
 });

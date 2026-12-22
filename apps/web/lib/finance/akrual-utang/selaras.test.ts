@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma, seededId, seededIds } from "@elorae/db";
+import { sumberSapuanTerdaftar } from "@/lib/finance/sapuan/semua";
 import { restoreMappings, snapshotMappings, type MappingSnapshot } from "@/lib/finance/journals/mapping-test-fixture";
 import { saldoHutangUsahaBukuBesarSen } from "@/lib/purchasing/pembayaran-hutang-queries";
 import { createVendorBill, voidVendorBill } from "@/lib/vendor-billing/bill-writer";
 import { MEMO_BELUM_TERTAGIH, SUMBER_AKRUAL_UTANG, type UnitAkrual } from "./aturan";
-import { unitDariRujukan } from "./kait";
+import { kaitAkrualUtang, unitDariRujukan } from "./kait";
 import { cariAkrualBelumSelaras } from "./sapuan";
 import { selaraskanAkrual } from "./selaras";
 import { susunRiwayatAkrual } from "./susun-riwayat";
@@ -100,6 +101,7 @@ d("akrual utang belum tertagih (test bed only)", () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     const jurnalIds = ids.user ? (await prisma.journal.findMany({ where: { postedById: seededId(ids.user) }, select: { id: true } })).map((j) => j.id) : [];
     await prisma.journalLine.deleteMany({ where: { journalId: { in: seededIds(jurnalIds) } } });
     await prisma.journal.deleteMany({ where: { id: { in: seededIds(jurnalIds) } } });
@@ -113,7 +115,7 @@ d("akrual utang belum tertagih (test bed only)", () => {
     await prisma.fGReceipt.deleteMany({ where: { woId: seededId(ids.wo) } });
     await prisma.workOrderStep.deleteMany({ where: { woId: seededId(ids.wo) } });
     await prisma.workOrder.deleteMany({ where: { id: seededId(ids.wo) } });
-    await prisma.gRN.deleteMany({ where: { id: seededId(ids.grn) } });
+    await prisma.gRN.deleteMany({ where: { poId: seededId(ids.po) } });
     await prisma.pOItem.deleteMany({ where: { poId: seededId(ids.po) } });
     await prisma.purchaseOrder.deleteMany({ where: { id: seededId(ids.po) } });
     await prisma.chartAccount.deleteMany({ where: { id: { in: seededIds([ids.ap, ids.belum, ids.lawan]) } } });
@@ -227,6 +229,74 @@ d("akrual utang belum tertagih (test bed only)", () => {
     await tagih("B", 1550, "2026-10-28");
     await selaraskanAkrual([grnUnit()], ids.user);
     expect(await saldo(ids.belum)).toBe(16_000);
+  });
+
+  const terimaJadi = async (n: string, tanggal: string, qty: number, jasa: number) => {
+    const f = await prisma.fGReceipt.create({
+      data: {
+        docNumber: `FGR-${tag}-${n}`,
+        woId: ids.wo,
+        receiptType: "GENERIC",
+        qtyReceived: qty,
+        qtyAccepted: qty,
+        materialCost: 0,
+        serviceCost: jasa,
+        additionalCost: 0,
+        totalCostValue: jasa,
+        receivedAt: wib(tanggal),
+        receivedById: ids.user,
+      },
+    });
+    await jurnal("FG_RECEIPT", f.id, tanggal, jasa);
+    return f.id;
+  };
+
+  it("a new receipt opens only its own history, not that of older receipts beside it", async () => {
+    vi.stubEnv("UJI_KAIT_AKRUAL_UTANG", "1");
+    await petakan("AP_UNBILLED", ids.belum);
+    const baru = await prisma.gRN.create({
+      data: {
+        docNumber: `GRN-${tag}-2`,
+        poId: ids.po,
+        supplierId: ids.supplier,
+        receivedBy: ids.user,
+        grnDate: wib("2026-11-05"),
+        totalAmount: 100_000,
+        items: [{ itemId: ids.item, variantSku: null, qty: 100, unitCost: 1000, totalCost: 100_000 }],
+      },
+    });
+    await jurnal("GRN", baru.id, "2026-11-05", 100_000);
+    await kaitAkrualUtang({ grnIds: [baru.id] }, ids.user, { penerimaanBaru: true });
+    expect(await gerakan({ jenis: "GRN", id: baru.id })).toEqual([["2026-11-05", 100_000]]);
+    expect(await gerakan(grnUnit())).toEqual([]);
+
+    const jadi = await terimaJadi("2", "2026-11-06", 10, 120_000);
+    await kaitAkrualUtang({ fgReceiptId: jadi }, ids.user, { penerimaanBaru: true });
+    expect(await gerakan(langkahUnit())).toEqual([]);
+  });
+
+  it("the first costed receipt of a work order opens its step", async () => {
+    vi.stubEnv("UJI_KAIT_AKRUAL_UTANG", "1");
+    await petakan("AP_UNBILLED", ids.belum);
+    await kaitAkrualUtang({ fgReceiptId: ids.fgr }, ids.user, { penerimaanBaru: true });
+    expect(await gerakan(langkahUnit())).toEqual([["2026-10-03", 960_000]]);
+  });
+
+  it("dates pieces received at no service cost on their own day, since the price per piece covers them", async () => {
+    await petakan("AP_UNBILLED", ids.belum);
+    await terimaJadi("0", "2026-10-10", 20, 0);
+    await prisma.workOrderStep.update({ where: { id: ids.step }, data: { qty: 100 } });
+    const kering = await susunRiwayatAkrual({ terapkan: false, olehUserId: null, units: [langkahUnit()] });
+    expect(kering.baris.map((b) => b.gerak)).toEqual([
+      [{ tanggal: "2026-10-03", deltaSen: 76_800_000 }, { tanggal: "2026-10-10", deltaSen: 19_200_000 }],
+    ]);
+  });
+
+  it("the sweep reports the standing journal when a hook caught up first", async () => {
+    await petakan("AP_UNBILLED", ids.belum);
+    await selaraskanAkrual([grnUnit()], ids.user, { bolehPertama: true });
+    const sumber = sumberSapuanTerdaftar().find((x) => x.sourceType === SUMBER_AKRUAL_UTANG)!;
+    expect(await sumber.posting(`GRN|${ids.grn}`, ids.user)).toMatchObject({ ok: true, created: false });
   });
 
   it("two writers at once post the move only once", async () => {
