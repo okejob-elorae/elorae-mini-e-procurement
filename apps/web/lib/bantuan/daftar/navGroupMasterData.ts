@@ -199,6 +199,7 @@ export const ENTRI: EntriBantuan[] = [
       "Varian: tambahkan atribut (mis. Warna, Ukuran) beserta nilainya; setiap kombinasi menjadi satu varian. SKU varian harus diawali kode kategori (bila kategorinya berkode) atau SKU barang; dibiarkan kosong, SKU varian dibuat otomatis saat disimpan dengan bentuk awalan-nilai1-nilai2 (mis. KAOS-MERAH-S). Barcode varian dibuat menurut format di Pengaturan → Kode barang.",
       "Resep bahan (BOM) hanya untuk barang jadi: bahan, kebutuhan per pcs, dan susut dalam persen.",
       "Kg per roll muncul untuk bahan (bukan barang jadi) yang satuannya kg. Isinya dipakai formulir dan cetak PO untuk menghitung jumlah roll: qty ÷ kg per roll, dibulatkan ke atas.",
+      "Lebih terima (kain dan aksesoris) diatur per barang: Batas lebih terima dalam satuan barangnya dan Toleransi lebih terima dalam persen dari qty PO. Yang dipakai adalah yang lebih besar; keduanya kosong berarti kelebihan sekecil apa pun menunggu persetujuan pemilik.",
       "Formulir barang tidak lagi punya isian Komisi SPG per pcs: komisi SPG toko konsinyasi maupun putus dihitung dari tarif per kategori barang di Pengaturan → Komisi SPG, dikali potong yang dijual masing-masing SPG.",
       "Barang jadi baru otomatis diajukan ke Jubelio dan menunggu konfirmasi harga (Jubelio → Konfirmasi harga) sebelum dibuat di Jubelio — tidak langsung dikirim (keputusan pemilik 2026-11-02).",
     ],
@@ -233,6 +234,7 @@ export const ENTRI: EntriBantuan[] = [
       "Tombol Simpan barang menyimpan isian formulir. Galeri produk di bawahnya punya tombol Simpan gambar sendiri — gambar yang ditambah atau digeser belum tersimpan sebelum tombol itu ditekan.",
       "Nama Inggris tidak wajib: bila dikosongkan, nama Indonesia yang dipakai.",
       "Kg per roll (bahan bersatuan kg) dipakai formulir dan cetak PO untuk kolom Roll. Varian warna bahan yang ditambah dari formulir PO tampil di sini sebagai atribut warna; kode Pantone-nya ikut tersimpan dan tidak menjadi atribut kombinasi.",
+      "Lebih terima (kain dan aksesoris) diatur per barang: Batas lebih terima dalam satuan barangnya dan Toleransi lebih terima dalam persen dari qty PO. Yang dipakai adalah yang lebih besar; keduanya kosong berarti kelebihan sekecil apa pun menunggu persetujuan pemilik.",
       "Komisi SPG per pcs lama (barang jadi) hanya tampil bila pernah diisi, sebagai riwayat yang tidak bisa diubah: sejak 2026-11-01 komisi SPG toko konsinyasi maupun putus dihitung dari tarif per kategori barang di Pengaturan → Komisi SPG, dikali potong yang dijual masing-masing SPG.",
     ],
     kartu: [
