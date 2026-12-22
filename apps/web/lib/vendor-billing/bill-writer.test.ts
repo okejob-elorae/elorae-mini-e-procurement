@@ -264,6 +264,30 @@ d("Vendor bill writer (test bed only)", () => {
     expect(await journalOf(paidPo.id)).toBeNull();
   });
 
+  it("keeps a lower billed quantity as partial billing: the rest stays billable and the GRN is untouched (#599)", async () => {
+    const grnId = await grnWithJournal("PARSIAL", [{ itemId: ids.fabric, qty: 1566 }], 1566 * 45_000);
+    const awal = await prisma.gRN.findUniqueOrThrow({ where: { id: grnId }, select: { items: true, totalAmount: true } });
+    const tagih = (no: string, qty: number) =>
+      createVendorBill(
+        { ...base(), vendorInvoiceNo: `${no}-${tag}`, lines: [{ type: "GRN_ITEM", grnId, itemId: ids.fabric, variantSku: null, qty, price: 45_000 }] },
+        ids.user,
+      );
+    const sisa = async () => (await listBillableSources(ids.supplier)).grnItems.find((i) => i.grnId === grnId)?.remainingQty;
+
+    const pertama = await tagih("P1", 1550);
+    // A quantity difference is not a price difference: nothing waits for a decision, nothing is posted.
+    expect(pertama.koreksi).toBe(0);
+    expect(await journalOf(pertama.id)).toBeNull();
+    expect(await sisa()).toBe(16);
+    await expect(tagih("P2", 17)).rejects.toThrow("melebihi sisa");
+    await tagih("P2", 16);
+    expect(await sisa()).toBeUndefined();
+
+    await voidVendorBill(pertama.id, "salah qty", ids.user);
+    expect(await sisa()).toBe(1550);
+    expect(await prisma.gRN.findUniqueOrThrow({ where: { id: grnId }, select: { items: true, totalAmount: true } })).toEqual(awal);
+  });
+
   it("refuses a vendor invoice number already used for this supplier", async () => {
     await createVendorBill({ ...base(), lines: [{ type: "GRN_ITEM", grnId: ids.grn, itemId: ids.fabric, variantSku: null, qty: 1, price: 45_000 }] }, ids.user);
     await expect(
