@@ -321,7 +321,7 @@ One line per known trap, and each line is a TRIGGER: **the situation you are in 
 **Purchasing**
 
 - Writing a PO's PPN? One header `ppnMode`; stamp every line from it; null = legacy; NONE never yields input PPN/DPP split. → `docs/landmines/purchasing.md`
-- Same SKU lines on a PO? Same key+price refused; different price needs submit confirmation; write `lineNo`; order `lineNo, createdAt, id`. → `docs/landmines/purchasing.md`
+- Same SKU lines on a PO? Same key+price refused (old ones: `scripts/gabung-baris-po-ganda.ts`, never a plain sum of `receivedQty`); different price needs submit confirmation; write `lineNo`; order `lineNo, createdAt, id`. → `docs/landmines/purchasing.md`
 - Receiving against same-SKU PO lines? FIFO by `lineNo, createdAt, id` with `poItemId` on each GRN part; rolls keep one stored line but `receivedQty` uses plain FIFO qty (`alokasiQtyFifo`) — never `updateMany` by item+variant. → `docs/landmines/purchasing.md`
 - Converting Item Request → PO above request qty? Allowed; over-order leaves remainder 0; never create past DRAFT without `purchase_orders:approve`. → `docs/landmines/purchasing.md`
 - Accessory over-receive? Allowance = max(absolute threshold, ordered × percent) via `overReceiveAllowance`. → `docs/landmines/purchasing.md`
