@@ -1,5 +1,6 @@
 "use server";
 
+import { kaitAkrualUtang } from "@/lib/finance/akrual-utang/kait";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { hasPermission, PERMISSIONS } from "@/lib/rbac";
@@ -58,7 +59,10 @@ export async function catatPembayaranPemasokAction(
   if (!s?.catat) return { ok: false, kode: "TANPA_AKSES" };
   return aman("catatPembayaranPemasok", async () => {
     const r = await catatPembayaranPemasok({ ...(input ?? ({} as IsianPembayaran)), olehUserId: s.userId });
-    if (r.ok) segarkan(r.id);
+    if (r.ok) {
+      await kaitAkrualUtang({ paymentId: r.id }, s.userId);
+      segarkan(r.id);
+    }
     return r;
   });
 }
@@ -68,7 +72,10 @@ export async function batalkanPembayaranPemasokAction(input: { id: string; alasa
   if (!s?.ubah) return { ok: false, kode: "TANPA_AKSES" };
   return aman("batalkanPembayaranPemasok", async () => {
     const r = await batalkanPembayaranPemasok({ id: String(input?.id ?? ""), alasan: String(input?.alasan ?? ""), olehUserId: s.userId });
-    if (r.ok) segarkan(r.id);
+    if (r.ok) {
+      await kaitAkrualUtang({ paymentId: r.id }, s.userId);
+      segarkan(r.id);
+    }
     return r;
   });
 }
@@ -78,7 +85,10 @@ export async function terapkanUangMukaAction(input: { pembayaranId: string; alok
   if (!s?.ubah) return { ok: false, kode: "TANPA_AKSES" };
   return aman("terapkanUangMuka", async () => {
     const r = await terapkanUangMuka({ pembayaranId: String(input?.pembayaranId ?? ""), alokasi: input?.alokasi, olehUserId: s.userId });
-    if (r.ok) segarkan(r.id);
+    if (r.ok) {
+      await kaitAkrualUtang({ paymentId: r.id }, s.userId);
+      segarkan(r.id);
+    }
     return r;
   });
 }

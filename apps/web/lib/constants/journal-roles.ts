@@ -3,6 +3,8 @@ export const POSTING_ROLES = [
   "INVENTORY_FG",
   "INVENTORY_VAN",
   "AP",
+  // Barang/jasa yang sudah diterima tetapi belum ditagih pemasok (lib/finance/akrual-utang).
+  "AP_UNBILLED",
   "AR",
   "SALES_REVENUE",
   "COGS",

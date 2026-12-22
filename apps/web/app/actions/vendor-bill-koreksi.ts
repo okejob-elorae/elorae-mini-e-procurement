@@ -1,5 +1,6 @@
 "use server";
 
+import { kaitAkrualUtang } from "@/lib/finance/akrual-utang/kait";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
@@ -23,6 +24,7 @@ export async function putuskanSelisihHargaAction(input: { koreksiId: string; kep
   try {
     const r = await putuskanSelisihHarga({ koreksiId: id.data, keputusan: input.keputusan, catatan: input.catatan, olehUserId: s.user.id });
     if (r.ok) {
+      await kaitAkrualUtang({ correctionId: id.data }, s.user.id);
       revalidatePath("/backoffice/vendor-bills");
       revalidatePath(`/backoffice/vendor-bills/${r.billId}`);
       revalidatePath("/backoffice/vendor-bills/selisih-harga");

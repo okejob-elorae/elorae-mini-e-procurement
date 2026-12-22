@@ -8,6 +8,7 @@ import "@/lib/finance/berulang/sapuan";
 import "@/lib/finance/operasional/sapuan";
 import "@/lib/finance/kas/sapuan";
 import "@/lib/purchasing/pembayaran-sapuan";
+import "@/lib/finance/akrual-utang/sapuan";
 
 /*
  * Daftar modul sumber sapuan. Setiap sumber jurnal otomatis menambah SATU

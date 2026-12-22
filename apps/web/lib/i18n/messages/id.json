@@ -12456,6 +12456,7 @@
       "CONSIGNMENT_FIELD_RETURN": "Retur lapangan toko konsinyasi",
       "SUPPLIER_PAYABLE_CORRECTION": "Koreksi utang pemasok",
       "SUPPLIER_PAYABLE_CORRECTION_REVERSAL": "Pembatalan koreksi utang pemasok",
+      "PAYABLE_ACCRUAL": "Akrual utang belum tertagih",
       "SPG_DEBT_PAYMENT": "Penerimaan utang SPG",
       "SPG_EXTRA_PAYOUT": "Pembayaran tambahan SPG",
       "RETURN_SALES_DEDUCTION": "Potongan beban selisih retur sales"
@@ -12829,7 +12830,8 @@
       "PREPAID_EXPENSE": "Biaya Dibayar di Muka",
       "ACCRUED_EXPENSE": "Beban Masih Harus Dibayar",
       "PURCHASE_PRICE_VARIANCE": "Selisih Harga Pembelian & Jasa",
-      "CMT_MATERIAL_CLAIM": "Potongan Kekurangan Aksesori CMT"
+      "CMT_MATERIAL_CLAIM": "Potongan Kekurangan Aksesori CMT",
+      "AP_UNBILLED": "Hutang yang Belum Tertagih"
     },
     "desc": {
       "INVENTORY": "Persediaan bahan baku (kain, aksesori): didebit saat barang diterima dari pemasok, dikredit saat dipakai produksi atau berkurang di opname.",
@@ -12891,7 +12893,8 @@
       "PREPAID_EXPENSE": "Biaya yang dibayar untuk periode mendatang (sewa, langganan), dibebankan bertahap.",
       "ACCRUED_EXPENSE": "Beban yang sudah terjadi tetapi belum ditagih/dibayar; lawan jurnal akrual yang dibalik awal bulan berikut.",
       "PURCHASE_PRICE_VARIANCE": "Akun HPP untuk bagian selisih harga invoice pemasok atau jasa (CMT) yang diterima atas barang yang sudah tidak ada di Gudang Utama atau van (terjual, hilang, atau dikirim ke toko konsinyasi): didebit bila invoice lebih tinggi, dikredit bila lebih rendah. Bagian atas barang yang masih ada di Gudang Utama atau van menaikkan (atau menurunkan) nilai stok itu, bukan akun ini. Barang di Gudang Toko konsinyasi untuk sementara ikut akun ini, sampai biaya konsinyasi membawa penilaian ulangnya.",
-      "CMT_MATERIAL_CLAIM": "Akun yang dikredit saat nota debet kekurangan aksesori CMT dipotongkan ke tagihan pemasok (debit Utang Usaha): pemulihan biaya produksi (HPP), pengurang beban, atau pendapatan lain-lain."
+      "CMT_MATERIAL_CLAIM": "Akun yang dikredit saat nota debet kekurangan aksesori CMT dipotongkan ke tagihan pemasok (debit Utang Usaha): pemulihan biaya produksi (HPP), pengurang beban, atau pendapatan lain-lain.",
+      "AP_UNBILLED": "Utang atas barang atau jasa yang sudah diterima tetapi belum ada invoice-nya: bertambah saat penerimaan, pindah ke Utang Usaha saat Vendor Bill dicatat, ditandai tidak perlu invoice, atau dibayar lebih dulu. Akrual baru berjalan setelah akun ini dipetakan."
     },
     "error": {
       "FORBIDDEN": "Anda tidak memiliki izin untuk mengubah pemetaan akun.",

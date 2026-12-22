@@ -1,5 +1,6 @@
 "use server";
 
+import { kaitAkrualUtang } from "@/lib/finance/akrual-utang/kait";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
@@ -103,7 +104,11 @@ export async function tidakPerluInvoiceAction(input: {
   if (!supplierId.success || !sumber.success) return { ok: false, kode: "SUMBER_KOSONG" as KodeGalatTidakPerlu };
   try {
     const r = await tandaiTidakPerluInvoice({ supplierId: supplierId.data, sumber: sumber.data, alasan: input.alasan, olehUserId: userId });
-    if (r.ok) segarkan();
+    if (r.ok) {
+      const dari = (jenis: string) => sumber.data.filter((x) => x.jenis === jenis).map((x) => x.id);
+      await kaitAkrualUtang({ grnIds: dari("GRN"), woStepIds: dari("WO_STEP") }, userId);
+      segarkan();
+    }
     return r;
   } catch (e) {
     console.error("[tidakPerluInvoiceAction]", e);
@@ -118,7 +123,10 @@ export async function batalkanTidakPerluInvoiceAction(input: { waiverId: string;
   if (!waiverId.success) return { ok: false, kode: "TIDAK_DITEMUKAN" };
   try {
     const r = await batalkanTidakPerluInvoice({ waiverId: waiverId.data, alasan: input.alasan, olehUserId: userId });
-    if (r.ok) segarkan();
+    if (r.ok) {
+      await kaitAkrualUtang({ waiverId: waiverId.data }, userId);
+      segarkan();
+    }
     return r;
   } catch (e) {
     console.error("[batalkanTidakPerluInvoiceAction]", e);

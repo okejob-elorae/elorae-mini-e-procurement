@@ -70,6 +70,8 @@ export const PERAN_OPSIONAL: readonly PostingRole[] = [
   "PURCHASE_PRICE_VARIANCE",
   // Nota debet kekurangan aksesori CMT: hanya dibutuhkan saat potongan pertama di tagihan vendor.
   "CMT_MATERIAL_CLAIM",
+  // Akrual utang belum tertagih baru berjalan sesudah dipetakan; sebelum itu semua utang tetap di AP.
+  "AP_UNBILLED",
 ];
 
 /** Peran cadangan: dipakai rincian biaya marketplace yang belum dipetakan. */

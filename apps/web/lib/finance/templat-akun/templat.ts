@@ -78,6 +78,7 @@ export const TEMPLAT_DAGANG_FESYEN: readonly AkunTemplat[] = [
   { kode: "2109", nama: "Utang komisi & gaji lapangan", induk: "21", peran: ["COMMISSION_PAYABLE"] },
   { kode: "2110", nama: "Utang penggantian biaya", induk: "21", peran: ["REIMBURSE_PAYABLE"] },
   { kode: "2111", nama: "Biaya yang masih harus dibayar", induk: "21", peran: ["ACCRUED_EXPENSE"] },
+  { kode: "2112", nama: "Hutang yang belum tertagih", induk: "21", peran: ["AP_UNBILLED"] },
 
   // ── Ekuitas ──
   { kode: "3", nama: "Ekuitas", induk: null, tipe: "EKUITAS" },

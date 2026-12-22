@@ -40,6 +40,7 @@ export const KELOMPOK_PERAN: readonly KelompokPeran[] = [
       // Potongan nota debet kekurangan aksesori CMT di tagihan vendor.
       "CMT_MATERIAL_CLAIM",
       "AP",
+      "AP_UNBILLED",
     ],
   },
   {

@@ -91,6 +91,7 @@ export const ENTRI: EntriBantuan[] = [
     judul: { kunci: "vendorBills.newTitle" },
     isi: [
       { kunci: "vendorBills.newSubtitle" },
+      "Barang atau jasa yang sudah diterima tetapi belum ada invoice-nya tercatat sebagai Hutang yang Belum Tertagih. Menyimpan tagihan memindahkan bagian yang ditagih ke Hutang Usaha; membatalkannya mengembalikannya. Yang dipindahkan nilai penerimaannya, bukan harga invoice — selisih harga tetap lewat Selisih harga. Berjalan setelah akunnya dipetakan di Keuangan → Pemetaan akun.",
       "Pilih penerimaan (baris GRN per barang) atau step WO yang ditagih invoice ini. Hanya yang belum habis ditagih yang muncul, dengan qty diterima, qty yang sudah ditagih, dan sisanya; barang yang sudah diretur ke pemasok tidak ikut. Qty dan harga yang ditagih boleh diubah. Bila invoice menagih lebih sedikit dari yang diterima (mis. diterima 1.566, ditagih 1.550), isi qty sesuai invoice: sisanya 16 tetap terbuka di Invoice belum ditagih untuk invoice berikutnya, dan qty penerimaan serta stoknya tidak berubah. Qty tidak bisa melebihi sisa. Untuk baris \"Exclude PPN\" ketik harga sebelum PPN.",
       "Harga yang berbeda dari harga yang dicatat penerimaannya tidak langsung menjadi utang: selisihnya menunggu keputusan di Selisih harga invoice, dan selama menunggu seluruh penerimaan itu belum bisa dibayar. GRN tanpa PO baru bisa ditagih setelah dikonfirmasi admin.",
       "PO yang sudah ditandai lunas lewat Pembayaran pemasok tetap bisa ditagih: tagihan hanya mencatat dan mencocokkan invoice, tidak membayar.",

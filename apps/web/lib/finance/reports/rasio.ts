@@ -51,7 +51,7 @@ export const PERAN_DIBAYAR_DIMUKA: readonly PostingRole[] = [
 ];
 /** Piutang dagang untuk DSO: marketplace, toko putus, dan toko konsinyasi. */
 export const PERAN_PIUTANG_DAGANG: readonly PostingRole[] = ["AR", "AR_STORE", "AR_CONSIGNMENT"];
-export const PERAN_HUTANG_DAGANG: readonly PostingRole[] = ["AP"];
+export const PERAN_HUTANG_DAGANG: readonly PostingRole[] = ["AP", "AP_UNBILLED"];
 const PERAN_TIDAK_LANCAR: readonly PostingRole[] = ["FIXED_ASSET", "ACCUM_DEPRECIATION"];
 
 const punya = (roles: readonly PostingRole[], daftar: readonly PostingRole[]) => roles.some((r) => daftar.includes(r));

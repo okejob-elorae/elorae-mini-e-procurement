@@ -1,3 +1,4 @@
+import { kaitAkrualUtang } from "@/lib/finance/akrual-utang/kait";
 import { prisma, JournalError, type AdminNotification } from "@elorae/db";
 import type { GenerateAutoJournalResult } from "@/lib/finance/journal";
 import { dokumenJurnal, tandaiJurnalTertundaSelesai } from "@/lib/finance/jurnal-tertunda";
@@ -36,6 +37,7 @@ export async function postFgReceiptJournalAman(
   }
   if (hasil.ok) {
     await tandaiJurnalTertundaSelesai([dokumenJurnal(SUMBER, receiptId)]);
+    await kaitAkrualUtang({ fgReceiptId: receiptId }, postedById, { penerimaanBaru: hasil.created });
     return hasil;
   }
   if (hasil.code !== "NOTHING_TO_POST") {
