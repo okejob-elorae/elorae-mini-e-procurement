@@ -507,6 +507,28 @@ d("terbitkan WO & keluarkan bahan (test bed only)", () => {
       ]);
     });
 
+    it("pilihan roll WO lama yang sudah habis tidak meloloskan kain yang masih punya roll lain", async () => {
+      woId = await buatWoDenganRencana("ISSUED", 50);
+      await prisma.workOrder.update({
+        where: { id: seededId(woId) },
+        data: { rollBreakdown: [{ itemId: kainId, rollRef: "ROL-SUDAH-HABIS", qty: 50 }] },
+      });
+      const sebelum = await stok(kainId);
+      expect(await keluarkanBahan({ ...kain(woId, 10, 10), rollBreakdown: undefined })).toMatchObject({
+        ok: false,
+        code: "ROLL_BELUM_DIPILIH",
+      });
+      expect(await stok(kainId)).toEqual(sebelum);
+      expect(await sisaRoll()).toBe(500);
+    });
+
+    it("roll yang dikirim untuk bahan lain tidak dihitung untuk kain ini", async () => {
+      woId = await buatWoDenganRencana("ISSUED", 50);
+      expect(
+        await keluarkanBahan({ ...kain(woId, 10, 10), rollBreakdown: [{ itemId: kancingId, rollRef: kodeRoll, qty: 10 }] }),
+      ).toMatchObject({ ok: false, code: "ROLL_BELUM_DIPILIH" });
+    });
+
     it("stok kain yang tidak punya roll terbuka tetap bisa keluar tanpa roll", async () => {
       await prisma.fabricRoll.update({ where: { id: seededId(rollId) }, data: { remainingLength: 0 } });
       woId = await buatWoDenganRencana("ISSUED", 50);

@@ -1424,18 +1424,9 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
 
     for (const item of validated.items) {
       const itemRolls = rollsToDeduct != null ? rollsForItem(rollsToDeduct, item.itemId, consumptionMaterialId) : [];
-      // Issue is the only place rolls are picked (#576): fabric that still has open rolls may not
-      // leave without naming them, or roll lengths drift from stock. Stock without rolls may.
-      if (itemRolls.length === 0 && item.qty > 0 && kainKeluar.has(item.itemId)) {
-        const adaRoll = await tx.fabricRoll.findFirst({
-          where: { itemId: item.itemId, remainingLength: { gt: 0 }, isClosed: false },
-          select: { id: true },
-        });
-        if (adaRoll) throw tolakKeluarBahan('ROLL_BELUM_DIPILIH', { barang: kainKeluar.get(item.itemId) });
-      }
+      let remainingToAllocate = item.qty;
       if (itemRolls.length > 0) {
         const rollTerpakai: RollKeluar[] = [];
-        let remainingToAllocate = item.qty;
         for (const entry of itemRolls) {
           if (remainingToAllocate <= 0) break;
           const roll = await tx.fabricRoll.findFirst({
@@ -1476,6 +1467,16 @@ export async function issueMaterials(data: IssueFormData, claimedUserId?: string
             `Selected rolls cannot cover issued qty (short ${remainingToAllocate})`
           );
         }
+      }
+      // Issue is the only place rolls are picked (#576): fabric that still has open rolls may not leave
+      // without naming them, or roll lengths drift from stock. That includes an old WO's picks that are
+      // used up or closed. Stock without rolls may leave.
+      if (remainingToAllocate > 1e-6 && kainKeluar.has(item.itemId)) {
+        const adaRoll = await tx.fabricRoll.findFirst({
+          where: { itemId: item.itemId, remainingLength: { gt: 0 }, isClosed: false },
+          select: { id: true },
+        });
+        if (adaRoll) throw tolakKeluarBahan('ROLL_BELUM_DIPILIH', { barang: kainKeluar.get(item.itemId) });
       }
     }
 
