@@ -39,12 +39,12 @@ const aksiBaca: Aksi[] = [
   [
     "getPOs",
     () => po.getPOs({ status: "DRAFT" }, { page: 1, pageSize: 1 }),
-    ["purchase_orders:view", "supplier_payments:view", "inventory:manage", "work_orders:create", "work_orders:manage"],
+    ["purchase_orders:view", "supplier_payments:view", "work_orders:create", "work_orders:manage"],
   ],
   [
     "getPOById",
     () => po.getPOById(TIDAK_ADA),
-    ["purchase_orders:view", "supplier_payments:view", "inventory:manage", "work_orders:create", "work_orders:manage"],
+    ["purchase_orders:view", "supplier_payments:view", "work_orders:create", "work_orders:manage"],
   ],
   ["getPOStats", () => po.getPOStats(), ["purchase_orders:view"]],
   ["getGRNs", () => grn.getGRNs({ poId: TIDAK_ADA }, { page: 1, pageSize: 1 }), ["inventory:view", "vendor_returns:view"]],

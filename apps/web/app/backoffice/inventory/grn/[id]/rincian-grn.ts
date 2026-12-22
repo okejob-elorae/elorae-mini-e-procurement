@@ -19,8 +19,9 @@ export type BarisRincianGrn = {
   varianLabel: string | null;
   satuan: string;
   qty: number;
-  hargaSatuan: number;
-  total: number;
+  /** Null = the caller may not see purchase prices (#596). */
+  hargaSatuan: number | null;
+  total: number | null;
   jumlahRoll: number;
 };
 
@@ -38,7 +39,7 @@ function angka(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-export function susunBarisGrn(raw: unknown, barang: ReadonlyMap<string, BarangGrn>): BarisRincianGrn[] {
+export function susunBarisGrn(raw: unknown, barang: ReadonlyMap<string, BarangGrn>, lihatHarga: boolean): BarisRincianGrn[] {
   const larik = bacaJson(raw);
   if (!Array.isArray(larik)) return [];
   const hasil: BarisRincianGrn[] = [];
@@ -60,8 +61,8 @@ export function susunBarisGrn(raw: unknown, barang: ReadonlyMap<string, BarangGr
       varianLabel: info ? variantDetailForSku(info.variants, varianSku) : null,
       satuan: info?.uomCode ?? "",
       qty,
-      hargaSatuan,
-      total,
+      hargaSatuan: lihatHarga ? hargaSatuan : null,
+      total: lihatHarga ? total : null,
       jumlahRoll: Array.isArray(baris.rolls) ? baris.rolls.length : 0,
     });
   }

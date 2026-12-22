@@ -672,7 +672,6 @@ export const VIRA_ENTITIES: readonly ViraEntityDef[] = [
       f("poId", "string"),
       f("supplierId", "string"),
       f("grnDate", "date"),
-      f("totalAmount", "number"),
       f("createdAt", "date"),
     ],
     relations: [{ name: "supplier", entity: "supplier", parentShows: ["code", "name"] }],

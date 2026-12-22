@@ -4017,6 +4017,7 @@
       "grnLama": {
         "judul": "GRN di perangkat ini yang belum pernah terkirim: {count}",
         "ringkas": "{count} barang · Rp {total} · {time}",
+        "ringkasTanpaHarga": "{count} barang · {time}",
         "pemasokTakDikenal": "Pemasok tidak dikenal",
         "muat": "Muat ke formulir",
         "diFormulir": "Di formulir",

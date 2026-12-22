@@ -21,7 +21,6 @@ import {
 export const PO_READ_CODES = [
   "purchase_orders:view",
   "supplier_payments:view",
-  "inventory:manage",
   "work_orders:create",
   "work_orders:manage",
 ] as const;

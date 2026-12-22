@@ -20,7 +20,7 @@ function serializeGrnRows(
     id: string;
     docNumber: string;
     grnDate: Date;
-    totalAmount: number;
+    totalAmount: number | null;
     requiresOwnerApproval?: boolean;
     heldForApproval?: boolean;
     ownerApprovedAt?: Date | null;
@@ -35,7 +35,7 @@ function serializeGrnRows(
     id: grn.id,
     docNumber: grn.docNumber,
     grnDate: grn.grnDate.toISOString(),
-    totalAmount: String(grn.totalAmount),
+    totalAmount: grn.totalAmount === null ? null : String(grn.totalAmount),
     requiresOwnerApproval: grn.requiresOwnerApproval,
     heldForApproval: grn.heldForApproval === true,
     ownerApprovedAt: grn.ownerApprovedAt?.toISOString() ?? null,

@@ -27,6 +27,8 @@ import { toReceiptRefusal, type ReceiptRefusal, type ReceiptRefusalCode } from "
 import { ReceiptLineError } from "@/lib/inventory/receipt-errors";
 import { grnSchema as baseGrnSchema } from "@/lib/grn/schema";
 import { sumRollLengths } from "@/lib/grn/over-receive";
+import { bolehLihatHargaBeli, nilaiGrnUntuk } from "@/lib/grn/harga-beli";
+import { hargaTerimaDariServer } from "@/lib/grn/harga-server";
 import { qtyHeldPadaPo } from "@/lib/grn/held-qty";
 import { bangunBarisTerimaDariPo } from "@/lib/grn/bangun-baris-terima";
 import { statusPoDariBaris } from "@/lib/grn/status-po";
@@ -78,7 +80,8 @@ export type HasilCreateGRN = {
   poId: string | null;
   supplierId: string;
   receivedBy: string;
-  totalAmount: number;
+  /** Null (and `items` without costs) when the caller may not see purchase prices (#596). */
+  totalAmount: number | null;
   photoUrls: string | null;
   items: unknown;
   notes: string | null;
@@ -175,6 +178,7 @@ const PESAN_TOLAK_GRN = {
   PO_DIBATALKAN: "PO ini sudah dibatalkan, jadi barang tidak bisa diterima ke PO ini.",
   PO_BELUM_DISETUJUI: "PO ini masih draf dan belum disetujui. Setujui dan kirim PO dulu sebelum menerima barang.",
   PO_DITUTUP: "PO ini sudah ditutup, jadi barang tidak bisa diterima ke PO ini lagi.",
+  HARGA_BELUM_ADA: "Harga beli barang ini belum pernah tercatat. Minta bagian pembelian membuat PO dulu.",
 } as const;
 
 class GrnDitolakError extends Error {
@@ -193,7 +197,10 @@ export type CreateGRNResult =
 
 export async function createGRN(data: z.infer<typeof grnSchema>, userId?: string): Promise<CreateGRNResult> {
   try {
-    return { success: true, grn: await createGRNInner(data, userId) };
+    const grn = await createGRNInner(data, userId);
+    const session = await auth();
+    const { totalAmount, items } = nilaiGrnUntuk(bolehLihatHargaBeli(session?.user?.permissions), grn);
+    return { success: true, grn: { ...grn, totalAmount, items } };
   } catch (error) {
     const refusal = toReceiptRefusal(error);
     if (refusal) return refusal;
@@ -235,6 +242,7 @@ async function createGRNInner(data: z.infer<typeof grnSchema>, claimedUserId?: s
   requirePermission(session.user.permissions, PERMISSIONS.INVENTORY_MANAGE);
   if (claimedUserId !== undefined) assertActor(session.user.id, claimedUserId);
   const userId = session.user.id;
+  const lihatHarga = bolehLihatHargaBeli(session.user.permissions);
 
   const validated = grnSchema.parse(data);
   const kunci = validated.idempotencyKey ?? null;
@@ -275,6 +283,17 @@ async function createGRNInner(data: z.infer<typeof grnSchema>, claimedUserId?: s
       await tx.purchaseOrder.update({ where: { id: validated.poId }, data: { updatedAt: new Date() } });
     }
 
+    // Costs of a receiver who may not see prices come from the server, never from the form (#596).
+    let barisMasuk = validated.items;
+    if (!lihatHarga) {
+      const harga = await hargaTerimaDariServer(tx, { poId: validated.poId ?? null, baris: validated.items });
+      barisMasuk = validated.items.map((item, i) => {
+        const unitCost = harga[i];
+        if (unitCost == null) throw new GrnDitolakError("HARGA_BELUM_ADA");
+        return { ...item, unitCost };
+      });
+    }
+
     const now = new Date();
     const { year, month } = docNumberPeriod(now);
     const prefix = `GRN/${year}/${String(month).padStart(2, "0")}/`;
@@ -296,16 +315,16 @@ async function createGRNInner(data: z.infer<typeof grnSchema>, claimedUserId?: s
     // Dihitung SEBELUM stok bergerak, dari qty yang sama dengan baris stoknya.
     const tipeBarangAwal = new Map(
       (
-        await tx.item.findMany({ where: { id: { in: [...new Set(validated.items.map((i) => i.itemId))] } }, select: { id: true, type: true } })
+        await tx.item.findMany({ where: { id: { in: [...new Set(barisMasuk.map((i) => i.itemId))] } }, select: { id: true, type: true } })
       ).map((i) => [i.id, i.type as string]),
     );
-    const qtyBarisAwal = validated.items.map((item) => {
+    const qtyBarisAwal = barisMasuk.map((item) => {
       const rolls = item.rolls ?? [];
       return tipeBarangAwal.get(item.itemId) === 'FABRIC' && rolls.length > 0 ? sumRollLengths(rolls.map((roll) => roll.length)) : item.qty;
     });
     const ppnModal = await hitungPpnKapitalisasiGrn(tx, {
       poId: validated.poId ?? null,
-      baris: validated.items.map((item, i) => ({
+      baris: barisMasuk.map((item, i) => ({
         itemId: item.itemId,
         variantSku: item.variantSku?.trim() || null,
         nilai: new Decimal(qtyBarisAwal[i]).mul(item.unitCost).toNumber(),
@@ -327,7 +346,7 @@ async function createGRNInner(data: z.infer<typeof grnSchema>, claimedUserId?: s
       rolls: Array<{ rollRef?: string; length: number; notes?: string | null }>;
     };
     const formMeta: FormMeta[] = await Promise.all(
-      validated.items.map(async (item, idxBaris) => {
+      barisMasuk.map(async (item, idxBaris) => {
         const itemRow = await tx.item.findUnique({
           where: { id: item.itemId },
           select: {
@@ -618,10 +637,11 @@ async function postJurnalPenerimaanAman(grnId: string, userId: string): Promise<
 }
 
 /** Penjaga baca GRN: sesi (`Unauthorized`) + `inventory:view` atau salah satu izin `extra` (`Forbidden`). */
-async function requireGrnRead(extra: string[] = []): Promise<void> {
+async function requireGrnRead(extra: string[] = []): Promise<{ lihatHarga: boolean }> {
   const session = await auth();
   if (!session?.user?.id) throw new Error('Unauthorized');
   requireAnyPermission(session.user.permissions ?? [], [PERMISSIONS.INVENTORY_VIEW, ...extra]);
+  return { lihatHarga: bolehLihatHargaBeli(session.user.permissions) };
 }
 
 export type KodeTolakGrn = keyof typeof PESAN_TOLAK_GRN;
@@ -689,7 +709,7 @@ export async function getGRNs(
   },
   opts?: { page: number; pageSize: number }
 ) {
-  await requireGrnRead([PERMISSIONS.VENDOR_RETURNS_VIEW]);
+  const { lihatHarga } = await requireGrnRead([PERMISSIONS.VENDOR_RETURNS_VIEW]);
   const where: Record<string, unknown> = {};
   if (filters?.supplierId) where.supplierId = filters.supplierId;
   if (filters?.poId) where.poId = filters.poId;
@@ -731,8 +751,7 @@ export async function getGRNs(
     ]);
     const items = rows.map((r) => ({
       ...r,
-      totalAmount: Number(r.totalAmount),
-      ppnAmount: r.ppnAmount == null ? null : Number(r.ppnAmount),
+      ...nilaiGrnUntuk(lihatHarga, r),
       menungguKonfirmasi: grnBelumDiproses(r),
     }));
     return { items, totalCount };
@@ -745,14 +764,13 @@ export async function getGRNs(
   });
   return rows.map((r) => ({
     ...r,
-    totalAmount: Number(r.totalAmount),
-    ppnAmount: r.ppnAmount == null ? null : Number(r.ppnAmount),
+    ...nilaiGrnUntuk(lihatHarga, r),
     menungguKonfirmasi: grnBelumDiproses(r),
   }));
 }
 
 export async function getGRNById(id: string) {
-  await requireGrnRead([PERMISSIONS.VENDOR_RETURNS_VIEW]);
+  const { lihatHarga } = await requireGrnRead([PERMISSIONS.VENDOR_RETURNS_VIEW]);
   const grn = await prisma.gRN.findUnique({
     where: { id },
     include: {
@@ -765,8 +783,9 @@ export async function getGRNById(id: string) {
   if (!grn) return null;
   return {
     ...grn,
-    totalAmount: Number(grn.totalAmount),
-    ppnAmount: grn.ppnAmount == null ? null : Number(grn.ppnAmount),
+    ...nilaiGrnUntuk(lihatHarga, grn),
+    // The full PO row carries its totals; only price holders get it.
+    po: lihatHarga ? grn.po : null,
   };
 }
 
@@ -1374,7 +1393,8 @@ export type RincianGRN = {
   supplier: { id: string; code: string; name: string };
   po: { id: string; docNumber: string; status: string } | null;
   penerima: string | null;
-  totalAmount: number;
+  /** Null = the caller may not see purchase prices (#596). */
+  totalAmount: number | null;
   /** PPN masukan tersimpan (`lib/finance/pajak/grn-ppn.ts`); null/0 = tanpa PPN dipisah. */
   ppnAmount: number | null;
   notes: string | null;
@@ -1402,7 +1422,7 @@ export type RincianGRN = {
  * Dulu baris GRN di tab Penerimaan Barang hanya bisa dibuka untuk roll kain.
  */
 export async function getRincianGRN(id: string): Promise<RincianGRN | null> {
-  await requireGrnRead();
+  const { lihatHarga } = await requireGrnRead();
   const grn = await prisma.gRN.findUnique({
     where: { id },
     include: {
@@ -1432,6 +1452,7 @@ export async function getRincianGRN(id: string): Promise<RincianGRN | null> {
   const barang = new Map<string, BarangGrn>(
     barangRows.map((b) => [b.id, { sku: b.sku, nameId: b.nameId, uomCode: b.uom?.code ?? '', variants: b.variants }])
   );
+  const nilai = nilaiGrnUntuk(lihatHarga, grn);
   const keadaan = keadaanPemilikGrn(grn);
   const pemutus = keadaan === 'ditolak' ? grn.ownerDeclinedBy : keadaan === 'disetujui' ? grn.ownerApprovedBy : null;
   const keadaanTanpaPo = keadaanKonfirmasiTanpaPo(grn);
@@ -1447,11 +1468,11 @@ export async function getRincianGRN(id: string): Promise<RincianGRN | null> {
     supplier: grn.supplier,
     po: grn.po,
     penerima: penerima ? penerima.name || penerima.email || null : null,
-    totalAmount: Number(grn.totalAmount),
-    ppnAmount: grn.ppnAmount == null ? null : Number(grn.ppnAmount),
+    totalAmount: nilai.totalAmount,
+    ppnAmount: nilai.ppnAmount,
     notes: grn.notes,
     foto: fotoGrn(grn.photoUrls),
-    baris: susunBarisGrn(grn.items, barang),
+    baris: susunBarisGrn(grn.items, barang, lihatHarga),
     pemilik: {
       keadaan,
       waktu:

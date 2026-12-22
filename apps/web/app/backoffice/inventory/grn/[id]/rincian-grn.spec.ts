@@ -22,21 +22,21 @@ describe("susunBarisGrn", () => {
       { itemId: "kain", variantSku: null, qty: 150.5, unitCost: 25_000, totalCost: 3_762_500, rolls: [{ length: 100 }, { length: 50.5 }] },
       { itemId: "kaos", variantSku: "27000038P-BLK-S", qty: 12, unitCost: 45_000 },
     ]);
-    expect(susunBarisGrn(items, barang)).toEqual([
+    expect(susunBarisGrn(items, barang, true)).toEqual([
       { itemId: "kain", sku: "FAB-POL-001", nama: "Kain polyester", varianSku: null, varianLabel: null, satuan: "MTR", qty: 150.5, hargaSatuan: 25_000, total: 3_762_500, jumlahRoll: 2 },
       { itemId: "kaos", sku: "27000038P", nama: "Kaos Eloraé", varianSku: "27000038P-BLK-S", varianLabel: expect.any(String), satuan: "PCS", qty: 12, hargaSatuan: 45_000, total: 540_000, jumlahRoll: 0 },
     ]);
   });
 
   it("barang yang sudah dihapus tetap tampil dengan id-nya", () => {
-    const [b] = susunBarisGrn([{ itemId: "hilang", qty: 2, unitCost: 1000 }], barang);
+    const [b] = susunBarisGrn([{ itemId: "hilang", qty: 2, unitCost: 1000 }], barang, true);
     expect(b).toMatchObject({ sku: "hilang", nama: "", satuan: "", qty: 2, total: 2000 });
   });
 
   it("JSON rusak atau bukan larik → tanpa baris", () => {
-    expect(susunBarisGrn("{rusak", barang)).toEqual([]);
-    expect(susunBarisGrn(null, barang)).toEqual([]);
-    expect(susunBarisGrn({ a: 1 }, barang)).toEqual([]);
+    expect(susunBarisGrn("{rusak", barang, true)).toEqual([]);
+    expect(susunBarisGrn(null, barang, true)).toEqual([]);
+    expect(susunBarisGrn({ a: 1 }, barang, true)).toEqual([]);
   });
 });
 
