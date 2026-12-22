@@ -156,6 +156,11 @@ describe("koreksi utang pemasok (lib/vendor-billing/koreksi-utang-*)", () => {
     expect(tautanDokumenSumber("SUPPLIER_PAYABLE_CORRECTION", "k1", { billId: "vb1" })).toBe("/backoffice/vendor-bills/vb1");
     expect(tautanDokumenSumber("SUPPLIER_PAYABLE_CORRECTION_REVERSAL", "k1", { billId: "vb1" })).toBe("/backoffice/vendor-bills/vb1");
     expect(tautanDokumenSumber("SUPPLIER_PAYABLE_CORRECTION", "k1")).toBe("/backoffice/vendor-bills/selisih-harga");
+    // Akrual utang belum tertagih: penerimaannya, untuk setiap generasi jurnalnya.
+    expect(JENIS_SUMBER_JURNAL).toContain("PAYABLE_ACCRUAL");
+    expect(idDokumenDariSumber("PAYABLE_ACCRUAL", "GRN|g1#2")).toBe("GRN|g1");
+    expect(tautanDokumenSumber("PAYABLE_ACCRUAL", "GRN|g1")).toBe("/backoffice/inventory/grn/g1");
+    expect(tautanDokumenSumber("PAYABLE_ACCRUAL", "WO_STEP|s1", { woId: "w1" })).toBe("/backoffice/work-orders/w1");
   });
 });
 

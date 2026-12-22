@@ -727,17 +727,45 @@ export async function keadaanBayarPo(
   return hasil;
 }
 
-/** Saldo akun hutang usaha di buku besar (kredit − debit, jurnal berlaku), untuk dibandingkan dengan Σ buku pembantu. */
-export async function saldoHutangUsahaBukuBesarSen(klien: Klien = prisma): Promise<number | null> {
+/**
+ * Yang masih terutang per GRN berjurnal (sen), kredit PO dan pembayaran sudah diterapkan. Seluruh GRN PO-nya
+ * ikut dibaca karena kredit PO diterapkan FIFO di antara mereka; yang dikembalikan hanya yang diminta.
+ */
+export async function sisaHutangPerGrn(grnIds: string[], klien: Klien = prisma): Promise<Map<string, number>> {
+  const hasil = new Map<string, number>();
+  const minta = new Set(grnIds);
+  if (minta.size === 0) return hasil;
   let apAkunId: string;
   try {
     apAkunId = await resolveAccount("AP", klien);
   } catch (e) {
-    if (e instanceof UnmappedRoleError) return null;
+    if (e instanceof UnmappedRoleError) return hasil;
     throw e;
   }
+  const grns = await klien.gRN.findMany({ where: { id: { in: [...minta] } }, select: { poId: true } });
+  const poIds = [...new Set(grns.flatMap((g) => (g.poId ? [g.poId] : [])))];
+  const { dokumen } = await susunHutangGrn({ OR: [{ id: { in: [...minta] } }, { poId: { in: poIds } }] }, apAkunId, klien);
+  for (const d of dokumen) if (minta.has(d.id)) hasil.set(d.id, d.sisaSen);
+  return hasil;
+}
+
+/**
+ * Saldo hutang pemasok di buku besar (kredit − debit, jurnal berlaku), untuk dibandingkan dengan Σ buku
+ * pembantu: akun hutang usaha + "Hutang yang belum tertagih" bila dipetakan (#600) — akrual hanya
+ * memindahkan utang di antara keduanya.
+ */
+export async function saldoHutangUsahaBukuBesarSen(klien: Klien = prisma): Promise<number | null> {
+  const akun: string[] = [];
+  for (const peran of ["AP", "AP_UNBILLED"] as const) {
+    try {
+      akun.push(await resolveAccount(peran, klien));
+    } catch (e) {
+      if (!(e instanceof UnmappedRoleError)) throw e;
+      if (peran === "AP") return null;
+    }
+  }
   const r = await klien.journalLine.aggregate({
-    where: { chartAccountId: apAkunId, journal: { status: "POSTED" } },
+    where: { chartAccountId: { in: akun }, journal: { status: "POSTED" } },
     _sum: { debit: true, credit: true },
   });
   return sen(r._sum.credit) - sen(r._sum.debit);

@@ -15,6 +15,7 @@ export const POSTING_ROLE_ACCOUNT_TYPES: Record<PostingRole, readonly AccountTyp
   INVENTORY_FG: ["ASET"],
   INVENTORY_VAN: ["ASET"],
   AP: ["LIABILITAS"],
+  AP_UNBILLED: ["LIABILITAS"],
   AR: ["ASET"],
   SALES_REVENUE: ["PENDAPATAN"],
   COGS: ["HPP"],

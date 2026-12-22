@@ -142,6 +142,7 @@ async function siapkanBaris(
  */
 const PERAN_BERALUR: ReadonlyArray<readonly [Parameters<typeof resolveAccount>[0], KodeTolakVoucher]> = [
   ["AP", "AKUN_HUTANG_USAHA"],
+  ["AP_UNBILLED", "AKUN_HUTANG_USAHA"],
   ["COMMISSION_PAYABLE", "AKUN_HUTANG_ALUR"],
   ["REIMBURSE_PAYABLE", "AKUN_HUTANG_ALUR"],
   ["KOL_PAYABLE", "AKUN_HUTANG_ALUR"],

@@ -203,6 +203,19 @@ export async function cariInfoDokumen(pasangan: Pasangan[]): Promise<Map<string,
     });
   }
 
+  // Akrual utang belum tertagih: dinamai penerimaannya (GRN atau langkah WO).
+  const akrualIds = idsPer(pasangan, "PAYABLE_ACCRUAL");
+  const grnAkrual = akrualIds.filter((id) => id.startsWith("GRN|")).map((id) => id.slice("GRN|".length));
+  const langkahAkrual = akrualIds.filter((id) => id.startsWith("WO_STEP|")).map((id) => id.slice("WO_STEP|".length));
+  const [akrualGrn, akrualLangkah] = await Promise.all([
+    aman("GRN", grnAkrual, () => prisma.gRN.findMany({ where: { id: { in: grnAkrual } }, select: { id: true, docNumber: true } })),
+    aman("WorkOrderStep", langkahAkrual, () =>
+      prisma.workOrderStep.findMany({ where: { id: { in: langkahAkrual } }, select: { id: true, woId: true, sequence: true, wo: { select: { docNumber: true } } } }),
+    ),
+  ]);
+  for (const r of akrualGrn) isi(["PAYABLE_ACCRUAL"], `GRN|${r.id}`, { nomor: r.docNumber });
+  for (const r of akrualLangkah) isi(["PAYABLE_ACCRUAL"], `WO_STEP|${r.id}`, { nomor: `${r.wo.docNumber} · ${r.sequence}`, woId: r.woId });
+
   // Jurnal operasional: konsinyasi, komisi, barang hilang, gudang rusak, stok manual, retur pemasok, biaya perjalanan.
   try {
     for (const r of await infoDokumenOperasional(pasangan)) isi([r.jenis], r.id, r.info);

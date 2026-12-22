@@ -1,5 +1,6 @@
 'use server';
 
+import { kaitAkrualUtang } from "@/lib/finance/akrual-utang/kait";
 import { revalidatePath } from 'next/cache';
 import { Decimal } from 'decimal.js';
 import { z } from 'zod';
@@ -791,6 +792,7 @@ export async function completeReturn(
 
   // Retur selesai: hutang PO berkurang, persediaan keluar → jurnalnya (sesudah commit, tidak pernah melempar).
   await kaitReturPemasok(id, userId);
+  await kaitAkrualUtang({ vendorReturnId: id }, userId);
   revalidatePath('/backoffice/vendor-returns');
   revalidatePath(`/backoffice/vendor-returns/${id}`);
   if (completeResult.woId) {

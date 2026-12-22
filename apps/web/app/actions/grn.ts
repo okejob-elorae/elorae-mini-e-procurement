@@ -15,6 +15,7 @@ import { auth } from '@/lib/auth';
 import { assertActor } from "@/lib/auth/assert-actor";
 import { requirePermission, requireAnyPermission, hasPermission, PERMISSIONS } from '@/lib/rbac';
 import { postGrnJournal, postGrnReversalJournal } from "@/lib/inventory/grn-journal";
+import { kaitAkrualUtang } from "@/lib/finance/akrual-utang/kait";
 import { hitungPpnMasukanGrn } from "@/lib/finance/pajak/grn-ppn";
 import { hitungPpnKapitalisasiGrn } from "@/lib/finance/operasional/grn-kapitalisasi-queries";
 import type { GenerateAutoJournalResult } from "@/lib/finance/journal";
@@ -606,6 +607,7 @@ async function postJurnalPenerimaanAman(grnId: string, userId: string): Promise<
   const result = { id: grnId };
   try {
     const jr = await postGrnJournal(result.id, userId);
+    if (jr.ok) await kaitAkrualUtang({ grnIds: [grnId] }, userId, { penerimaanBaru: true });
     if (!jr.ok && jr.code !== "NOTHING_TO_POST") {
       const receiptJournalPendingNotification = await prisma.adminNotification.create({
         data: {
@@ -1150,6 +1152,7 @@ export async function declineGRNByOwner(id: string, claimedUserId?: string) {
 
   try {
     const jr = await postGrnReversalJournal(id, userId);
+    if (jr.ok) await kaitAkrualUtang({ grnIds: [id] }, userId);
     if (!jr.ok && jr.code !== "NOTHING_TO_POST") {
       const reversalJournalPendingNotification = await prisma.adminNotification.create({
         data: {
@@ -1254,6 +1257,7 @@ export async function postGrnReceiptJournalAction(
   }
 
   const r = await postGrnJournal(grnId, session.user.id);
+  if (r.ok) await kaitAkrualUtang({ grnIds: [grnId] }, session.user.id, { penerimaanBaru: r.created });
   // Jurnal berdiri → tanda "Jurnal gagal" dokumen ini selesai (Beranda).
   if (r.ok) await tandaiJurnalTertundaSelesai([dokumenJurnal("GRN", grnId)]);
   revalidatePath("/backoffice/inventory");
@@ -1272,6 +1276,7 @@ export async function postGrnReversalJournalAction(
   if (!grn || grn.ownerDeclinedAt == null) return { ok: false, code: "BAD_STATE" };
 
   const r = await postGrnReversalJournal(grnId, session.user.id);
+  if (r.ok) await kaitAkrualUtang({ grnIds: [grnId] }, session.user.id);
   if (r.ok) await tandaiJurnalTertundaSelesai([dokumenJurnal("GRN_REVERSAL", grnId)]);
   revalidatePath("/backoffice/inventory");
   return r;

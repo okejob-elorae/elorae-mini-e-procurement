@@ -1,5 +1,6 @@
 "use server";
 
+import { kaitAkrualUtang } from "@/lib/finance/akrual-utang/kait";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
@@ -104,6 +105,7 @@ export async function createVendorBillAction(input: z.input<typeof createSchema>
     )
   );
   if (!res.ok) return res;
+  await kaitAkrualUtang({ billId: res.id }, s.user.id);
   // The price-difference bell was written inside the bill's transaction; delivered after commit.
   if (res.notifikasi) void fanOutAdminNotification(res.notifikasi);
   await logAudit({
@@ -128,6 +130,7 @@ export async function voidVendorBillAction(billId: string, reason: string, userI
   const s = await session(PERMISSIONS.VENDOR_BILLS_MANAGE, userId);
   const id = idSchema.parse(billId);
   const res = await guard(() => voidVendorBill(id, reason, s.user.id));
+  if (res.ok) await kaitAkrualUtang({ billId: id }, s.user.id);
   if (res.ok) {
     await logAudit({ userId: s.user.id, action: "UPDATE", entityType: "VendorBill", entityId: id, changes: { after: { status: "VOID", reason } } });
     revalidateTagihan(id);

@@ -72,7 +72,7 @@ describe("nilaiKesiapan", () => {
     expect(k.jumlahTerpetakan).toBe(0);
     // 17 peran inti + 5 peran sesudahnya (potongan pelunasan toko, jasa WO, selisih harga pembelian) + 5 peran Ruang KOL
     // + 32 peran akuntansi & pajak lengkap (opsional) + 1 klaim bahan CMT (opsional).
-    expect(k.totalPeran).toBe(60);
+    expect(k.totalPeran).toBe(61);
     expect(k.jumlahWajibTerpetakan).toBe(0);
     expect(k.totalPeranWajib).toBe(15);
     expect(k.peranWajibBelum).toEqual(SEMUA_WAJIB);

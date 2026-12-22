@@ -28,6 +28,8 @@ export const JENIS_SUMBER_JURNAL = [
   // Koreksi utang pemasok dari selisih harga invoice yang diterima admin (lib/vendor-billing/koreksi-utang-*).
   "SUPPLIER_PAYABLE_CORRECTION",
   "SUPPLIER_PAYABLE_CORRECTION_REVERSAL",
+  // Akrual "Hutang yang belum tertagih" per penerimaan (lib/finance/akrual-utang).
+  "PAYABLE_ACCRUAL",
   "KOL_FEE",
   "KOL_PAYMENT",
   "KOL_PAYMENT_REVERSAL",
@@ -147,7 +149,9 @@ export function idDokumenDariSumber(sourceType: string | null, sourceId: string 
     sourceType === "CONSIGNMENT_COMMISSION" ||
     sourceType === "SPG_COMMISSION" ||
     sourceType === "STOCK_LOSS" ||
-    sourceType === "SPG_DEBT_PAYMENT"
+    sourceType === "SPG_DEBT_PAYMENT" ||
+    // Akrual utang: `GRN|<id>#<gen>` atau `WO_STEP|<id>#<gen>`.
+    sourceType === "PAYABLE_ACCRUAL"
   ) {
     const id = sourceId.split("#")[0];
     return id ? id : null;
@@ -278,6 +282,9 @@ export function tautanDokumenSumber(
     case "SUPPLIER_PAYABLE_CORRECTION_REVERSAL":
       // Koreksi tampil di kartu "Selisih harga" rincian tagihannya; tanpa tagihan → daftar selisih harga.
       return induk.billId ? `/backoffice/vendor-bills/${seg(induk.billId)}` : "/backoffice/vendor-bills/selisih-harga";
+    case "PAYABLE_ACCRUAL":
+      if (id.startsWith("GRN|")) return `/backoffice/inventory/grn/${seg(id.slice(4))}`;
+      return induk.woId ? `/backoffice/work-orders/${seg(induk.woId)}` : "/backoffice/work-orders";
     case "LOSS_SALES_DEDUCTION":
     case "RETURN_SALES_DEDUCTION":
       // Potongan beban barang hilang dan selisih retur dicatat di laporan komisi salesman.

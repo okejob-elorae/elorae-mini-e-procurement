@@ -1,5 +1,6 @@
 'use server';
 
+import { kaitAkrualUtang } from "@/lib/finance/akrual-utang/kait";
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@elorae/db';
 import { relinkPoItems, unlinkPoItems } from '@/lib/item-requests/mutations';
@@ -1166,6 +1167,8 @@ export async function setPOPaidAt(poId: string, paidAt: Date | null): Promise<Se
   }
 
   if (outcome.changed) {
+    // Old "Tandai lunas" journals settle the PO's receipts too; never throws.
+    if (!outcome.failure) await kaitAkrualUtang({ poId }, actorId);
     /**
      * FIRST of the post-commit writes, ahead of the status history, because a
      * bookkeeping write must never be able to erase the only recovery signal for
@@ -1370,6 +1373,7 @@ export async function postSupplierPaymentReversalJournalAction(
 
   // Pembalikan berdiri → PO belum dibayar tanpa jurnal tertinggal: tanda "Jurnal gagal"-nya selesai.
   if (result.ok) {
+    await kaitAkrualUtang({ poId }, postedById);
     await selaraskanCerminTandaiLunas(poId, postedById);
     await tandaiJurnalTertundaSelesai(
       [
@@ -1479,6 +1483,7 @@ export async function retrySupplierPaymentJournalAction(poId: string): Promise<R
     await notifySupplierPaymentJournalFailure("payment", poId, outcome.failure);
   }
   if (outcome.kind === "POSTED") {
+    await kaitAkrualUtang({ poId }, actorId);
     await selaraskanCerminTandaiLunas(poId, actorId);
     await tandaiJurnalTertundaSelesai([{ tipe: "pembayaranPemasok", arah: "payment", poId }], { dibuatSebelum: mulai });
   }

@@ -12458,6 +12458,7 @@
       "CONSIGNMENT_FIELD_RETURN": "Consignment store field return",
       "SUPPLIER_PAYABLE_CORRECTION": "Supplier payable correction",
       "SUPPLIER_PAYABLE_CORRECTION_REVERSAL": "Supplier payable correction reversal",
+      "PAYABLE_ACCRUAL": "Unbilled payable accrual",
       "SPG_DEBT_PAYMENT": "SPG debt payment received",
       "SPG_EXTRA_PAYOUT": "SPG extra payout",
       "RETURN_SALES_DEDUCTION": "Salesperson return-difference deduction"
@@ -12831,7 +12832,8 @@
       "PREPAID_EXPENSE": "Prepaid Expenses",
       "ACCRUED_EXPENSE": "Accrued Expenses",
       "PURCHASE_PRICE_VARIANCE": "Purchase & Service Price Variance",
-      "CMT_MATERIAL_CLAIM": "CMT Accessory Shortfall Deduction"
+      "CMT_MATERIAL_CLAIM": "CMT Accessory Shortfall Deduction",
+      "AP_UNBILLED": "Unbilled Payables"
     },
     "desc": {
       "INVENTORY": "Raw-material inventory (fabric, accessories): debited when received from a supplier, credited when used in production or reduced by an opname.",
@@ -12893,7 +12895,8 @@
       "PREPAID_EXPENSE": "Expenses paid for future periods (rent, subscriptions), expensed over time.",
       "ACCRUED_EXPENSE": "Expenses incurred but not yet billed or paid; offset of accrual journals reversed at the start of the next month.",
       "PURCHASE_PRICE_VARIANCE": "Cost of goods sold account for the part of an accepted supplier or service (CMT) invoice price difference on goods no longer in the main warehouse or a van (sold, lost, or sent to a consignment store): debited when the invoice is higher, credited when it is lower. The part on goods still in the main warehouse or a van revalues that stock instead of reaching this account. Goods at a consignment store's warehouse use this account for now, until the consignment cost carries their revaluation.",
-      "CMT_MATERIAL_CLAIM": "The account credited when a CMT accessory shortfall debit note is deducted from a supplier bill (debiting Accounts Payable): a recovery of production cost (COGS), an expense reduction, or other income."
+      "CMT_MATERIAL_CLAIM": "The account credited when a CMT accessory shortfall debit note is deducted from a supplier bill (debiting Accounts Payable): a recovery of production cost (COGS), an expense reduction, or other income.",
+      "AP_UNBILLED": "Owed for goods or services received but not yet invoiced: rises at receipt and moves to Accounts Payable when a vendor bill is recorded, the invoice is waived, or it is paid early. Accrual starts once this account is mapped."
     },
     "error": {
       "FORBIDDEN": "You do not have permission to change account mappings.",
