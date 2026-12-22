@@ -901,9 +901,9 @@ export function ItemForm({
         ...isianRekomendasi,
         pantoneTcx: itemType === ItemType.FINISHED_GOOD ? null : pantone?.tcx ?? null,
         overReceiveTolerancePercent:
-          itemType === ItemType.ACCESSORIES
-            ? (dataWithSku.overReceiveTolerancePercent ?? null)
-            : null,
+          itemType === ItemType.FINISHED_GOOD
+            ? null
+            : (dataWithSku.overReceiveTolerancePercent ?? null),
       },
       itemType === ItemType.FINISHED_GOOD ? stripConsumptionRuleRows(consumptionRules) : undefined
     );
@@ -1088,7 +1088,7 @@ export function ItemForm({
                 </p>
               )}
             </div>
-            {itemType === ItemType.ACCESSORIES ? (
+            {itemType !== ItemType.FINISHED_GOOD ? (
               <div className="space-y-2">
                 <Label htmlFor="overReceiveTolerancePercent">{tForm("overReceiveTolerance")}</Label>
                 <Input

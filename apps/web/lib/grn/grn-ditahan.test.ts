@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { overReceiveAllowance, overReceiveBy } from "@/lib/grn/over-receive";
 import { alokasiFifoTerima, alokasiQtyFifo, jumlahQtyPerKunci } from "@/lib/grn/alokasi-fifo";
-import { hitungKelebihanTerhadapPosted } from "@/lib/grn/bangun-baris-terima";
+import { bangunBarisTerimaDariPo, hitungKelebihanTerhadapPosted } from "@/lib/grn/bangun-baris-terima";
 
 describe("held over-receipt pure gates (#597)", () => {
   it("flags just over tolerance and not exactly at it", () => {
@@ -25,6 +25,48 @@ describe("held over-receipt pure gates (#597)", () => {
     );
     expect(map.get("i\t")!.qty).toBe(120);
     expect(overReceiveBy(0, 120, 100).gt(overReceiveAllowance(100, 5, null))).toBe(true);
+  });
+
+  it("holds fabric by its own percent, the same as an accessory", async () => {
+    const terima = async (qty: number, persen: number | null) =>
+      (
+        await bangunBarisTerimaDariPo({} as never, {
+          // No PO id = no capitalised-PPN lookup, so the gate runs without a database.
+          poId: "",
+          formLines: [
+            {
+              itemId: "kain",
+              variantKey: null,
+              variantSku: null,
+              qty,
+              formUnitCost: 10,
+              itemType: "FABRIC",
+              uomId: "u",
+              overReceiveThreshold: 0,
+              overReceiveTolerancePercent: persen,
+              rolls: [],
+            },
+          ],
+          poItems: [
+            {
+              id: "p1",
+              itemId: "kain",
+              variantSku: null,
+              qty: 2000,
+              receivedQty: 0,
+              price: 10,
+              ppnIncluded: false,
+              lineNo: 1,
+              createdAt: new Date("2026-01-01T00:00:00Z"),
+            } as never,
+          ],
+          tanggal: new Date("2026-01-02T00:00:00Z"),
+          cekTerimaLebih: true,
+        })
+      ).requiresOwnerApproval;
+    expect(await terima(2100, 5)).toBe(false);
+    expect(await terima(2150, 5)).toBe(true);
+    expect(await terima(2001, null)).toBe(true);
   });
 
   it("FIFO fills then parks excess on the last line", () => {
