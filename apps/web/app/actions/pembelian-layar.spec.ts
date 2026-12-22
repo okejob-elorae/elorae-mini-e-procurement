@@ -217,7 +217,7 @@ d("aksi layar pembelian (test bed only)", () => {
 
   describe("getRincianGRN", () => {
     it("barang, qty, harga, total, foto, PO, penerima", async () => {
-      sesi.permissions = ["inventory:view"];
+      sesi.permissions = ["inventory:view", "purchase_orders:view"];
       const r = await grn.getRincianGRN(grnId);
       expect(r).toMatchObject({
         docNumber: `GRN-LB-${token}`,
@@ -232,6 +232,13 @@ d("aksi layar pembelian (test bed only)", () => {
         expect.objectContaining({ sku: `LB-${token}`, nama: "Kancing Eloraé", qty: 50, hargaSatuan: 17_000, total: 850_000 }),
       ]);
       expect(r?.returPemasok).toEqual([]);
+    });
+
+    it("gudang tanpa izin harga beli: barang dan qty ada, harga dan total null (#596)", async () => {
+      sesi.permissions = ["inventory:view"];
+      const r = await grn.getRincianGRN(grnId);
+      expect(r).toMatchObject({ docNumber: `GRN-LB-${token}`, totalAmount: null, ppnAmount: null });
+      expect(r?.baris).toEqual([expect.objectContaining({ sku: `LB-${token}`, qty: 50, hargaSatuan: null, total: null })]);
     });
 
     it("tanpa izin inventori ditolak; GRN tidak ada → null", async () => {

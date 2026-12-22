@@ -135,13 +135,15 @@ export function RincianGrnClient({ grn }: { grn: RincianGRN | null }) {
             <p className="text-sm text-muted-foreground">{t('penerima')}</p>
             <p className="font-medium">{grn.penerima ?? '—'}</p>
           </div>
-          <div>
-            <p className="text-sm text-muted-foreground">{t('nilai')}</p>
-            <p className="text-lg font-semibold tabular-nums">{rp(grn.totalAmount)}</p>
-            {grn.ppnAmount ? (
-              <p className="text-xs text-muted-foreground">{t('ppnMasukan', { ppn: rp(grn.ppnAmount), hutang: rp(grn.totalAmount + grn.ppnAmount) })}</p>
-            ) : null}
-          </div>
+          {grn.totalAmount !== null && (
+            <div>
+              <p className="text-sm text-muted-foreground">{t('nilai')}</p>
+              <p className="text-lg font-semibold tabular-nums">{rp(grn.totalAmount)}</p>
+              {grn.ppnAmount ? (
+                <p className="text-xs text-muted-foreground">{t('ppnMasukan', { ppn: rp(grn.ppnAmount), hutang: rp(grn.totalAmount + grn.ppnAmount) })}</p>
+              ) : null}
+            </div>
+          )}
           {grn.notes && (
             <div className="sm:col-span-2 xl:col-span-3">
               <p className="text-sm text-muted-foreground">{t('catatan')}</p>
@@ -246,8 +248,12 @@ export function RincianGrnClient({ grn }: { grn: RincianGRN | null }) {
                     <TableHead>{tTable('item')}</TableHead>
                     <TableHead>{t('colVarian')}</TableHead>
                     <TableHead className="text-right">{tTable('qty')}</TableHead>
-                    <TableHead className="text-right">{t('colHarga')}</TableHead>
-                    <TableHead className="text-right">{t('colTotal')}</TableHead>
+                    {grn.totalAmount !== null && (
+                      <>
+                        <TableHead className="text-right">{t('colHarga')}</TableHead>
+                        <TableHead className="text-right">{t('colTotal')}</TableHead>
+                      </>
+                    )}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -278,8 +284,8 @@ export function RincianGrnClient({ grn }: { grn: RincianGRN | null }) {
                       <TableCell className="text-right tabular-nums">
                         {angka(b.qty)} {b.satuan}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">{rp(b.hargaSatuan)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{rp(b.total)}</TableCell>
+                      {b.hargaSatuan !== null && <TableCell className="text-right tabular-nums">{rp(b.hargaSatuan)}</TableCell>}
+                      {b.total !== null && <TableCell className="text-right tabular-nums">{rp(b.total)}</TableCell>}
                     </TableRow>
                   ))}
                   <TableRow>
@@ -287,8 +293,12 @@ export function RincianGrnClient({ grn }: { grn: RincianGRN | null }) {
                       {t('total')}
                     </TableCell>
                     <TableCell className="text-right tabular-nums font-medium">{angka(totalQty)}</TableCell>
-                    <TableCell />
-                    <TableCell className="text-right tabular-nums font-semibold">{rp(grn.totalAmount)}</TableCell>
+                    {grn.totalAmount !== null && (
+                      <>
+                        <TableCell />
+                        <TableCell className="text-right tabular-nums font-semibold">{rp(grn.totalAmount)}</TableCell>
+                      </>
+                    )}
                   </TableRow>
                 </TableBody>
               </Table>

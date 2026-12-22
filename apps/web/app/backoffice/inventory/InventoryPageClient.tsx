@@ -102,7 +102,8 @@ interface GRN {
   id: string;
   docNumber: string;
   grnDate: string;
-  totalAmount: string;
+  /** Null = the caller may not see purchase prices (#596). */
+  totalAmount: string | null;
   requiresOwnerApproval?: boolean;
   heldForApproval?: boolean;
   ownerApprovedAt?: string | Date | null;
@@ -794,7 +795,7 @@ export function InventoryPageClient({
                             )}
                           </TableCell>
                           <TableCell className="text-right">
-                            Rp {Number(grn.totalAmount).toLocaleString('id-ID')}
+                            {grn.totalAmount === null ? '—' : `Rp ${Number(grn.totalAmount).toLocaleString('id-ID')}`}
                           </TableCell>
                           <TableCell>
                             {grn.ownerDeclinedAt ? (

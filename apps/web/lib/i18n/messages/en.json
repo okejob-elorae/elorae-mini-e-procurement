@@ -4018,6 +4018,7 @@
       "grnLama": {
         "judul": "GRNs on this device that were never sent: {count}",
         "ringkas": "{count, plural, one {# item} other {# items}} · Rp {total} · {time}",
+        "ringkasTanpaHarga": "{count, plural, one {# item} other {# items}} · {time}",
         "pemasokTakDikenal": "Unknown supplier",
         "muat": "Load into form",
         "diFormulir": "In the form",

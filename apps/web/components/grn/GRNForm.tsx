@@ -36,9 +36,8 @@ import {
 import { Plus, Trash2, Loader2, Barcode, X, ImagePlus, FileSpreadsheet } from 'lucide-react';
 import { BarcodeScanner } from '@/components/scanners/BarcodeScanner';
 import { simpanGRN, type GRNFormData } from '@/app/actions/grn';
-import { getPOs } from '@/app/actions/purchase-orders';
-import { getPOById } from '@/app/actions/purchase-orders';
-import { getItems } from '@/app/actions/items';
+import { barangUntukTerima, daftarPoUntukTerima, poUntukTerima } from '@/app/actions/grn-form';
+import { bolehLihatHargaBeli } from '@/lib/grn/harga-beli';
 import { getItemCategories } from '@/app/actions/item-categories';
 import { offlineDB, getPendingGRNs, removePendingGRN, type PendingGRN } from '@/lib/offline/db';
 import {
@@ -91,7 +90,6 @@ interface ItemOption {
   id: string;
   sku: string;
   nameId: string;
-  nameEn: string;
   type?: string;
   categoryId?: string | null;
   uomId: string;
@@ -175,6 +173,8 @@ function sinyalSekarang(): boolean {
  */
 export function GRNForm({ suppliers, onSuccess, poIdAwal = '' }: GRNFormProps) {
   const { data: session } = useSession();
+  // The server decides what is sent and saved; this only drops the empty columns (#596).
+  const lihatHarga = bolehLihatHargaBeli(session?.user?.permissions);
   const tRoll = useTranslations("grnRollImport");
   const tRefusal = useTranslations("receiptRefusal");
   const t = useTranslations('inventory.grnForm');
@@ -242,23 +242,7 @@ export function GRNForm({ suppliers, onSuccess, poIdAwal = '' }: GRNFormProps) {
 
   const loadPOs = useCallback(async () => {
     try {
-      const list = await getPOs({ status: 'SUBMITTED' });
-      const part = await getPOs({ status: 'PARTIAL' });
-      const listArr = Array.isArray(list)
-        ? list
-        : list && typeof list === 'object' && 'items' in list
-          ? (list as { items: unknown[] }).items
-          : [];
-      const partArr = Array.isArray(part)
-        ? part
-        : part && typeof part === 'object' && 'items' in part
-          ? (part as { items: unknown[] }).items
-          : [];
-      const combined = [...listArr, ...partArr].map((p: unknown) => {
-        const po = p as { id: string; docNumber: string; supplierId: string; supplier?: { name?: string } };
-        return { id: po.id, docNumber: po.docNumber, supplierId: po.supplierId, namaPemasok: po.supplier?.name ?? '' };
-      });
-      setPoList(combined);
+      setPoList(await daftarPoUntukTerima());
     } catch {
       setPoList([]);
     }
@@ -266,9 +250,7 @@ export function GRNForm({ suppliers, onSuccess, poIdAwal = '' }: GRNFormProps) {
 
   const loadItems = useCallback(async () => {
     try {
-      const result = await getItems({ isActive: true });
-      const list = Array.isArray(result) ? result : (result as { items?: unknown[] }).items ?? [];
-      setItems(list as ItemOption[]);
+      setItems(await barangUntukTerima());
     } catch {
       setItems([]);
     }
@@ -301,49 +283,43 @@ export function GRNForm({ suppliers, onSuccess, poIdAwal = '' }: GRNFormProps) {
     let usang = false;
     (async () => {
       try {
-        const po = await getPOById(poId);
-        if (usang || !po || !po.supplier) return;
+        const po = await poUntukTerima(poId);
+        if (usang || !po) return;
         setSupplierId(po.supplierId);
-        const grns = (po as { grns?: Array<{ id: string }> }).grns;
-        setPoGrnCount(grns?.length ?? 0);
+        setPoGrnCount(po.jumlahGrn);
         if (dariDraf) {
           // Barisnya dari draf; hanya angka dipesan/sudah diterima yang diperbarui.
-          const angkaPo = (po.items || []).map((line) => ({
+          const angkaPo = po.items.map((line) => ({
             itemId: line.itemId,
             variantSku: line.variantSku?.trim() ?? '',
-            dipesan: Number(line.qty),
-            diterima: line.receivedQty != null ? Number(line.receivedQty) : null,
+            dipesan: line.qty,
+            diterima: line.receivedQty,
           }));
           setLines((prev) => segarkanAngkaPo(prev, angkaPo));
           return;
         }
-        const rawLines = (po.items || []).filter((line) => line.item != null);
         const keyCount = new Map<string, number>();
-        for (const line of rawLines) {
+        for (const line of po.items) {
           const k = `${line.itemId}\t${(line.variantSku ?? "").trim()}`;
           keyCount.set(k, (keyCount.get(k) ?? 0) + 1);
         }
-        const rows: LineRow[] = rawLines.map((line, i) => {
+        const rows: LineRow[] = po.items.map((line, i) => {
           const k = `${line.itemId}\t${(line.variantSku ?? "").trim()}`;
-          const held =
-            "heldQtyMenunggu" in line && line.heldQtyMenunggu != null
-              ? Number(line.heldQtyMenunggu)
-              : 0;
           return {
             id: `po-${i}`,
             itemId: line.itemId,
-            itemType: line.item!.type ?? "",
-            sku: line.item!.sku,
-            nameId: line.item!.nameId,
-            uomId: line.uomId || line.item!.uom?.id || "",
-            uomCode: line.item!.uom?.code ?? "",
+            itemType: line.item.type,
+            sku: line.item.sku,
+            nameId: line.item.nameId,
+            uomId: line.uomId || line.item.uom.id,
+            uomCode: line.item.uom.code,
             variantSku: line.variantSku?.trim() || undefined,
             qty: 0,
-            unitCost: Number(line.price),
+            unitCost: line.harga ?? 0,
             rollValues: [],
-            poOrderedQty: Number(line.qty),
-            poAlreadyReceivedQty: line.receivedQty != null ? Number(line.receivedQty) : null,
-            poHeldQty: held > 0 ? held : null,
+            poOrderedQty: line.qty,
+            poAlreadyReceivedQty: line.receivedQty,
+            poHeldQty: line.ditahan > 0 ? line.ditahan : null,
             hargaPerBarisPo: (keyCount.get(k) ?? 0) > 1,
           };
         });
@@ -926,7 +902,7 @@ export function GRNForm({ suppliers, onSuccess, poIdAwal = '' }: GRNFormProps) {
                   <span className="min-w-0 text-foreground">
                     <span className="font-medium">{namaPemasok(g.supplierId)}</span>
                     {' · '}
-                    {t('grnLama.ringkas', {
+                    {t(lihatHarga ? 'grnLama.ringkas' : 'grnLama.ringkasTanpaHarga', {
                       count: g.items.length,
                       total: g.totalAmount.toLocaleString('id-ID'),
                       time: formatDisplayDateTime(g.createdAt, locale),
@@ -1093,8 +1069,12 @@ export function GRNForm({ suppliers, onSuccess, poIdAwal = '' }: GRNFormProps) {
                     <TableHead>{t('colVariant')}</TableHead>
                     <TableHead>{t('colUom')}</TableHead>
                     <TableHead className="min-w-[8rem] text-right">{t('colQty')}</TableHead>
-                    <TableHead className="min-w-[9rem] text-right">{t('colUnitCost')}</TableHead>
-                    <TableHead className="text-right">{t('colTotal')}</TableHead>
+                    {lihatHarga && (
+                      <>
+                        <TableHead className="min-w-[9rem] text-right">{t('colUnitCost')}</TableHead>
+                        <TableHead className="text-right">{t('colTotal')}</TableHead>
+                      </>
+                    )}
                     <TableHead className="w-10 sticky right-0 bg-card">
                       <span className="sr-only">{t('colActions')}</span>
                     </TableHead>
@@ -1149,7 +1129,7 @@ export function GRNForm({ suppliers, onSuccess, poIdAwal = '' }: GRNFormProps) {
                                   })}
                             </p>
                           )}
-                          {row.hargaPerBarisPo && (
+                          {lihatHarga && row.hargaPerBarisPo && (
                             <p className="mt-1 text-xs text-muted-foreground">{t('hargaPerBarisPo')}</p>
                           )}
                         </TableCell>
@@ -1218,27 +1198,31 @@ export function GRNForm({ suppliers, onSuccess, poIdAwal = '' }: GRNFormProps) {
                             </p>
                           )}
                         </TableCell>
-                        <TableCell className="align-top">
-                          {row.hargaPerBarisPo ? (
-                            <p className="min-h-[44px] pt-2 text-right tabular-nums">
-                              Rp {Number(row.unitCost || 0).toLocaleString('id-ID')}
-                            </p>
-                          ) : (
-                            <Input
-                              type="number"
-                              min={0}
-                              step="0.01"
-                              inputMode="decimal"
-                              className="min-h-[44px] w-full min-w-[7rem] text-right tabular-nums"
-                              aria-label={t('hargaUntuk', { barang: row.sku || t('barisBaru') })}
-                              value={row.unitCost || ''}
-                              onChange={(e) => setLineUnitCost(row.id, parseFloat(e.target.value) || 0)}
-                            />
-                          )}
-                        </TableCell>
-                        <TableCell className="align-top pt-4 text-right tabular-nums">
-                          Rp {((row.qty || 0) * (row.unitCost || 0)).toLocaleString('id-ID')}
-                        </TableCell>
+                        {lihatHarga && (
+                          <>
+                            <TableCell className="align-top">
+                              {row.hargaPerBarisPo ? (
+                                <p className="min-h-[44px] pt-2 text-right tabular-nums">
+                                  Rp {Number(row.unitCost || 0).toLocaleString('id-ID')}
+                                </p>
+                              ) : (
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  inputMode="decimal"
+                                  className="min-h-[44px] w-full min-w-[7rem] text-right tabular-nums"
+                                  aria-label={t('hargaUntuk', { barang: row.sku || t('barisBaru') })}
+                                  value={row.unitCost || ''}
+                                  onChange={(e) => setLineUnitCost(row.id, parseFloat(e.target.value) || 0)}
+                                />
+                              )}
+                            </TableCell>
+                            <TableCell className="align-top pt-4 text-right tabular-nums">
+                              Rp {((row.qty || 0) * (row.unitCost || 0)).toLocaleString('id-ID')}
+                            </TableCell>
+                          </>
+                        )}
                         <TableCell className="sticky right-0 bg-card align-top">
                           <Button
                             type="button"
@@ -1257,7 +1241,7 @@ export function GRNForm({ suppliers, onSuccess, poIdAwal = '' }: GRNFormProps) {
                         // Panjang roll di baris sendiri, hanya untuk kain — dulu kolom 238 px
                         // berisi "-" untuk barang lain dan memeras isian Qty jadi 26 px.
                         <TableRow>
-                          <TableCell colSpan={7} className="bg-muted/20 py-3 whitespace-normal">
+                          <TableCell colSpan={lihatHarga ? 7 : 5} className="bg-muted/20 py-3 whitespace-normal">
                             <div className="space-y-3">
                               <Label className="text-sm">{t('colRollLengths')}</Label>
                               {row.importedRolls ? (
@@ -1331,7 +1315,7 @@ export function GRNForm({ suppliers, onSuccess, poIdAwal = '' }: GRNFormProps) {
                 </TableBody>
               </Table>
             </div>
-            <p className="text-sm font-medium">{t('runningTotal', { total: runningTotal.toLocaleString('id-ID') })}</p>
+            {lihatHarga && <p className="text-sm font-medium">{t('runningTotal', { total: runningTotal.toLocaleString('id-ID') })}</p>}
           </div>
 
           <div className="space-y-2">

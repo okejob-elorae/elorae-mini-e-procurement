@@ -781,7 +781,6 @@ export async function batalkanPO(id: string, alasan: string, pin: string): Promi
 const IZIN_BACA_PO = [
   PERMISSIONS.PURCHASE_ORDERS_VIEW,
   PERMISSIONS.SUPPLIER_PAYMENTS_VIEW,
-  PERMISSIONS.INVENTORY_MANAGE,
   PERMISSIONS.WORK_ORDERS_CREATE,
   PERMISSIONS.WORK_ORDERS_MANAGE,
 ];
@@ -849,6 +848,8 @@ export type PemasokPilihan = { id: string; code: string; name: string; disetujui
 export async function getPemasokPilihan(sertakanId?: string[]): Promise<PemasokPilihan[]> {
   await wajibSalahSatuIzin([
     ...IZIN_BACA_PO,
+    // The receiving form reads POs through `grn-form.ts` (#596) but still picks a supplier here.
+    PERMISSIONS.INVENTORY_MANAGE,
     PERMISSIONS.PURCHASE_ORDERS_EDIT,
     PERMISSIONS.INVENTORY_VIEW,
     PERMISSIONS.VENDOR_RETURNS_VIEW,

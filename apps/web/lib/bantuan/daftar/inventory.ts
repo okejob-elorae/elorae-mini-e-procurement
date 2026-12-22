@@ -58,6 +58,7 @@ export const ENTRI: EntriBantuan[] = [
     judul: { kunci: "inventory.grnForm.pageTitle" },
     isi: [
       { kunci: "inventory.grnForm.pageSubtitle" },
+      "Harga hanya tampil bagi yang boleh melihat harga beli (mis. bisa membuka PO). Petugas gudang mengisi barang, qty, roll, dan foto saja; nilainya diambil sistem dari harga PO, atau dari harga rata-rata gudang bila tanpa PO. Barang yang belum pernah punya harga perlu dibuatkan PO dulu.",
       "Penerimaan tanpa PO hanya bisa dicatat untuk pemasok yang disetujui, dan baru masuk stok serta menjadi utang setelah dikonfirmasi admin.",
       "Untuk kain, panjang setiap roll dicatat satu per satu. Bila jumlah yang diterima melebihi jumlah PO lebih dari batas lebih-terima barangnya (angka atau persen di Master Barang, dipakai yang lebih besar), penerimaan ini menunggu persetujuan pemilik di tab Penerimaan Barang sebelum status PO ikut berubah.",
       "Menyimpan GRN butuh sinyal. Selama diisi, isian formulir (termasuk foto) disimpan sebagai draf di perangkat ini untuk akun Anda, jadi sinyal putus atau halaman tertutup tidak menghapusnya; draf hilang setelah GRN tersimpan atau setelah Anda menekan Buang draf. Bila sambungan putus tepat saat menyimpan, tekan Simpan lagi tanpa mengubah isian: setiap isian membawa tanda kirimnya sendiri (ikut tersimpan di draf), jadi penerimaan yang sudah tercatat dikembalikan apa adanya dan barang tidak diterima dua kali. Membuang draf memulai isian baru.",
