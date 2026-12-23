@@ -104,7 +104,6 @@ export function ViraSettingsClient({ initialState }: Props) {
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollStartedAtRef = useRef<number>(0);
 
   const formatError = useCallback(
@@ -120,29 +119,35 @@ export function ViraSettingsClient({ initialState }: Props) {
   );
 
   const stopPolling = useCallback(() => {
-    if (pollTimerRef.current !== null) {
-      clearTimeout(pollTimerRef.current);
-      pollTimerRef.current = null;
-    }
     setPolling(false);
   }, []);
 
   const startPolling = useCallback(() => {
-    stopPolling();
     setPollTimedOut(false);
-    setPolling(true);
     pollStartedAtRef.current = Date.now();
+    setPolling(true);
+  }, []);
+
+  useEffect(() => {
+    if (!polling) return;
+    if (pollStartedAtRef.current === 0) {
+      pollStartedAtRef.current = Date.now();
+    }
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
 
     const tick = async () => {
+      if (cancelled) return;
       if (Date.now() - pollStartedAtRef.current >= VIRA_POLL_MAX_MS) {
-        stopPolling();
+        setPolling(false);
         setPollTimedOut(true);
         return;
       }
       try {
         const res = await pollViraStatusAction();
+        if (cancelled) return;
         if (!res.ok) {
-          stopPolling();
+          setPolling(false);
           setErrorMsg(formatError(res.error, res.retryAfterSeconds));
           return;
         }
@@ -152,42 +157,38 @@ export function ViraSettingsClient({ initialState }: Props) {
           setApprovalMinutes(String(res.state.settings.approvalMinutes));
           setActivePanel("none");
           toast.success(t("connectedToast"));
-          stopPolling();
+          setPolling(false);
           return;
         }
         if (res.status === "connected" || res.status === "failed") {
-          stopPolling();
+          setPolling(false);
           if (res.status === "connected") {
             toast.success(t("checkPassedToast"));
           }
           return;
         }
       } catch {
-        stopPolling();
+        if (cancelled) return;
+        setPolling(false);
         setErrorMsg(t("err.unreachable"));
         return;
       }
-      pollTimerRef.current = setTimeout(() => {
-        void tick();
-      }, VIRA_POLL_INTERVAL_MS);
-    };
-
-    pollTimerRef.current = setTimeout(() => {
-      void tick();
-    }, VIRA_POLL_INTERVAL_MS);
-  }, [formatError, stopPolling, t]);
-
-  useEffect(() => {
-    if (initialState.hasPending && initialState.lastCheck?.status === "checking") {
-      startPolling();
-    }
-    return () => {
-      if (pollTimerRef.current !== null) {
-        clearTimeout(pollTimerRef.current);
+      if (!cancelled) {
+        timer = setTimeout(() => {
+          void tick();
+        }, VIRA_POLL_INTERVAL_MS);
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount if already checking
-  }, []);
+
+    timer = setTimeout(() => {
+      void tick();
+    }, VIRA_POLL_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [polling, formatError, t]);
 
   const handleConnect = async (e: React.FormEvent) => {
     e.preventDefault();

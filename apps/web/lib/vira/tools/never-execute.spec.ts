@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -15,7 +15,7 @@ import { defineWriteTool, type ViraWriteTool } from "./types";
  */
 
 const tulisNever = vi.hoisted(() => ({
-  spy: vi.fn(async (..._args: unknown[]): Promise<unknown> => {
+  spy: vi.fn(async (): Promise<unknown> => {
     throw new Error("writer must not be called from MCP prepare");
   }),
   exportName: "" as string,
