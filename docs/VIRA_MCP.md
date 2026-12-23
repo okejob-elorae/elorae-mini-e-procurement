@@ -34,33 +34,20 @@ MCP route responses, in check order: Origin present → 403 `bad_origin`; bad or
 
 Tool errors come back as MCP tool errors, not HTTP errors: `FORBIDDEN`, `NOT_FOUND`, `INVALID_INPUT`, or `INTERNAL` (logged with the tool name and error only, never the input values).
 
-## 3. Env vars
+## 3. Connection & configuration
 
-Set in `apps/web` (see `apps/web/.env.example`):
+VIRA is connected from **Settings → VIRA** (`/backoffice/settings/vira`, top-level `*` admin only) using a one-time connect code generated in VIRA. There are no `VIRA_*` production env vars:
 
-| Var | What | If unset |
-|---|---|---|
-| `VIRA_TOKEN_SECRET` | HS256 signing secret for VIRA tokens. At least 32 characters. Use a different value from `AUTH_SECRET`; this is operator guidance, the code does not check it. | Token route → 503 `not_configured`; MCP route → 503 `not_configured` (after the service-key and Bearer-present checks). |
-| `VIRA_SERVICE_KEY` | Shared secret the VIRA runtime sends as `X-Vira-Service-Key`. At least 32 characters. Compared as SHA-256 digests with `timingSafeEqual`. | MCP route → 401 `bad_service_key` on every call (fails closed). |
-| `VIRA_APP_URL` | Base URL for the record links tools return, e.g. `https://elorae.cloud`. Trailing `/` is removed. | Links fall back to the request's forwarded host headers. |
-| `NEXT_PUBLIC_VIRA_WIDGET_URL` | URL of the embed script (e.g. `https://elorae.cloud/vira/widget/v1/vira.js`). Baked in at build time. | Chat widget stays off. |
-| `NEXT_PUBLIC_VIRA_RUNTIME_URL` | Base URL of the VIRA runtime the widget talks to (e.g. `https://elorae.cloud/vira`). Baked in at build time. | Chat widget stays off. |
+- The connection record (current/pending service key, HS256 token signing secret, connected app id/name, domain, chat language, and approval timeout) is stored encrypted with AES-256-GCM (derived from `ENCRYPTION_KEY`) in `SystemSetting` under key `"vira.connection"`.
+- The VIRA base URL is fixed to `https://vira.okejob.app` in production. In non-production environments only, `VIRA_DEV_URL` can point to a local VIRA runtime (ignored when `NODE_ENV === "production"`).
+- Routes read `"vira.connection"` once per request with no cross-request cache. `mcp` and `confirm` accept both the current and pending service keys in constant time during a connect or key-rotation check.
+- If a database is cloned to another domain (e.g., prod cloned to staging), the stored `domain` does not match the request origin, so the widget stays off, `/api/vira/token` returns 503 `not_configured`, and no outbound VIRA calls are made.
 
 ### Chat widget
 
-`apps/web/components/vira/ViraWidget.tsx` loads on every `/backoffice/*` page (see `app/backoffice/layout.tsx`) for users who hold `vira:use` (system `"*"` roles have it automatically). It is not mounted on `/pwa/*`, `/packer/*`, `/print/*` or login.
+`apps/web/components/vira/ViraWidget.tsx` loads on every `/backoffice/*` page (see `app/backoffice/layout.tsx`) for users who hold `vira:use` (system `"*"` roles have it automatically) when VIRA is connected for the current origin. It is not mounted on `/pwa/*`, `/packer/*`, `/print/*` or login.
 
-Before the script runs, the page sets `window.ViraHost` with `app: "elorae"`, `runtimeUrl`, `locale: "id"`, and `getToken()` which `POST`s `/api/vira/token` with `credentials: "same-origin"` and returns `{ token, expiresAt }`. The browser never receives `VIRA_SERVICE_KEY` or a confirm token — only that short-lived user JWT. The token is not stored in `localStorage` / `sessionStorage`; the widget calls `getToken()` again when it expires.
-
-A secret shorter than 32 characters is treated as unset. Values are trimmed and read on every call (no caching).
-
-Generate each secret separately:
-
-```
-openssl rand -base64 48
-```
-
-**Production:** set `VIRA_APP_URL` explicitly. `.env.example` marks it optional, and locally the fallback is fine, but MCP calls come server-to-server from the VIRA runtime, so the request's host headers describe that call, not the Elorae site the user should open. Do not set any `VIRA_*` var in production before the owner sign-off (#516).
+Before the script runs, the server layout passes the connected `app`, `runtimeUrl`, `widgetUrl`, and `locale` (from the saved chat language) and the component sets `window.ViraHost` with `getToken()` which `POST`s `/api/vira/token` with `credentials: "same-origin"` and returns `{ token, expiresAt }`. The browser never receives the service key or a confirm token — only that short-lived user JWT. The token is not stored in `localStorage` / `sessionStorage`; the widget calls `getToken()` again when it expires.
 
 **Deploy:** the `vira:use` permission row comes from `seed-vira-2026-11-16-permissions.sql`. The deploy's `migrate` job runs each `packages/db/prisma/seed-*.sql` **once**, recorded in `_seed_runs`, so nothing needs to be run by hand on prod. The file is idempotent and links no role. For a database outside the deploy flow, run it with the `mariadb` client as its header says.
 
@@ -190,7 +177,7 @@ Headers: `X-Vira-Service-Key`, `Authorization: Bearer <access JWT>` (same mint a
 | 403 | `{ error: "bad_origin" }` | `Origin` header present |
 | 401 | `{ error: "bad_service_key" }` | Missing/wrong service key |
 | 401 | `{ error: "invalid_token" }` | Missing/bad/expired access token, unknown user, or stale `pwf` (also sets `WWW-Authenticate: Bearer`) |
-| 503 | `{ error: "not_configured" }` | `VIRA_TOKEN_SECRET` unset (after Bearer-present check) |
+| 503 | `{ error: "not_configured" }` | VIRA connection / token signing secret unset (after Bearer-present check) |
 | 403 | `{ error: "forbidden" }` | No `vira:use` or no `vira:write` |
 | 429 | `{ error: "rate_limited" }` (with `Retry-After`) | Over 20 confirms/min for that user |
 | 400 | `{ error: "invalid_request" }` | Body fails zod |
@@ -206,7 +193,7 @@ Headers: `X-Vira-Service-Key`, `Authorization: Bearer <access JWT>` (same mint a
 | 200 | `{ status: "done", message, url }` | `execute` succeeded; then revalidate paths + optional `afterSuccess` |
 | 500 | `{ status: "failed", code: "INTERNAL", message }` | Unexpected throw from `execute` |
 
-Confirm token: HS256 with `VIRA_TOKEN_SECRET`, `iss: "elorae"`, `aud: "vira-confirm"`, TTL **300 s**. Claims: `sub`, `tool`, `args`, `jti`. Single-use `jti`s are kept in memory until they expire.
+Confirm token: HS256 with the stored connection's `tokenSecret`, `iss: "elorae"`, `aud: "vira-confirm"`, TTL from `settings.approvalMinutes` (default **300 s**, range 5–30 min). Claims: `sub`, `tool`, `args`, `jti`. Single-use `jti`s are kept in memory until they expire.
 
 ### 8.4 `_meta["elorae/confirmation"]`
 

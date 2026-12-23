@@ -32,12 +32,11 @@ $env:VIRA_EVAL_PASSWORD = "<pick-a-local-password>"
 pnpm -F @elorae/db seed:vira-eval
 if ($LASTEXITCODE -ne 0) { exit }
 
-# 5. Web on :3010 (VIRA_* already in apps/web/.env; override URLs for this port)
+# 5. Web on :3010 (connect VIRA from Settings -> VIRA; set VIRA_DEV_URL for a local runtime)
 $env:PORT = "3010"
 $env:NEXTAUTH_URL = "http://localhost:3010"
 $env:AUTH_URL = "http://localhost:3010"
-$env:VIRA_APP_URL = "http://localhost:3010"
-# NEXT_PUBLIC_VIRA_WIDGET_URL / NEXT_PUBLIC_VIRA_RUNTIME_URL → http://localhost:8788 (see .env)
+$env:VIRA_DEV_URL = "http://localhost:8788"
 pnpm -F @elorae/web dev -- --port 3010
 ```
 
