@@ -1,4 +1,4 @@
-import { FileDigit, Layers, Percent, Ruler, Shield, Store, Tags, Target, UserPlus, Users, Wrench, type LucideIcon } from "lucide-react";
+import { Bot, FileDigit, Layers, Percent, Ruler, Shield, Store, Tags, Target, UserPlus, Users, Wrench, type LucideIcon } from "lucide-react";
 import { PERMISSIONS } from "@/lib/rbac";
 
 /**
@@ -46,6 +46,7 @@ export const KELOMPOK_PENGATURAN: KelompokPengaturan[] = [
       { key: "users", href: "/backoffice/settings/users", icon: UserPlus },
       { key: "rbac", href: "/backoffice/settings/rbac", icon: Users },
       { key: "security", href: "/backoffice/settings/security", icon: Shield },
+      { key: "vira", href: "/backoffice/settings/vira", icon: Bot },
     ],
   },
 ];
@@ -63,4 +64,5 @@ export const IZIN_KARTU_PENGATURAN: Record<string, string[]> = {
   "/backoffice/settings/spg-commission": [PERMISSIONS.SPG_COMMISSION_MANAGE],
   "/backoffice/settings/piutang": [PERMISSIONS.RECEIVABLES_MANAGE],
   "/backoffice/settings/service-types": [PERMISSIONS.WORK_ORDERS_VIEW, PERMISSIONS.WORK_ORDERS_MANAGE],
+  "/backoffice/settings/vira": ["*"],
 };

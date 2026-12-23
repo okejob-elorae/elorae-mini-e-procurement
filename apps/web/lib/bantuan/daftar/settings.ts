@@ -47,6 +47,16 @@ export const ENTRI: EntriBantuan[] = [
       { judul: { kunci: "settings.jenisPotongan.title" }, isi: { kunci: "settings.jenisPotongan.description" } },
       { judul: { kunci: "settings.salesman.title" }, isi: { kunci: "settings.salesman.description" } },
       { judul: { kunci: "settings.spg.title" }, isi: { kunci: "settings.spg.description" } },
+      { judul: { kunci: "settings.vira.title" }, isi: { kunci: "settings.vira.description" } },
+    ],
+  },
+  {
+    rute: "/backoffice/settings/vira",
+    bagian: "settings",
+    judul: { kunci: "settings.vira.title" },
+    isi: [
+      { kunci: "settings.vira.description" },
+      "Hanya admin sistem yang bisa membuka halaman ini. Tempel kode sekali pakai dari VIRA dan masukkan kata sandi akun Anda untuk menghubungkan Elorae ke VIRA, memeriksa koneksi, mengganti kunci, atau memutus koneksi.",
     ],
   },
   {

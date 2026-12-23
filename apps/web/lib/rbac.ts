@@ -151,6 +151,7 @@ export const ROUTE_PERMISSIONS: Record<string, string> = {
   '/backoffice/settings/uom': 'settings_uom:view',
   '/backoffice/settings/security': 'settings_security:view',
   '/backoffice/settings/rbac': 'settings_rbac:view',
+  "/backoffice/settings/vira": "*",
   // `/backoffice/profile-accounts` sengaja TIDAK dipetakan lagi: Akun Profil
   // ditutup (keputusan pemilik 2026-11-01) dan setiap rutenya kini hanya
   // meneruskan ke Pengaturan → Pengguna / Peran & izin, yang memagari dirinya.
