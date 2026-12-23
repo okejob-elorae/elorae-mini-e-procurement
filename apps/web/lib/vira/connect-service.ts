@@ -52,7 +52,7 @@ export type ViraServiceError =
   | "not_connected"
   | "invalid_settings";
 
-export type ViraServiceResult<T = Record<string, never>> =
+export type ViraServiceResult<T = object> =
   | ({ ok: true; state: ViraPublicConnectionState } & T)
   | { ok: false; error: ViraServiceError; retryAfterSeconds?: number };
 
