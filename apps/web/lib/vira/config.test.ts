@@ -1,60 +1,65 @@
-import { describe, it, expect } from "vitest";
-import { getViraEnv, VIRA_MIN_SECRET_LENGTH } from "./config";
+import { describe, expect, it } from "vitest";
+import {
+  getViraBaseUrl,
+  getViraWidgetUrl,
+  VIRA_DEFAULT_APPROVAL_MINUTES,
+  VIRA_DEFAULT_CHAT_LANGUAGE,
+  VIRA_MAX_APPROVAL_MINUTES,
+  VIRA_MIN_APPROVAL_MINUTES,
+  VIRA_PRODUCTION_URL,
+  VIRA_WIDGET_SCRIPT_PATH,
+} from "./config";
 
 function envOf(vars: Record<string, string> = {}): NodeJS.ProcessEnv {
   return { ...vars } as NodeJS.ProcessEnv;
 }
 
-describe("getViraEnv", () => {
-  it("unset vars → all undefined", () => {
-    expect(getViraEnv(envOf())).toEqual({
-      tokenSecret: undefined,
-      serviceKey: undefined,
-      appUrl: undefined,
-    });
+describe("getViraBaseUrl", () => {
+  it("defaults to https://vira.okejob.app when VIRA_DEV_URL is unset", () => {
+    expect(getViraBaseUrl(envOf({ NODE_ENV: "development" }))).toBe(VIRA_PRODUCTION_URL);
+    expect(getViraBaseUrl(envOf({ NODE_ENV: "production" }))).toBe(VIRA_PRODUCTION_URL);
+    expect(getViraBaseUrl(envOf())).toBe("https://vira.okejob.app");
   });
 
-  it("a secret shorter than the minimum is treated as unset", () => {
-    const short = "a".repeat(VIRA_MIN_SECRET_LENGTH - 1);
-    const env = getViraEnv(envOf({ VIRA_TOKEN_SECRET: short, VIRA_SERVICE_KEY: short }));
-    expect(short).toHaveLength(31);
-    expect(env.tokenSecret).toBeUndefined();
-    expect(env.serviceKey).toBeUndefined();
+  it("allows VIRA_DEV_URL outside production and strips trailing slashes", () => {
+    expect(
+      getViraBaseUrl(envOf({ NODE_ENV: "development", VIRA_DEV_URL: "  http://localhost:8788///  " })),
+    ).toBe("http://localhost:8788");
+    expect(
+      getViraBaseUrl(envOf({ NODE_ENV: "test", VIRA_DEV_URL: "https://vira.staging.test/" })),
+    ).toBe("https://vira.staging.test");
   });
 
-  it("a secret of exactly the minimum length is returned", () => {
-    const exact = "a".repeat(VIRA_MIN_SECRET_LENGTH);
-    const env = getViraEnv(envOf({ VIRA_TOKEN_SECRET: exact, VIRA_SERVICE_KEY: exact }));
-    expect(exact).toHaveLength(32);
-    expect(env.tokenSecret).toBe(exact);
-    expect(env.serviceKey).toBe(exact);
+  it("ignores VIRA_DEV_URL in production", () => {
+    expect(
+      getViraBaseUrl(envOf({ NODE_ENV: "production", VIRA_DEV_URL: "http://localhost:8788" })),
+    ).toBe(VIRA_PRODUCTION_URL);
   });
 
-  it("values are trimmed", () => {
-    const secret = "s".repeat(32);
-    const key = "k".repeat(32);
-    const env = getViraEnv(
-      envOf({
-        VIRA_TOKEN_SECRET: `  ${secret}\n`,
-        VIRA_SERVICE_KEY: `\t${key} `,
-        VIRA_APP_URL: "  https://x.test  ",
-      }),
+  it("falls back to production URL when VIRA_DEV_URL is invalid or non-http(s)", () => {
+    expect(getViraBaseUrl(envOf({ NODE_ENV: "development", VIRA_DEV_URL: "not-a-url" }))).toBe(
+      VIRA_PRODUCTION_URL,
     );
-    expect(env).toEqual({ tokenSecret: secret, serviceKey: key, appUrl: "https://x.test" });
+    expect(
+      getViraBaseUrl(envOf({ NODE_ENV: "development", VIRA_DEV_URL: "javascript:alert(1)" })),
+    ).toBe(VIRA_PRODUCTION_URL);
+  });
+});
+
+describe("getViraWidgetUrl & defaults", () => {
+  it("derives the widget script URL from the base URL", () => {
+    expect(getViraWidgetUrl(envOf({ NODE_ENV: "production" }))).toBe(
+      `${VIRA_PRODUCTION_URL}${VIRA_WIDGET_SCRIPT_PATH}`,
+    );
+    expect(
+      getViraWidgetUrl(envOf({ NODE_ENV: "development", VIRA_DEV_URL: "http://localhost:8788/" })),
+    ).toBe(`http://localhost:8788${VIRA_WIDGET_SCRIPT_PATH}`);
   });
 
-  it("whitespace padding does not count toward the minimum length", () => {
-    expect(getViraEnv(envOf({ VIRA_TOKEN_SECRET: ` ${"a".repeat(31)} ` })).tokenSecret).toBeUndefined();
-  });
-
-  it("VIRA_APP_URL has its trailing slash removed", () => {
-    expect(getViraEnv(envOf({ VIRA_APP_URL: "https://x.test/" })).appUrl).toBe("https://x.test");
-  });
-
-  it("reads env on every call (no caching)", () => {
-    const env = envOf();
-    expect(getViraEnv(env).appUrl).toBeUndefined();
-    env.VIRA_APP_URL = "https://x.test";
-    expect(getViraEnv(env).appUrl).toBe("https://x.test");
+  it("uses Elorae defaults (id, 5 min, range 5-30)", () => {
+    expect(VIRA_DEFAULT_CHAT_LANGUAGE).toBe("id");
+    expect(VIRA_DEFAULT_APPROVAL_MINUTES).toBe(5);
+    expect(VIRA_MIN_APPROVAL_MINUTES).toBe(5);
+    expect(VIRA_MAX_APPROVAL_MINUTES).toBe(30);
   });
 });
