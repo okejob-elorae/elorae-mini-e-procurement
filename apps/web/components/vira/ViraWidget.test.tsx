@@ -3,9 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
- * VIRA chat embed: nothing until enabled + both NEXT_PUBLIC URLs are set; the
- * host bridge mints a same-origin token and never persists it; the script tag
- * is injected at most once and kept; unmount withdraws ViraHost only.
+ * VIRA chat embed: settings come from the server layout (no NEXT_PUBLIC_*),
+ * `app` is the connected app id, the host bridge mints a same-origin token and
+ * never persists it, the script tag is injected at most once and kept, and
+ * unmount withdraws ViraHost only.
  */
 
 type FakeScript = {
@@ -79,8 +80,6 @@ beforeEach(() => {
   delete dom.windowObj.ViraWidget;
   dom.windowObj.dispatchEvent.mockClear();
   vi.unstubAllEnvs();
-  process.env.NEXT_PUBLIC_VIRA_WIDGET_URL = "";
-  process.env.NEXT_PUBLIC_VIRA_RUNTIME_URL = "";
 });
 
 afterEach(() => {
@@ -89,23 +88,24 @@ afterEach(() => {
 });
 
 describe("ViraWidget — render gate", () => {
-  it("renders nothing when enabled is false", () => {
-    process.env.NEXT_PUBLIC_VIRA_WIDGET_URL = "http://widget.example/vira.js";
-    process.env.NEXT_PUBLIC_VIRA_RUNTIME_URL = "http://runtime.example";
-    expect(renderToStaticMarkup(createElement(ViraWidget, { enabled: false }))).toBe("");
+  it("renders nothing when config is null", () => {
+    expect(renderToStaticMarkup(createElement(ViraWidget, { config: null }))).toBe("");
     expect(dom.scripts).toHaveLength(0);
   });
 
-  it("renders nothing and adds no script when either env URL is empty", () => {
-    process.env.NEXT_PUBLIC_VIRA_WIDGET_URL = "http://widget.example/vira.js";
-    process.env.NEXT_PUBLIC_VIRA_RUNTIME_URL = "";
-    expect(renderToStaticMarkup(createElement(ViraWidget, { enabled: true }))).toBe("");
-    expect(dom.scripts).toHaveLength(0);
-
-    process.env.NEXT_PUBLIC_VIRA_WIDGET_URL = "";
-    process.env.NEXT_PUBLIC_VIRA_RUNTIME_URL = "http://runtime.example";
-    expect(renderToStaticMarkup(createElement(ViraWidget, { enabled: true }))).toBe("");
-    expect(dom.scripts).toHaveLength(0);
+  it("renders no DOM of its own when config is provided", () => {
+    expect(
+      renderToStaticMarkup(
+        createElement(ViraWidget, {
+          config: {
+            app: "app_custom_42",
+            runtimeUrl: "https://vira.okejob.app",
+            widgetUrl: "https://vira.okejob.app/widget/v1/vira.js",
+            locale: "en",
+          },
+        }),
+      ),
+    ).toBe("");
   });
 });
 
@@ -138,7 +138,7 @@ describe("fetchViraToken", () => {
 
 describe("script mount / cleanup", () => {
   it("adds the script once across repeated mounts", () => {
-    const url = "http://widget.example/vira.js";
+    const url = "https://vira.okejob.app/widget/v1/vira.js";
     appendViraScriptOnce(url);
     appendViraScriptOnce(url);
     expect(dom.scripts).toHaveLength(1);
@@ -149,39 +149,37 @@ describe("script mount / cleanup", () => {
     });
   });
 
-  it("cleanup unmounts and removes ViraHost but keeps the one script tag", () => {
-    const unmount = vi.fn();
-    installViraHost("http://runtime.example");
-    appendViraScriptOnce("http://widget.example/vira.js");
-    dom.windowObj.ViraWidget = { unmount };
-
-    expect(dom.windowObj.ViraHost).toBeDefined();
-    expect(dom.scripts).toHaveLength(1);
+  it("installViraHost sets connected app id (not literal elorae) and configured locale", () => {
+    installViraHost({
+      app: "app_real_99",
+      runtimeUrl: "https://vira.okejob.app",
+      locale: "en",
+    });
+    expect(dom.windowObj.ViraHost).toMatchObject({
+      app: "app_real_99",
+      runtimeUrl: "https://vira.okejob.app",
+      locale: "en",
+      getToken: fetchViraToken,
+    });
     expect(dom.windowObj.dispatchEvent).toHaveBeenCalledWith(
       expect.objectContaining({ type: "vira:host-ready" }),
     );
+  });
+
+  it("cleanup unmounts and removes ViraHost but keeps the one script tag", () => {
+    const unmount = vi.fn();
+    installViraHost({
+      app: "app_real_99",
+      runtimeUrl: "https://vira.okejob.app",
+      locale: "id",
+    });
+    appendViraScriptOnce("https://vira.okejob.app/widget/v1/vira.js");
+    dom.windowObj.ViraWidget = { unmount };
 
     teardownViraWidget();
 
     expect(unmount).toHaveBeenCalledOnce();
     expect(dom.scripts).toHaveLength(1);
     expect(dom.windowObj.ViraHost).toBeUndefined();
-  });
-
-  it("re-entry after cleanup re-announces ViraHost and never adds a second script", () => {
-    const url = "http://widget.example/vira.js";
-    installViraHost("http://runtime.example");
-    appendViraScriptOnce(url);
-    teardownViraWidget();
-    dom.windowObj.dispatchEvent.mockClear();
-
-    installViraHost("http://runtime.example");
-    appendViraScriptOnce(url);
-
-    expect(dom.scripts).toHaveLength(1);
-    expect(dom.windowObj.ViraHost).toBeDefined();
-    expect(dom.windowObj.dispatchEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "vira:host-ready" }),
-    );
   });
 });

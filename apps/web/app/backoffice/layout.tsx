@@ -1,6 +1,10 @@
+import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
+import { asalPermintaan } from "@/lib/creative/kalender-langganan";
 import { hasPermission } from "@/lib/rbac";
-import { ViraWidget } from "@/components/vira/ViraWidget";
+import { getViraBaseUrl, getViraWidgetUrl, VIRA_USE_PERMISSION } from "@/lib/vira/config";
+import { matchingSlotForOrigin, readViraConnection } from "@/lib/vira/connection";
+import { ViraWidget, type ViraWidgetConfig } from "@/components/vira/ViraWidget";
 import { BackofficeShell } from "./BackofficeShell";
 
 export const dynamic = "force-dynamic";
@@ -12,12 +16,31 @@ export default async function BackofficeLayout({
   children: React.ReactNode;
 }) {
   const session = await auth();
-  const enabled = !!session?.user && hasPermission(session.user.permissions ?? [], "vira:use");
+  const canUseVira =
+    !!session?.user && hasPermission(session.user.permissions ?? [], VIRA_USE_PERMISSION);
+
+  let widgetConfig: ViraWidgetConfig | null = null;
+  if (canUseVira) {
+    const hdrs = await headers();
+    const ownOrigin = asalPermintaan((name) => hdrs.get(name), "http://localhost:3000");
+    const read = await readViraConnection();
+    if (read.status === "ok") {
+      const current = matchingSlotForOrigin(read.connection.current, ownOrigin);
+      if (current) {
+        widgetConfig = {
+          app: current.appId,
+          runtimeUrl: getViraBaseUrl(),
+          widgetUrl: getViraWidgetUrl(),
+          locale: read.connection.settings.chatLanguage,
+        };
+      }
+    }
+  }
 
   return (
     <>
       <BackofficeShell>{children}</BackofficeShell>
-      <ViraWidget enabled={enabled} />
+      <ViraWidget config={widgetConfig} />
     </>
   );
 }

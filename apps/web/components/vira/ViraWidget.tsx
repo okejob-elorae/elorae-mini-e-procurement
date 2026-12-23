@@ -7,6 +7,13 @@ export const VIRA_SCRIPT_ID = "vira-widget-script";
 
 export type ViraTokenResponse = { token: string; expiresAt: string };
 
+export type ViraWidgetConfig = {
+  app: string;
+  runtimeUrl: string;
+  widgetUrl: string;
+  locale: string;
+};
+
 /** Same-origin mint; never persist the token in storage. */
 export async function fetchViraToken(): Promise<ViraTokenResponse> {
   const r = await fetch("/api/vira/token", { method: "POST", credentials: "same-origin" });
@@ -14,11 +21,15 @@ export async function fetchViraToken(): Promise<ViraTokenResponse> {
   return (await r.json()) as ViraTokenResponse;
 }
 
-export function installViraHost(runtimeUrl: string): void {
+export function installViraHost(config: {
+  app: string;
+  runtimeUrl: string;
+  locale: string;
+}): void {
   window.ViraHost = {
-    app: "elorae",
-    runtimeUrl,
-    locale: "id",
+    app: config.app,
+    runtimeUrl: config.runtimeUrl,
+    locale: config.locale,
     getToken: fetchViraToken,
   };
   window.dispatchEvent(new Event("vira:host-ready"));
@@ -47,29 +58,31 @@ export function teardownViraWidget(): void {
 }
 
 type Props = {
-  enabled: boolean;
+  config: ViraWidgetConfig | null;
 };
 
 /**
- * Embeds the VIRA chat widget on back-office pages. Loads a script tag (not
- * next/script) so `window.ViraHost` is defined before the widget runs.
- * Renders no DOM of its own — the script paints the UI.
+ * Embeds the VIRA chat widget on back-office pages. Settings come from the server
+ * layout (never `NEXT_PUBLIC_*`). Loads a script tag (not next/script) so
+ * `window.ViraHost` is defined before the widget runs. Renders no DOM of its own.
  */
-export function ViraWidget({ enabled }: Props) {
-  const widgetUrl = process.env.NEXT_PUBLIC_VIRA_WIDGET_URL ?? "";
-  const runtimeUrl = process.env.NEXT_PUBLIC_VIRA_RUNTIME_URL ?? "";
-  const active = Boolean(enabled && widgetUrl && runtimeUrl);
+export function ViraWidget({ config }: Props) {
+  const app = config?.app ?? "";
+  const runtimeUrl = config?.runtimeUrl ?? "";
+  const widgetUrl = config?.widgetUrl ?? "";
+  const locale = config?.locale ?? "id";
+  const active = Boolean(app && runtimeUrl && widgetUrl);
 
   useEffect(() => {
     if (!active) return;
 
-    installViraHost(runtimeUrl);
+    installViraHost({ app, runtimeUrl, locale });
     appendViraScriptOnce(widgetUrl);
 
     return () => {
       teardownViraWidget();
     };
-  }, [active, widgetUrl, runtimeUrl]);
+  }, [active, app, runtimeUrl, widgetUrl, locale]);
 
   return null;
 }

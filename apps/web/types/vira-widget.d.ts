@@ -1,6 +1,6 @@
 /** Host bridge the VIRA embed script reads from `window` (same-origin token only). */
 interface ViraHostBridge {
-  app: "elorae";
+  app: string;
   runtimeUrl: string;
   locale: string;
   getToken(): Promise<{ token: string; expiresAt: string }>;
