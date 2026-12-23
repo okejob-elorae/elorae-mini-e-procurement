@@ -776,6 +776,11 @@ export function ViraSettingsClient({ initialState }: Props) {
               autoComplete="current-password"
               value={disconnectPassword}
               onChange={(e) => setDisconnectPassword(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || disconnecting || !disconnectPassword) return;
+                e.preventDefault();
+                void handleDisconnect();
+              }}
               placeholder="••••••••"
               disabled={disconnecting}
             />
