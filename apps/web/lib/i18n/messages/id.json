@@ -1272,6 +1272,16 @@
       "checkPassedToast": "Pemeriksaan koneksi VIRA berhasil",
       "disconnectedToast": "Koneksi VIRA diputus",
       "settingsSavedToast": "Pengaturan VIRA disimpan",
+      "checkLine": {
+        "rejects_missing_key": "Situs ini menolak panggilan tanpa kunci",
+        "service_key_matches": "VIRA dan situs ini memakai kunci yang sama",
+        "tools_list": "VIRA dapat membaca alat obrolan situs ini"
+      },
+      "checkResult": {
+        "pass": "Lolos",
+        "fail": "Gagal",
+        "skipped": "Dilewati"
+      },
       "err": {
         "forbidden": "Hanya admin sistem yang dapat mengelola koneksi VIRA.",
         "encryption_key_missing": "ENCRYPTION_KEY belum diatur di server. Hubungi pengelola server sebelum menghubungkan VIRA.",
@@ -1285,6 +1295,7 @@
         "rate_limited": "Terlalu banyak permintaan ke VIRA. Coba lagi sebentar lagi.",
         "unreachable": "Tidak dapat menghubungi VIRA. Coba lagi sebentar lagi.",
         "save_failed_new_code_needed": "Gagal menyimpan kunci koneksi. Buat kode baru di VIRA lalu coba lagi.",
+        "key_change_not_saved": "Kunci baru tidak dapat disimpan. Kunci lama masih berfungsi. Coba lagi.",
         "not_connected": "Elorae belum terhubung ke VIRA.",
         "invalid_settings": "Pengaturan tidak valid. Periksa bahasa obrolan dan menit persetujuan (5–30)."
       }

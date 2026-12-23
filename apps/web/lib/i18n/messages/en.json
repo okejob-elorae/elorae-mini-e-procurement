@@ -1272,6 +1272,16 @@
       "checkPassedToast": "VIRA connection check passed",
       "disconnectedToast": "VIRA disconnected",
       "settingsSavedToast": "VIRA settings saved",
+      "checkLine": {
+        "rejects_missing_key": "This site refuses calls without the key",
+        "service_key_matches": "VIRA and this site use the same key",
+        "tools_list": "VIRA can read this site's chat tools"
+      },
+      "checkResult": {
+        "pass": "Passed",
+        "fail": "Failed",
+        "skipped": "Skipped"
+      },
       "err": {
         "forbidden": "Only a system administrator can manage the VIRA connection.",
         "encryption_key_missing": "ENCRYPTION_KEY is not set on the server. Ask your server administrator to set it before connecting VIRA.",
@@ -1285,6 +1295,7 @@
         "rate_limited": "Too many requests to VIRA. Try again in a minute.",
         "unreachable": "Could not reach VIRA. Try again in a minute.",
         "save_failed_new_code_needed": "Could not save the connection key. Create a new code in VIRA and try again.",
+        "key_change_not_saved": "The new key could not be saved. The old key still works. Try again.",
         "not_connected": "Elorae is not connected to VIRA.",
         "invalid_settings": "Invalid settings. Check the chat language and approval minutes (5–30)."
       }

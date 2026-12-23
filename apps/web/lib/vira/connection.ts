@@ -254,6 +254,56 @@ export async function saveViraConnection(
   });
 }
 
+const UPDATE_ATTEMPTS = 5;
+
+/**
+ * Changes the stored connection only if nobody else changed it since it was read,
+ * and tries again on the newest version otherwise. A slow status check must never
+ * overwrite a key saved, or a disconnect made, while it was waiting for VIRA.
+ *
+ * `change` gets null when nothing usable is stored, and returns null to leave the
+ * row as it is. Returns what was saved, or null when nothing was.
+ */
+export async function updateViraConnection(
+  change: (latest: ViraConnectionRecord | null) => ViraConnectionRecord | null,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<ViraConnectionRecord | null> {
+  for (let attempt = 0; attempt < UPDATE_ATTEMPTS; attempt += 1) {
+    const row = await prisma.systemSetting.findUnique({
+      where: { key: VIRA_CONNECTION_SETTING_KEY },
+      select: { value: true },
+    });
+    let latest: ViraConnectionRecord | null = null;
+    if (row?.value) {
+      try {
+        latest = decryptViraConnection(row.value, env);
+      } catch (err) {
+        if (!(err instanceof ViraConnectionCorruptError)) throw err;
+      }
+    }
+
+    const next = change(latest);
+    if (next === null) return null;
+    const value = encryptViraConnection(next, env);
+
+    if (row) {
+      const saved = await prisma.systemSetting.updateMany({
+        where: { key: VIRA_CONNECTION_SETTING_KEY, value: row.value },
+        data: { value },
+      });
+      if (saved.count === 1) return next;
+    } else {
+      try {
+        await prisma.systemSetting.create({ data: { key: VIRA_CONNECTION_SETTING_KEY, value } });
+        return next;
+      } catch (err) {
+        if ((err as { code?: string } | null)?.code !== "P2002") throw err;
+      }
+    }
+  }
+  throw new Error("VIRA connection kept changing while it was being saved");
+}
+
 export async function deleteViraConnection(): Promise<void> {
   await prisma.systemSetting.deleteMany({
     where: { key: VIRA_CONNECTION_SETTING_KEY },

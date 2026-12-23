@@ -12,6 +12,7 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Unplug,
+  MinusCircle,
   XCircle,
 } from "lucide-react";
 import {
@@ -61,6 +62,33 @@ type Props = {
 };
 
 type ActivePanel = "none" | "reconnect" | "rotate";
+
+const KNOWN_CHECKS = ["rejects_missing_key", "service_key_matches", "tools_list"];
+const KNOWN_RESULTS = ["pass", "fail", "skipped"];
+
+function CheckLine({ line }: { line: { name: string; status: string } }) {
+  const t = useTranslations("settings.vira");
+  const Icon =
+    line.status === "pass" ? CheckCircle2 : line.status === "skipped" ? MinusCircle : XCircle;
+  const color =
+    line.status === "pass"
+      ? "text-emerald-600"
+      : line.status === "skipped"
+        ? "text-muted-foreground"
+        : "text-destructive";
+  return (
+    <li className="flex items-start gap-2">
+      <Icon className={`h-4 w-4 mt-0.5 shrink-0 ${color}`} />
+      <span>
+        <span className="font-medium">
+          {KNOWN_CHECKS.includes(line.name) ? t(`checkLine.${line.name}`) : line.name}
+        </span>
+        {" — "}
+        {KNOWN_RESULTS.includes(line.status) ? t(`checkResult.${line.status}`) : line.status}
+      </span>
+    </li>
+  );
+}
 
 export function ViraSettingsClient({ initialState }: Props) {
   const locale = useLocale() as "id" | "en";
@@ -400,18 +428,7 @@ export function ViraSettingsClient({ initialState }: Props) {
                 {checkLines.length > 0 && (
                   <ul className="space-y-1 text-sm">
                     {checkLines.map((line) => (
-                      <li key={line.name} className="flex items-start gap-2">
-                        {line.status === "ok" || line.status === "pass" ? (
-                          <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
-                        ) : (
-                          <XCircle className="h-4 w-4 text-destructive mt-0.5 shrink-0" />
-                        )}
-                        <span>
-                          <span className="font-medium">{line.name}</span>
-                          {" — "}
-                          <span>{line.detail || line.status}</span>
-                        </span>
-                      </li>
+                      <CheckLine key={line.name} line={line} />
                     ))}
                   </ul>
                 )}
@@ -514,18 +531,7 @@ export function ViraSettingsClient({ initialState }: Props) {
                   <p className="text-sm font-medium">{t("lastCheckTitle")}</p>
                   <ul className="space-y-1 text-sm">
                     {checkLines.map((line) => (
-                      <li key={line.name} className="flex items-start gap-2">
-                        {line.status === "ok" || line.status === "pass" ? (
-                          <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
-                        ) : (
-                          <XCircle className="h-4 w-4 text-destructive mt-0.5 shrink-0" />
-                        )}
-                        <span>
-                          <span className="font-medium">{line.name}</span>
-                          {" — "}
-                          <span>{line.detail || line.status}</span>
-                        </span>
-                      </li>
+                      <CheckLine key={line.name} line={line} />
                     ))}
                   </ul>
                   {state.lastCheck?.checkedAt && (

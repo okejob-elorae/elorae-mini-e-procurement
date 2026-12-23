@@ -15,12 +15,11 @@ import {
   deleteViraConnection,
   generateViraTokenSecret,
   isViraEncryptionKeyConfigured,
-  matchesOwnOrigin,
   matchingSlotForOrigin,
   normalizeOrigin,
   readViraConnection,
-  saveViraConnection,
   toPublicConnectionState,
+  updateViraConnection,
   type ViraConnectionRecord,
   type ViraPublicConnectionState,
 } from "./connection";
@@ -49,6 +48,7 @@ export type ViraServiceError =
   | "password_rate_limited"
   | "invalid_code"
   | "save_failed_new_code_needed"
+  | "key_change_not_saved"
   | "not_connected"
   | "invalid_settings";
 
@@ -113,6 +113,15 @@ async function verifyAdminPassword(userId: string, password: string): Promise<Pa
 
   passwordThrottle.reset(userId);
   return { ok: true, passwordHash: user.passwordHash, userName: user.name };
+}
+
+/** Marks a check as running while keeping the previous result on screen. */
+function checkingAgain(latest: ViraConnectionRecord): ViraConnectionRecord["lastCheck"] {
+  return {
+    status: "checking",
+    lines: latest.lastCheck?.lines ?? [],
+    checkedAt: latest.lastCheck?.checkedAt ?? null,
+  };
 }
 
 async function readUserPasswordHash(userId: string): Promise<string | null> {
@@ -186,39 +195,38 @@ export async function startViraConnect(
 
   // Keep existing current + tokenSecret + settings on reconnect for the same origin;
   // otherwise start clean with a fresh 32-byte tokenSecret.
-  const existingRead = await readViraConnection();
-  const existing = existingRead.status === "ok" ? existingRead.connection : null;
-  const existingCurrent = matchingSlotForOrigin(existing?.current, normalizedOwn);
-
-  const nextRecord: ViraConnectionRecord = {
-    current: existingCurrent,
-    pending: {
-      appId: exchanged.data.appId,
-      appName: exchanged.data.appName,
-      domain: exchanged.data.domain,
-      serviceKey: exchanged.data.serviceKey,
-    },
-    tokenSecret: existingCurrent && existing ? existing.tokenSecret : generateViraTokenSecret(),
-    settings: existingCurrent && existing ? existing.settings : defaultViraSettings(),
-    connectedById: existingCurrent && existing ? existing.connectedById : null,
-    connectedByName: existingCurrent && existing ? existing.connectedByName : null,
-    connectedAt: existingCurrent && existing ? existing.connectedAt : null,
-    lastCheck: {
-      status: "checking",
-      lines: [],
-      checkedAt: null,
-    },
+  const pendingSlot = {
+    appId: exchanged.data.appId,
+    appName: exchanged.data.appName,
+    domain: exchanged.data.domain,
+    serviceKey: exchanged.data.serviceKey,
   };
-
+  const checking = { status: "checking" as const, lines: [], checkedAt: null };
+  let nextRecord: ViraConnectionRecord | null = null;
   try {
-    await saveViraConnection(nextRecord);
+    nextRecord = await updateViraConnection((latest) => {
+      const current = matchingSlotForOrigin(latest?.current, normalizedOwn);
+      return latest && current
+        ? { ...latest, current, pending: pendingSlot, lastCheck: checking }
+        : {
+            current: null,
+            pending: pendingSlot,
+            tokenSecret: generateViraTokenSecret(),
+            settings: defaultViraSettings(),
+            connectedById: null,
+            connectedByName: null,
+            connectedAt: null,
+            lastCheck: checking,
+          };
+    });
   } catch {
-    return { ok: false, error: "save_failed_new_code_needed" };
+    nextRecord = null;
   }
+  if (!nextRecord) return { ok: false, error: "save_failed_new_code_needed" };
 
   await logAudit({
     userId: input.actor.id,
-    action: existingCurrent ? "VIRA_RECONNECT_STARTED" : "VIRA_CONNECT_STARTED",
+    action: nextRecord.current ? "VIRA_RECONNECT_STARTED" : "VIRA_CONNECT_STARTED",
     entityType: "SystemSetting",
     entityId: VIRA_CONNECTION_SETTING_KEY,
     metadata: { appId: exchanged.data.appId, appName: exchanged.data.appName },
@@ -288,50 +296,40 @@ export async function pollViraStatus(
     checkedAt: res.data.checkedAt,
   };
 
-  let promoted = false;
-  let updated: ViraConnectionRecord;
-
-  if (pending && res.data.keyIsCurrent) {
-    // Re-read before promoting so a concurrent disconnect or newer pending key is not overwritten.
-    const latestRead = await readViraConnection();
-    if (
-      latestRead.status === "ok" &&
-      latestRead.connection.pending &&
-      latestRead.connection.pending.serviceKey === pending.serviceKey &&
-      matchesOwnOrigin(latestRead.connection.pending.domain, ownOrigin)
-    ) {
-      promoted = true;
-      updated = {
-        ...latestRead.connection,
-        current: pending,
-        pending: null,
-        connectedById: actor.id,
-        connectedByName: actor.name ?? latestRead.connection.connectedByName ?? null,
-        connectedAt: new Date().toISOString(),
-        lastCheck: nextLastCheck,
-      };
-      await saveViraConnection(updated);
-      await logAudit({
-        userId: actor.id,
-        action: "VIRA_CONNECTED",
-        entityType: "SystemSetting",
-        entityId: VIRA_CONNECTION_SETTING_KEY,
-        metadata: { appId: pending.appId, appName: pending.appName },
-      });
-    } else {
-      return {
-        ok: true,
-        status: res.data.status,
-        promoted: false,
-        state: toPublicConnectionState(latestRead, ownOrigin),
-      };
-    }
-  } else {
-    updated = {
-      ...conn,
+  // VIRA took a while to answer: apply the result only if this key is still the stored one.
+  const promoted = pending !== null && res.data.keyIsCurrent;
+  const updated = await updateViraConnection((latest) => {
+    const slot = pending ? latest?.pending : latest?.current;
+    if (!latest || !slot || slot.serviceKey !== target.serviceKey) return null;
+    if (!promoted) return { ...latest, lastCheck: nextLastCheck };
+    return {
+      ...latest,
+      current: slot,
+      pending: null,
+      connectedById: actor.id,
+      connectedByName: actor.name ?? null,
+      connectedAt: new Date().toISOString(),
       lastCheck: nextLastCheck,
     };
-    await saveViraConnection(updated);
+  });
+
+  if (!updated) {
+    return {
+      ok: true,
+      status: res.data.status,
+      promoted: false,
+      state: toPublicConnectionState(await readViraConnection(), ownOrigin),
+    };
+  }
+
+  if (promoted) {
+    await logAudit({
+      userId: actor.id,
+      action: "VIRA_CONNECTED",
+      entityType: "SystemSetting",
+      entityId: VIRA_CONNECTION_SETTING_KEY,
+      metadata: { appId: target.appId, appName: target.appName },
+    });
   }
 
   return {
@@ -378,15 +376,12 @@ export async function triggerViraCheck(
     return { ok: false, error: completed.error };
   }
 
-  const updated: ViraConnectionRecord = {
-    ...read.connection,
-    lastCheck: {
-      status: "checking",
-      lines: read.connection.lastCheck?.lines ?? [],
-      checkedAt: read.connection.lastCheck?.checkedAt ?? null,
-    },
-  };
-  await saveViraConnection(updated);
+  const updated = await updateViraConnection((latest) => {
+    const slot = pending ? latest?.pending : latest?.current;
+    if (!latest || !slot || slot.serviceKey !== target.serviceKey) return null;
+    return { ...latest, lastCheck: checkingAgain(latest) };
+  });
+  if (!updated) return { ok: false, error: "not_connected" };
 
   return {
     ok: true,
@@ -432,16 +427,17 @@ export async function startViraKeyRotate(
     domain: current.domain,
     serviceKey: rotated.serviceKey,
   };
-  const nextRecord: ViraConnectionRecord = {
-    ...read.connection,
-    pending: pendingSlot,
-    lastCheck: {
-      status: "checking",
-      lines: read.connection.lastCheck?.lines ?? [],
-      checkedAt: read.connection.lastCheck?.checkedAt ?? null,
-    },
-  };
-  await saveViraConnection(nextRecord);
+  let nextRecord: ViraConnectionRecord | null = null;
+  try {
+    nextRecord = await updateViraConnection((latest) =>
+      latest?.current?.serviceKey === current.serviceKey
+        ? { ...latest, pending: pendingSlot, lastCheck: checkingAgain(latest) }
+        : null,
+    );
+  } catch {
+    nextRecord = null;
+  }
+  if (!nextRecord) return { ok: false, error: "key_change_not_saved" };
 
   await logAudit({
     userId: input.actor.id,
@@ -555,16 +551,17 @@ export async function updateViraSettings(input: {
     return { ok: false, error: "not_connected" };
   }
 
-  const before = { ...read.connection.settings };
   const after = {
     chatLanguage: input.chatLanguage,
     approvalMinutes: input.approvalMinutes,
   };
-  const updated: ViraConnectionRecord = {
-    ...read.connection,
-    settings: after,
-  };
-  await saveViraConnection(updated);
+  let before = read.connection.settings;
+  const updated = await updateViraConnection((latest) => {
+    if (!latest || !matchingSlotForOrigin(latest.current, input.ownOrigin)) return null;
+    before = latest.settings;
+    return { ...latest, settings: after };
+  });
+  if (!updated) return { ok: false, error: "not_connected" };
 
   await logAudit({
     userId: input.actor.id,

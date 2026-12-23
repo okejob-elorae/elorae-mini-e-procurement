@@ -4,7 +4,8 @@ import bcrypt from "bcryptjs";
 const mocks = vi.hoisted(() => ({
   userFindUnique: vi.fn(),
   settingFindUnique: vi.fn(),
-  settingUpsert: vi.fn(),
+  settingCreate: vi.fn(),
+  settingUpdateMany: vi.fn(),
   settingDeleteMany: vi.fn(),
   logAudit: vi.fn(),
 }));
@@ -17,7 +18,8 @@ vi.mock("@elorae/db", async (importOriginal) => {
       user: { findUnique: mocks.userFindUnique },
       systemSetting: {
         findUnique: mocks.settingFindUnique,
-        upsert: mocks.settingUpsert,
+        create: mocks.settingCreate,
+        updateMany: mocks.settingUpdateMany,
         deleteMany: mocks.settingDeleteMany,
       },
     },
@@ -28,7 +30,7 @@ vi.mock("@/lib/audit", () => ({
   logAudit: mocks.logAudit,
 }));
 
-import { encryptViraConnection, type ViraConnectionRecord } from "./connection";
+import { decryptViraConnection, encryptViraConnection, type ViraConnectionRecord } from "./connection";
 import {
   __resetViraPasswordThrottleForTests,
   disconnectVira,
@@ -87,10 +89,18 @@ function makeStored(overrides: Partial<ViraConnectionRecord> = {}): ViraConnecti
 function installMemoryStore(initialValue: string | null = null) {
   let value: string | null = initialValue;
   mocks.settingFindUnique.mockImplementation(async () => (value ? { value } : null));
-  mocks.settingUpsert.mockImplementation(async ({ create, update }: { create: { value: string }; update: { value: string } }) => {
-    value = value ? update.value : create.value;
+  mocks.settingCreate.mockImplementation(async ({ data }: { data: { value: string } }) => {
+    if (value !== null) throw Object.assign(new Error("duplicate"), { code: "P2002" });
+    value = data.value;
     return { value };
   });
+  mocks.settingUpdateMany.mockImplementation(
+    async ({ where, data }: { where: { value: string }; data: { value: string } }) => {
+      if (value !== where.value) return { count: 0 };
+      value = data.value;
+      return { count: 1 };
+    },
+  );
   mocks.settingDeleteMany.mockImplementation(async () => {
     value = null;
     return { count: 1 };
@@ -109,7 +119,8 @@ describe("VIRA connect service", () => {
     mocks.userFindUnique.mockReset();
     mocks.userFindUnique.mockResolvedValue({ passwordHash: ADMIN_HASH, name: "Admin Utama" });
     mocks.settingFindUnique.mockReset();
-    mocks.settingUpsert.mockReset();
+    mocks.settingCreate.mockReset();
+    mocks.settingUpdateMany.mockReset();
     mocks.settingDeleteMany.mockReset();
     mocks.logAudit.mockReset();
   });
@@ -273,7 +284,7 @@ describe("VIRA connect service", () => {
   it("reports save_failed_new_code_needed if DB upsert throws after exchange", async () => {
     const admin = newAdmin();
     installMemoryStore(null);
-    mocks.settingUpsert.mockRejectedValueOnce(new Error("db write failed"));
+    mocks.settingCreate.mockRejectedValueOnce(new Error("db write failed"));
 
     const fetchFn = vi.fn(async () =>
       jsonResp(200, {
@@ -516,5 +527,77 @@ describe("VIRA connect service", () => {
         },
       }),
     );
+  });
+
+  describe("changes made while VIRA is answering", () => {
+    const pendingOf = (serviceKey: string) => ({
+      appId: "app_1",
+      appName: "Elorae Prod",
+      domain: ORIGIN,
+      serviceKey,
+    });
+    const answer = (keyIsCurrent: boolean) =>
+      jsonResp(200, {
+        status: keyIsCurrent ? "connected" : "checking",
+        state: "active",
+        keyIsCurrent,
+        lines: [],
+        checkedAt: null,
+      });
+    /** Runs `during` after the request left and before VIRA's answer arrives. */
+    const slowStatus = (during: () => void, keyIsCurrent: boolean) =>
+      vi.fn(async () => {
+        during();
+        return answer(keyIsCurrent);
+      }) as unknown as typeof fetch;
+
+    it("keeps a newer pending key when an older status check finishes", async () => {
+      const store = installMemoryStore(encryptViraConnection(makeStored()));
+      const newer = makeStored({ pending: pendingOf("sk_newer_pending_0123456789abcdef") });
+      for (const keyIsCurrent of [false, true]) {
+        store.set(encryptViraConnection(makeStored({ pending: pendingOf("sk_old_pending_0123456789abcdef") })));
+        const res = await pollViraStatus(newAdmin(), ORIGIN, {
+          fetchFn: slowStatus(() => store.set(encryptViraConnection(newer)), keyIsCurrent),
+        });
+        expect(res).toMatchObject({ ok: true, promoted: false });
+        expect(decryptViraConnection(store.get()!)).toEqual(newer);
+      }
+    });
+
+    it("does not bring back a connection that was disconnected meanwhile", async () => {
+      const store = installMemoryStore(encryptViraConnection(makeStored()));
+      const res = await pollViraStatus(newAdmin(), ORIGIN, {
+        fetchFn: slowStatus(() => store.set(null), true),
+      });
+      expect(res).toMatchObject({ ok: true, state: { connected: false } });
+      expect(store.get()).toBeNull();
+    });
+
+    it("applies on top of a settings change saved between its own read and write", async () => {
+      const store = installMemoryStore(encryptViraConnection(makeStored()));
+      const changed = makeStored({ settings: { chatLanguage: "en", approvalMinutes: 20 } });
+      mocks.settingUpdateMany.mockImplementationOnce(async () => {
+        store.set(encryptViraConnection(changed));
+        return { count: 0 };
+      });
+      await pollViraStatus(newAdmin(), ORIGIN, { fetchFn: slowStatus(() => {}, true) });
+      const saved = decryptViraConnection(store.get()!);
+      expect(saved.settings).toEqual(changed.settings);
+      expect(saved.lastCheck?.status).toBe("connected");
+    });
+
+    it("keeps the old key and says so when a new key cannot be saved", async () => {
+      const before = makeStored();
+      const store = installMemoryStore(encryptViraConnection(before));
+      mocks.settingUpdateMany.mockRejectedValueOnce(new Error("db write failed"));
+      const fetchFn = vi.fn(async () => jsonResp(200, { serviceKey: "sk_rotated_0123456789abcdef0123" }));
+      const res = await startViraKeyRotate(
+        { actor: newAdmin(), ownOrigin: ORIGIN, password: ADMIN_PASSWORD },
+        { fetchFn: fetchFn as unknown as typeof fetch },
+      );
+      expect(res).toEqual({ ok: false, error: "key_change_not_saved" });
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+      expect(decryptViraConnection(store.get()!)).toEqual(before);
+    });
   });
 });
