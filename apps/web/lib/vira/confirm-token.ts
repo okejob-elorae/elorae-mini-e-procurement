@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { SignJWT, errors as joseErrors, jwtVerify } from "jose";
 import {
-  getViraEnv,
   VIRA_CLOCK_SKEW_SECONDS,
+  VIRA_DEFAULT_APPROVAL_MINUTES,
+  VIRA_MIN_SECRET_LENGTH,
   VIRA_TOKEN_ISSUER,
 } from "./config";
+import { readViraConnection } from "./connection";
 import { ViraAuthError, ViraInputError } from "./errors";
 
 export const VIRA_CONFIRM_AUDIENCE = "vira-confirm";
-export const VIRA_CONFIRM_TTL_SECONDS = 300;
+export const VIRA_CONFIRM_TTL_SECONDS = VIRA_DEFAULT_APPROVAL_MINUTES * 60;
 const VIRA_CONFIRM_ARGS_MAX_CHARS = 4096;
 
 export type ViraConfirmClaims = {
@@ -25,10 +27,17 @@ export type ViraConfirmClaims = {
  *  pruned while verifyConfirmToken can still accept the token. In-memory, per process (E4). */
 const usedJtis = new Map<string, number>();
 
-function secretKey(): Uint8Array {
-  const secret = getViraEnv().tokenSecret;
-  if (!secret) throw new ViraAuthError("missing_secret", "VIRA token secret is not configured");
-  return new TextEncoder().encode(secret);
+async function resolveSecretKey(providedSecret?: string): Promise<Uint8Array> {
+  let secret = providedSecret;
+  if (secret === undefined) {
+    const read = await readViraConnection();
+    secret = read.status === "ok" ? read.connection.tokenSecret : undefined;
+  }
+  const trimmed = secret?.trim();
+  if (!trimmed || trimmed.length < VIRA_MIN_SECRET_LENGTH) {
+    throw new ViraAuthError("missing_secret", "VIRA token secret is not configured");
+  }
+  return new TextEncoder().encode(trimmed);
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -41,16 +50,18 @@ function pruneUsedJtis(nowSeconds: number): void {
   }
 }
 
-/** Signs with VIRA_TOKEN_SECRET via jose (HS256), iss "elorae", aud "vira-confirm".
+/** Signs with the connection's tokenSecret via jose (HS256), iss "elorae", aud "vira-confirm".
  *  Throws ViraAuthError("missing_secret") if the secret is unset.
  *  Throws ViraInputError if JSON.stringify(args) is longer than 4096 characters. */
 export async function signConfirmToken(input: {
   userId: string;
   tool: string;
   args: unknown;
+  tokenSecret?: string;
+  ttlSeconds?: number;
   now?: Date;
 }): Promise<{ token: string; jti: string; expiresAt: Date }> {
-  const key = secretKey();
+  const key = await resolveSecretKey(input.tokenSecret);
   let argsJson: string;
   try {
     argsJson = JSON.stringify(input.args);
@@ -62,8 +73,9 @@ export async function signConfirmToken(input: {
       `Confirm token args exceed ${VIRA_CONFIRM_ARGS_MAX_CHARS} characters`,
     );
   }
+  const ttl = input.ttlSeconds ?? VIRA_CONFIRM_TTL_SECONDS;
   const nowSeconds = Math.floor((input.now ?? new Date()).getTime() / 1000);
-  const expSeconds = nowSeconds + VIRA_CONFIRM_TTL_SECONDS;
+  const expSeconds = nowSeconds + ttl;
   const jti = randomUUID();
   const token = await new SignJWT({ tool: input.tool, args: input.args })
     .setProtectedHeader({ alg: "HS256", typ: "JWT" })
@@ -80,8 +92,12 @@ export async function signConfirmToken(input: {
 /** Verifies signature, alg HS256 only, iss, aud "vira-confirm", exp (clock skew VIRA_CLOCK_SKEW_SECONDS).
  *  Rejects a phase 1 access token (aud "vira-mcp") and vice versa.
  *  Throws ViraAuthError("expired") or ViraAuthError("invalid"). Does NOT consume the jti. */
-export async function verifyConfirmToken(token: string, now?: Date): Promise<ViraConfirmClaims> {
-  const key = secretKey();
+export async function verifyConfirmToken(
+  token: string,
+  options?: Date | { tokenSecret?: string; now?: Date },
+): Promise<ViraConfirmClaims> {
+  const opts = options instanceof Date ? { now: options } : (options ?? {});
+  const key = await resolveSecretKey(opts.tokenSecret);
   let payload: Record<string, unknown>;
   try {
     ({ payload } = await jwtVerify(token, key, {
@@ -89,7 +105,7 @@ export async function verifyConfirmToken(token: string, now?: Date): Promise<Vir
       issuer: VIRA_TOKEN_ISSUER,
       audience: VIRA_CONFIRM_AUDIENCE,
       clockTolerance: VIRA_CLOCK_SKEW_SECONDS,
-      currentDate: now,
+      currentDate: opts.now,
     }));
   } catch (err) {
     if (err instanceof joseErrors.JWTExpired) {

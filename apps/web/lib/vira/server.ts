@@ -46,6 +46,8 @@ async function runWriteTool(
       userId: ctx.actor.id,
       tool: tool.name,
       args: prepared.args,
+      tokenSecret: ctx.tokenSecret,
+      ttlSeconds: ctx.confirmTtlSeconds,
     });
     return toolConfirmation(prepared.preview, token, expiresAt);
   } catch (err) {

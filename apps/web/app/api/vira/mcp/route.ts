@@ -2,10 +2,11 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { buatPembatasJendela } from "@/lib/field-sales/portal-toko-batas";
 import { loadActor, requireViraUse, type ViraActor } from "@/lib/vira/akses";
 import { VIRA_RATE_LIMIT_MCP_PER_MIN, VIRA_SERVICE_KEY_HEADER } from "@/lib/vira/config";
+import { readViraConnection } from "@/lib/vira/connection";
 import { ViraAuthError } from "@/lib/vira/errors";
 import { getBaseUrl } from "@/lib/vira/output";
 import { buildViraServer } from "@/lib/vira/server";
-import { checkServiceKey } from "@/lib/vira/service-key";
+import { checkServiceKeyAgainst } from "@/lib/vira/service-key";
 import { verifyViraToken, type ViraTokenClaims } from "@/lib/vira/token";
 
 export const runtime = "nodejs";
@@ -40,7 +41,13 @@ const tolak = (allow: string) => new Response(null, { status: 405, headers: { Al
 export async function POST(request: Request): Promise<Response> {
   if (request.headers.has("origin")) return jawab(403, { error: "bad_origin" });
 
-  if (!checkServiceKey(request.headers.get(VIRA_SERVICE_KEY_HEADER))) {
+  const read = await readViraConnection();
+  const conn = read.status === "ok" ? read.connection : null;
+  const keyMatch = checkServiceKeyAgainst(request.headers.get(VIRA_SERVICE_KEY_HEADER), {
+    currentKey: conn?.current?.serviceKey ?? null,
+    pendingKey: conn?.pending?.serviceKey ?? null,
+  });
+  if (!keyMatch.valid || !conn) {
     return jawab(401, { error: "bad_service_key" });
   }
 
@@ -48,7 +55,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!token) return tokenTidakSah();
   let claims: ViraTokenClaims;
   try {
-    claims = await verifyViraToken(token);
+    claims = await verifyViraToken(token, { tokenSecret: conn.tokenSecret });
   } catch (err) {
     if (err instanceof ViraAuthError && err.reason === "missing_secret") {
       return jawab(503, { error: "not_configured" });
@@ -74,7 +81,13 @@ export async function POST(request: Request): Promise<Response> {
     return jawab(429, { error: "rate_limited" }, { "Retry-After": String(JENDELA_MCP_MS / 1000) });
   }
 
-  const server = buildViraServer({ actor, baseUrl: getBaseUrl(request) });
+  const matchedSlot = keyMatch.matched === "current" ? conn.current : conn.pending;
+  const server = buildViraServer({
+    actor,
+    baseUrl: getBaseUrl(request, matchedSlot?.domain),
+    tokenSecret: conn.tokenSecret,
+    confirmTtlSeconds: conn.settings.approvalMinutes * 60,
+  });
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

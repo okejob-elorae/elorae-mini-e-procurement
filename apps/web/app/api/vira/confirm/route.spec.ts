@@ -5,6 +5,12 @@ const mockLoadActor = vi.fn();
 const mockFindWriteTool = vi.fn();
 const mockRevalidatePath = vi.fn();
 const mockLogAudit = vi.fn();
+const mockReadViraConnection = vi.hoisted(() => vi.fn());
+
+vi.mock("@/lib/vira/connection", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/vira/connection")>();
+  return { ...actual, readViraConnection: mockReadViraConnection };
+});
 
 vi.mock("@/lib/vira/akses", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/vira/akses")>();
@@ -32,7 +38,24 @@ import { DELETE, GET, POST } from "./route";
 
 const SECRET = "test-vira-token-secret-0123456789abcdefg";
 const SERVICE_KEY = "test-vira-service-key-0123456789abcdef";
+const PENDING_KEY = "test-vira-pending-key-fedcba9876543210";
 const ASAL = "http://localhost:3000";
+
+function storedConnection() {
+  return {
+    status: "ok" as const,
+    connection: {
+      current: { appId: "app_1", appName: "Elorae", domain: ASAL, serviceKey: SERVICE_KEY },
+      pending: { appId: "app_1", appName: "Elorae", domain: ASAL, serviceKey: PENDING_KEY },
+      tokenSecret: SECRET,
+      settings: { chatLanguage: "id" as const, approvalMinutes: 5 },
+      connectedById: "u-admin",
+      connectedByName: "Admin",
+      connectedAt: "2026-12-23T00:00:00.000Z",
+      lastCheck: null,
+    },
+  };
+}
 
 let nomor = 0;
 function penggunaBaru(): string {
@@ -86,12 +109,12 @@ function fakeWrite(options?: {
 }
 
 async function accessTokenFor(userId: string): Promise<string> {
-  const { token } = await signViraToken({ userId, passwordHash: "hash" });
+  const { token } = await signViraToken({ userId, passwordHash: "hash", tokenSecret: SECRET });
   return token;
 }
 
 async function confirmTokenFor(userId: string, tool = "approve_fake_order", args: unknown = WRITE_ARGS) {
-  return signConfirmToken({ userId, tool, args });
+  return signConfirmToken({ userId, tool, args, tokenSecret: SECRET });
 }
 
 function minta(opts: {
@@ -120,8 +143,8 @@ function minta(opts: {
 
 describe("POST /api/vira/confirm", () => {
   beforeEach(() => {
-    vi.stubEnv("VIRA_TOKEN_SECRET", SECRET);
-    vi.stubEnv("VIRA_SERVICE_KEY", SERVICE_KEY);
+    mockReadViraConnection.mockReset();
+    mockReadViraConnection.mockResolvedValue(storedConnection());
     mockLoadActor.mockReset();
     mockFindWriteTool.mockReset();
     mockRevalidatePath.mockReset();
@@ -131,6 +154,35 @@ describe("POST /api/vira/confirm", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it("accepts pending service key as well as current key", async () => {
+    const id = penggunaBaru();
+    mockLoadActor.mockResolvedValue({
+      id,
+      name: "Uji",
+      permissions: ["vira:use", "vira:write", "field_sales_orders:approve"],
+    });
+    const { token: confirmToken } = await confirmTokenFor(id);
+    const res = await POST(
+      minta({
+        userId: id,
+        accessToken: await accessTokenFor(id),
+        serviceKey: PENDING_KEY,
+        body: { confirmToken, decision: "cancel" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: "cancelled" });
+    expect(mockReadViraConnection).toHaveBeenCalledTimes(1);
+  });
+
+  it("undecryptable or missing connection → 401 bad_service_key", async () => {
+    const id = penggunaBaru();
+    mockReadViraConnection.mockResolvedValueOnce({ status: "undecryptable" });
+    const res = await POST(minta({ userId: id, accessToken: await accessTokenFor(id) }));
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "bad_service_key" });
   });
 
   it("Origin present → 403 bad_origin", async () => {

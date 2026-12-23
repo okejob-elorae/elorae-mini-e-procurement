@@ -2,9 +2,15 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { SignJWT } from "jose";
 import { prisma, seededId } from "@elorae/db";
 import { gateAllows } from "@/lib/vira/akses";
-import { VIRA_SERVICE_KEY_HEADER, VIRA_TOKEN_AUDIENCE, VIRA_TOKEN_ISSUER } from "@/lib/vira/config";
+import {
+  VIRA_CONNECTION_SETTING_KEY,
+  VIRA_SERVICE_KEY_HEADER,
+  VIRA_TOKEN_AUDIENCE,
+  VIRA_TOKEN_ISSUER,
+  VIRA_WRITE_PERMISSION,
+} from "@/lib/vira/config";
+import { saveViraConnection } from "@/lib/vira/connection";
 import { hasPermission } from "@/lib/rbac";
-import { VIRA_WRITE_PERMISSION } from "@/lib/vira/config";
 import { VIRA_TOOLS, VIRA_WRITE_TOOLS } from "@/lib/vira/tools";
 import { passwordFingerprint, signViraToken } from "@/lib/vira/token";
 import { DELETE, GET, POST } from "./route";
@@ -18,6 +24,7 @@ const url = process.env.DATABASE_URL ?? "";
 const isProd = url.includes(":3307") || url.includes("api.elorae.cloud");
 const d = isProd ? describe.skip : describe;
 
+const ENC_KEY = "0123456789abcdef0123456789abcdef";
 const SECRET = "test-vira-token-secret-0123456789abcdefg";
 const SERVICE_KEY = "test-vira-service-key-0123456789abcdef";
 const tag = `VIRA-MCP-${Math.random().toString(36).slice(2, 8)}`;
@@ -70,6 +77,7 @@ d("POST /api/vira/mcp (test bed only)", () => {
   let b = "";
   let c = "";
   let dLimit = "";
+  let prevConnectionValue: string | null = null;
   let tokenD = "";
   let tokenA = "";
   let tokenB = "";
@@ -92,7 +100,29 @@ d("POST /api/vira/mcp (test bed only)", () => {
     b = "";
     c = "";
     dLimit = "";
-    vi.stubEnv("VIRA_TOKEN_SECRET", SECRET);
+    prevConnectionValue =
+      (
+        await prisma.systemSetting.findUnique({
+          where: { key: VIRA_CONNECTION_SETTING_KEY },
+          select: { value: true },
+        })
+      )?.value ?? null;
+    vi.stubEnv("ENCRYPTION_KEY", ENC_KEY);
+    await saveViraConnection({
+      current: {
+        appId: "elorae-test",
+        appName: "Elorae Test",
+        domain: "http://localhost:3000",
+        serviceKey: SERVICE_KEY,
+      },
+      pending: null,
+      tokenSecret: SECRET,
+      settings: { chatLanguage: "id", approvalMinutes: 5 },
+      connectedById: null,
+      connectedByName: null,
+      connectedAt: "2026-12-23T00:00:00.000Z",
+      lastCheck: null,
+    });
     const v = await izin("vira:use", "vira", "use");
     izinVira = v.id;
     izinViraDibuat = v.dibuat;
@@ -123,14 +153,23 @@ d("POST /api/vira/mcp (test bed only)", () => {
     b = await buat("b", peranB);
     c = await buat("c", peranC);
     dLimit = await buat("d", peranC);
-    tokenA = (await signViraToken({ userId: a, passwordHash: HASH })).token;
-    tokenB = (await signViraToken({ userId: b, passwordHash: HASH })).token;
-    tokenC = (await signViraToken({ userId: c, passwordHash: HASH })).token;
-    tokenD = (await signViraToken({ userId: dLimit, passwordHash: HASH })).token;
+    tokenA = (await signViraToken({ userId: a, passwordHash: HASH, tokenSecret: SECRET })).token;
+    tokenB = (await signViraToken({ userId: b, passwordHash: HASH, tokenSecret: SECRET })).token;
+    tokenC = (await signViraToken({ userId: c, passwordHash: HASH, tokenSecret: SECRET })).token;
+    tokenD = (await signViraToken({ userId: dLimit, passwordHash: HASH, tokenSecret: SECRET })).token;
     vi.unstubAllEnvs();
   });
 
   afterAll(async () => {
+    if (prevConnectionValue !== null) {
+      await prisma.systemSetting.upsert({
+        where: { key: VIRA_CONNECTION_SETTING_KEY },
+        create: { key: VIRA_CONNECTION_SETTING_KEY, value: prevConnectionValue },
+        update: { value: prevConnectionValue },
+      });
+    } else {
+      await prisma.systemSetting.deleteMany({ where: { key: VIRA_CONNECTION_SETTING_KEY } });
+    }
     if (a) await prisma.user.delete({ where: { id: seededId(a) } });
     if (b) await prisma.user.delete({ where: { id: seededId(b) } });
     if (c) await prisma.user.delete({ where: { id: seededId(c) } });
@@ -143,9 +182,7 @@ d("POST /api/vira/mcp (test bed only)", () => {
   });
 
   beforeEach(() => {
-    vi.stubEnv("VIRA_TOKEN_SECRET", SECRET);
-    vi.stubEnv("VIRA_SERVICE_KEY", SERVICE_KEY);
-    vi.stubEnv("VIRA_APP_URL", "");
+    vi.stubEnv("ENCRYPTION_KEY", ENC_KEY);
   });
 
   afterEach(() => {
@@ -177,7 +214,7 @@ d("POST /api/vira/mcp (test bed only)", () => {
       .setJti("x")
       .sign(new TextEncoder().encode("another-secret-0123456789abcdefghijklmn"));
     const kedaluwarsa = (
-      await signViraToken({ userId: a, passwordHash: HASH, now: new Date(Date.now() - 3_600_000) })
+      await signViraToken({ userId: a, passwordHash: HASH, tokenSecret: SECRET, now: new Date(Date.now() - 3_600_000) })
     ).token;
     for (const token of [null, asing, kedaluwarsa]) {
       const res = await POST(minta(INIT, { token }));
@@ -189,16 +226,20 @@ d("POST /api/vira/mcp (test bed only)", () => {
     }
   });
 
-  it("token secret unset → 503 not_configured", async () => {
-    vi.stubEnv("VIRA_TOKEN_SECRET", "");
+  it("ENCRYPTION_KEY unset → 401 bad_service_key", async () => {
+    vi.stubEnv("ENCRYPTION_KEY", "");
     const res = await POST(minta(INIT, { token: tokenA }));
-    expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: "not_configured" });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "bad_service_key" });
   });
 
   it("unknown user or wrong pwf → 401 invalid_token", async () => {
-    const tanpaPengguna = (await signViraToken({ userId: `${tag}-tidak-ada`, passwordHash: HASH })).token;
-    const pwfSalah = (await signViraToken({ userId: a, passwordHash: "another-hash" })).token;
+    const tanpaPengguna = (
+      await signViraToken({ userId: `${tag}-tidak-ada`, passwordHash: HASH, tokenSecret: SECRET })
+    ).token;
+    const pwfSalah = (
+      await signViraToken({ userId: a, passwordHash: "another-hash", tokenSecret: SECRET })
+    ).token;
     for (const token of [tanpaPengguna, pwfSalah]) {
       const res = await POST(minta(INIT, { token }));
       expect(res.status).toBe(401);

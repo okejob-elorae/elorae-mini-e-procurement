@@ -287,6 +287,8 @@ function textOf(result: unknown): unknown {
   return JSON.parse(content[0].text);
 }
 
+const TEST_SECRET = "test-vira-token-secret-0123456789abcdefg";
+
 async function assertNeverExecute(
   buildServer: typeof buildViraServerFrom,
   tool: ViraWriteTool,
@@ -301,6 +303,7 @@ async function assertNeverExecute(
       {
         actor: { id: "u-1", name: "Uji", permissions: ["*"] },
         baseUrl: "https://x.test",
+        tokenSecret: TEST_SECRET,
       },
       [tool],
     ),
@@ -327,14 +330,7 @@ async function assertNeverExecute(
 }
 
 describe("VIRA write tools — model can never execute", () => {
-  const SECRET = "test-vira-token-secret-0123456789abcdefg";
-
-  beforeEach(() => {
-    vi.stubEnv("VIRA_TOKEN_SECRET", SECRET);
-  });
-
   afterEach(() => {
-    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 

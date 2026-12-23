@@ -1,7 +1,12 @@
 import type { z } from "zod";
 import type { ViraActor, ViraGate } from "../akses";
 
-export type ViraToolContext = { actor: ViraActor; baseUrl: string };
+export type ViraToolContext = {
+  actor: ViraActor;
+  baseUrl: string;
+  tokenSecret?: string;
+  confirmTtlSeconds?: number;
+};
 
 export type ViraTool<I extends z.ZodRawShape = z.ZodRawShape> = {
   /** Optional so phase 1 tools compile unchanged. */

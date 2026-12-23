@@ -2,7 +2,8 @@ import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { Prisma } from "@elorae/db";
 import { asalPermintaan } from "@/lib/creative/kalender-langganan";
-import { getViraEnv, VIRA_LIST_DEFAULT_LIMIT, VIRA_LIST_MAX_LIMIT } from "./config";
+import { VIRA_LIST_DEFAULT_LIMIT, VIRA_LIST_MAX_LIMIT } from "./config";
+import { normalizeOrigin } from "./connection";
 import type { ViraConfirmationPreview } from "./tools/types";
 
 /** Spread into every list tool's input shape. */
@@ -30,11 +31,16 @@ export function sliceToPage<T>(rows: T[], offset: number, limit: number): Page<T
   return toPage(rows.slice(offset, offset + limit), rows.length, offset, limit);
 }
 
-/** Base for record links: VIRA_APP_URL if set, else the existing asalPermintaan(request) helper. */
-export function getBaseUrl(request: Request): string {
-  const appUrl = getViraEnv().appUrl;
-  if (appUrl) return appUrl;
+/** This app's own origin from forwarded-host headers (or the request URL). */
+export function getRequestOrigin(request: Request): string {
   return asalPermintaan((nama) => request.headers.get(nama), new URL(request.url).origin);
+}
+
+/** Base for record links: the stored connected domain when available, else the request origin. */
+export function getBaseUrl(request: Request, storedDomain?: string | null): string {
+  const domain = normalizeOrigin(storedDomain);
+  if (domain) return domain;
+  return getRequestOrigin(request);
 }
 
 /** Joins base + path (path must start with "/"). */

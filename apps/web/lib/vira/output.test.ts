@@ -96,22 +96,16 @@ describe("serialize", () => {
 });
 
 describe("getBaseUrl", () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
   const request = () =>
     new Request("http://web:3000/api/vira/mcp", {
       headers: { "x-forwarded-proto": "https", "x-forwarded-host": "elorae.cloud" },
     });
 
-  it("prefers VIRA_APP_URL when set", () => {
-    vi.stubEnv("VIRA_APP_URL", "https://app.example.test/");
-    expect(getBaseUrl(request())).toBe("https://app.example.test");
+  it("prefers the stored connected domain when provided", () => {
+    expect(getBaseUrl(request(), "https://app.example.test/")).toBe("https://app.example.test");
   });
 
   it("falls back to the request origin (asalPermintaan)", () => {
-    vi.stubEnv("VIRA_APP_URL", "");
     expect(getBaseUrl(request())).toBe("https://elorae.cloud");
     expect(getBaseUrl(new Request("http://localhost:3000/api/vira/mcp"))).toBe("http://localhost:3000");
   });

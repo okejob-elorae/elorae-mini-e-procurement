@@ -10,9 +10,10 @@ import {
   type ViraConfirmClaims,
 } from "@/lib/vira/confirm-token";
 import { VIRA_SERVICE_KEY_HEADER, VIRA_WRITE_PERMISSION } from "@/lib/vira/config";
+import { readViraConnection } from "@/lib/vira/connection";
 import { ViraAuthError } from "@/lib/vira/errors";
 import { getBaseUrl } from "@/lib/vira/output";
-import { checkServiceKey } from "@/lib/vira/service-key";
+import { checkServiceKeyAgainst } from "@/lib/vira/service-key";
 import { findWriteTool } from "@/lib/vira/tools";
 import { verifyViraToken, type ViraTokenClaims } from "@/lib/vira/token";
 
@@ -53,7 +54,13 @@ const tolak = (allow: string) => new Response(null, { status: 405, headers: { Al
 export async function POST(request: Request): Promise<Response> {
   if (request.headers.has("origin")) return jawab(403, { error: "bad_origin" });
 
-  if (!checkServiceKey(request.headers.get(VIRA_SERVICE_KEY_HEADER))) {
+  const read = await readViraConnection();
+  const conn = read.status === "ok" ? read.connection : null;
+  const keyMatch = checkServiceKeyAgainst(request.headers.get(VIRA_SERVICE_KEY_HEADER), {
+    currentKey: conn?.current?.serviceKey ?? null,
+    pendingKey: conn?.pending?.serviceKey ?? null,
+  });
+  if (!keyMatch.valid || !conn) {
     return jawab(401, { error: "bad_service_key" });
   }
 
@@ -61,7 +68,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!accessToken) return tokenTidakSah();
   let accessClaims: ViraTokenClaims;
   try {
-    accessClaims = await verifyViraToken(accessToken);
+    accessClaims = await verifyViraToken(accessToken, { tokenSecret: conn.tokenSecret });
   } catch (err) {
     if (err instanceof ViraAuthError && err.reason === "missing_secret") {
       return jawab(503, { error: "not_configured" });
@@ -101,7 +108,9 @@ export async function POST(request: Request): Promise<Response> {
 
   let confirmClaims: ViraConfirmClaims;
   try {
-    confirmClaims = await verifyConfirmToken(parsedBody.data.confirmToken);
+    confirmClaims = await verifyConfirmToken(parsedBody.data.confirmToken, {
+      tokenSecret: conn.tokenSecret,
+    });
   } catch (err) {
     if (err instanceof ViraAuthError && err.reason === "expired") {
       return jawab(410, { error: "confirmation_expired" });
@@ -129,7 +138,13 @@ export async function POST(request: Request): Promise<Response> {
   const args = tool.argsSchema.safeParse(confirmClaims.args);
   if (!args.success) return jawab(400, { error: "invalid_confirmation" });
 
-  const ctx = { actor, baseUrl: getBaseUrl(request) };
+  const matchedSlot = keyMatch.matched === "current" ? conn.current : conn.pending;
+  const ctx = {
+    actor,
+    baseUrl: getBaseUrl(request, matchedSlot?.domain),
+    tokenSecret: conn.tokenSecret,
+    confirmTtlSeconds: conn.settings.approvalMinutes * 60,
+  };
   let result;
   try {
     result = await tool.execute(args.data, ctx);

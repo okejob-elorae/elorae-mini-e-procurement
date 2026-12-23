@@ -2,8 +2,9 @@ import { prisma } from "@elorae/db";
 import { auth } from "@/lib/auth";
 import { buatPembatasJendela } from "@/lib/field-sales/portal-toko-batas";
 import { hasPermission } from "@/lib/rbac";
-import { getViraEnv, VIRA_RATE_LIMIT_TOKEN_PER_MIN, VIRA_USE_PERMISSION } from "@/lib/vira/config";
-import { getBaseUrl } from "@/lib/vira/output";
+import { VIRA_RATE_LIMIT_TOKEN_PER_MIN, VIRA_USE_PERMISSION } from "@/lib/vira/config";
+import { matchingSlotForOrigin, normalizeOrigin, readViraConnection } from "@/lib/vira/connection";
+import { getRequestOrigin } from "@/lib/vira/output";
 import { signViraToken } from "@/lib/vira/token";
 
 export const runtime = "nodejs";
@@ -23,14 +24,10 @@ function jawab(status: number, body: unknown, headers: Record<string, string> = 
   return Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
 }
 
-function originSama(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return false;
-  try {
-    return new URL(origin).origin === new URL(getBaseUrl(request)).origin;
-  } catch {
-    return false;
-  }
+function originSama(request: Request, ownOrigin: string): boolean {
+  const origin = normalizeOrigin(request.headers.get("origin"));
+  const own = normalizeOrigin(ownOrigin);
+  return origin !== null && own !== null && origin === own;
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -38,7 +35,8 @@ export async function POST(request: Request): Promise<Response> {
   const userId = session?.user?.id;
   if (!userId) return jawab(401, { error: "unauthenticated" });
 
-  if (!originSama(request)) return jawab(403, { error: "bad_origin" });
+  const ownOrigin = getRequestOrigin(request);
+  if (!originSama(request, ownOrigin)) return jawab(403, { error: "bad_origin" });
 
   if (!hasPermission(session.user.permissions ?? [], VIRA_USE_PERMISSION)) {
     return jawab(403, { error: "forbidden" });
@@ -48,12 +46,19 @@ export async function POST(request: Request): Promise<Response> {
     return jawab(429, { error: "rate_limited" }, { "Retry-After": String(JENDELA_TOKEN_MS / 1000) });
   }
 
-  if (!getViraEnv().tokenSecret) return jawab(503, { error: "not_configured" });
+  const read = await readViraConnection();
+  if (read.status !== "ok" || !matchingSlotForOrigin(read.connection.current, ownOrigin)) {
+    return jawab(503, { error: "not_configured" });
+  }
 
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { passwordHash: true } });
   if (!user) return jawab(401, { error: "unauthenticated" });
 
-  const { token, expiresAt } = await signViraToken({ userId, passwordHash: user.passwordHash });
+  const { token, expiresAt } = await signViraToken({
+    userId,
+    passwordHash: user.passwordHash,
+    tokenSecret: read.connection.tokenSecret,
+  });
   return jawab(200, { token, expiresAt: expiresAt.toISOString() });
 }
 

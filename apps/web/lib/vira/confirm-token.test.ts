@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SignJWT, type JWTPayload } from "jose";
+
+const mockReadViraConnection = vi.hoisted(() => vi.fn());
+
+vi.mock("./connection", () => ({
+  readViraConnection: mockReadViraConnection,
+}));
+
 import { VIRA_CLOCK_SKEW_SECONDS, VIRA_TOKEN_ISSUER } from "./config";
 import { ViraAuthError, ViraInputError, type ViraAuthReason } from "./errors";
 import {
@@ -60,7 +67,11 @@ async function reasonOf(promise: Promise<unknown>): Promise<ViraAuthReason> {
 
 describe("VIRA confirm token", () => {
   beforeEach(() => {
-    vi.stubEnv("VIRA_TOKEN_SECRET", SECRET);
+    mockReadViraConnection.mockReset();
+    mockReadViraConnection.mockResolvedValue({
+      status: "ok",
+      connection: { tokenSecret: SECRET },
+    });
     __resetConfirmJtisForTests();
   });
 
@@ -167,7 +178,7 @@ describe("VIRA confirm token", () => {
       args: ARGS,
       now: NOW,
     });
-    vi.stubEnv("VIRA_TOKEN_SECRET", "");
+    mockReadViraConnection.mockResolvedValue({ status: "missing" });
     expect(
       await reasonOf(
         signConfirmToken({
@@ -179,5 +190,17 @@ describe("VIRA confirm token", () => {
       ),
     ).toBe("missing_secret");
     expect(await reasonOf(verifyConfirmToken(token, NOW))).toBe("missing_secret");
+  });
+
+  it("supports configurable ttlSeconds (approvalMinutes * 60)", async () => {
+    const { expiresAt } = await signConfirmToken({
+      userId: "42",
+      tool: "approve_field_sales_order",
+      args: ARGS,
+      tokenSecret: SECRET,
+      ttlSeconds: 1800,
+      now: NOW,
+    });
+    expect(expiresAt.getTime()).toBe(NOW.getTime() + 1800_000);
   });
 });

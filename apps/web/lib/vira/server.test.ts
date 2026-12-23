@@ -17,8 +17,13 @@ import {
   type ViraWriteTool,
 } from "./tools/types";
 
+const WRITE_SECRET = "test-vira-token-secret-0123456789abcdefg";
 const actor = (permissions: string[]): ViraActor => ({ id: "u-1", name: "Uji", permissions });
-const ctxFor = (permissions: string[]) => ({ actor: actor(permissions), baseUrl: "https://x.test" });
+const ctxFor = (permissions: string[]) => ({
+  actor: actor(permissions),
+  baseUrl: "https://x.test",
+  tokenSecret: WRITE_SECRET,
+});
 
 const FAKE_TOOLS: ViraTool[] = [
   defineTool({
@@ -247,14 +252,7 @@ function makeFakeWrite(options?: {
 }
 
 describe("prepare-only write tools", () => {
-  const SECRET = "test-vira-token-secret-0123456789abcdefg";
-
-  beforeEach(() => {
-    vi.stubEnv("VIRA_TOKEN_SECRET", SECRET);
-  });
-
   afterEach(() => {
-    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
@@ -315,7 +313,7 @@ describe("prepare-only write tools", () => {
     expect(meta?.destructive).toBe(false);
     expect(JSON.stringify(res.content)).not.toContain(meta!.token);
 
-    const claims = await verifyConfirmToken(meta!.token);
+    const claims = await verifyConfirmToken(meta!.token, { tokenSecret: WRITE_SECRET });
     expect(claims.sub).toBe("u-1");
     expect(claims.tool).toBe("approve_fake_order");
     expect(claims.args).toEqual(WRITE_ARGS);
