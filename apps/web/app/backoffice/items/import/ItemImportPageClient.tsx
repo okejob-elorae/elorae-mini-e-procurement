@@ -4,26 +4,44 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { ArrowLeft, CheckCircle2, Download, FileSpreadsheet, Loader2, RotateCw, Upload } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Download, FileSpreadsheet, Loader2, RotateCw, Upload, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
-import { commitItemImport, previewItemImport } from "@/app/actions/item-import";
-import { saluranDariCentang } from "@/lib/items/saluran-jual";
+import { commitOneItemImport, notifyItemImportFinished, previewItemImport } from "@/app/actions/item-import";
+import { saluranDariCentang, type SaluranJual } from "@/lib/items/saluran-jual";
 import {
   ITEM_IMPORT_MAX_BYTES,
   ITEM_IMPORT_MAX_ROWS,
   importError,
-  type ItemImportCommitResult,
+  type ItemImportCommitOneResult,
+  type ItemImportCreatedSummary,
   type ItemImportError,
+  type ItemImportPreviewItem,
   type ItemImportPreviewResult,
   type ItemImportRow,
   type ItemImportValidatedResult,
 } from "@/lib/items/import/types";
 import { ImportErrorTable, ImportPreviewList, useImportErrorMessage } from "./ItemImportPreview";
 
-type CreatedResult = Extract<ItemImportCommitResult, { status: "created" }>;
+type ItemProgressStatus = "pending" | "running" | "ok" | "error";
+
+type ItemProgressRow = {
+  item: ItemImportPreviewItem;
+  status: ItemProgressStatus;
+  error?: ItemImportError;
+};
+
+type DoneResult = {
+  fileName: string;
+  created: ItemImportCreatedSummary[];
+  failed: Array<{ item: ItemImportPreviewItem; error: ItemImportError }>;
+  /** Rows of the failed items, so they can be checked again without uploading. */
+  failedRows: ItemImportRow[];
+  salesChannel: SaluranJual | null;
+};
 
 type Phase =
   | { kind: "idle" }
@@ -31,30 +49,12 @@ type Phase =
   | { kind: "fileError"; fileName: string; errors: ItemImportError[] }
   | { kind: "checkFailed"; fileName: string; rows: ItemImportRow[]; parseErrors: ItemImportError[] }
   | { kind: "preview"; fileName: string; rows: ItemImportRow[]; result: ItemImportValidatedResult }
-  | { kind: "committing"; fileName: string; rows: ItemImportRow[]; result: ItemImportValidatedResult }
-  | { kind: "done"; result: CreatedResult };
+  | { kind: "importing"; progress: ItemProgressRow[] }
+  | { kind: "done"; result: DoneResult };
 
 const MAX_MB = ITEM_IMPORT_MAX_BYTES / (1024 * 1024);
 
-/**
- * Jubelio skips any item with no Kategori (or one not mapped to a Jubelio category). Counts
- * artikels, grouped case-insensitively, whose FIRST row in the file has a blank Kategori — this
- * mirrors how the validator folds variant rows into one product, without importing validate.ts.
- */
-function countJubelioNoCategoryArtikels(rows: ItemImportRow[]): number {
-  const seen = new Map<string, boolean>();
-  for (const row of rows) {
-    const key = row.artikel.trim().toLowerCase();
-    if (!seen.has(key)) {
-      seen.set(key, row.kategori === "");
-    }
-  }
-  let count = 0;
-  for (const noCategory of seen.values()) {
-    if (noCategory) count += 1;
-  }
-  return count;
-}
+const isFinishedGood = (item: ItemImportPreviewItem): boolean => item.type === "FINISHED_GOOD";
 
 /**
  * Row-level parse errors (a date-formatted cell) are not a file failure: the rows still go through
@@ -90,19 +90,24 @@ export function ItemImportPageClient() {
   const [downloading, setDownloading] = useState(false);
   const [commitError, setCommitError] = useState(false);
 
-  const busy = phase.kind === "reading" || phase.kind === "committing";
+  const [preparing, setPreparing] = useState(false);
+  const committing = useRef(false);
+
+  const busy = preparing || phase.kind === "reading" || phase.kind === "importing";
 
   async function downloadTemplate() {
     setDownloading(true);
     try {
-      const { buildItemImportTemplate } = await import("@/lib/items/import/workbook");
-      const blob = new Blob([buildItemImportTemplate()], {
-        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      });
+      const response = await fetch("/api/items/import-template", { cache: "no-store" });
+      if (!response.ok) {
+        toast.error(response.status === 403 ? t("forbidden") : t("templateFailed"));
+        return;
+      }
+      const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "template-import-produk.xlsx";
+      a.download = "template-import-barang.xlsx";
       a.click();
       URL.revokeObjectURL(url);
     } catch {
@@ -161,34 +166,82 @@ export function ItemImportPageClient() {
   }
 
   async function commit() {
-    if (phase.kind !== "preview") return;
-    const { fileName, rows, result } = phase;
-    if (!salesChannel) {
+    // The ref, not the disabled button, is what stops a fast second click.
+    if (phase.kind !== "preview" || committing.current) return;
+    if (phase.result.preview.some(isFinishedGood) && !salesChannel) {
       toast.error(t("saluranWajib"));
       return;
     }
-    setCommitError(false);
-    setPhase({ kind: "committing", fileName, rows, result });
+    committing.current = true;
+    setPreparing(true);
     try {
-      const r = await commitItemImport(rows, { salesChannel });
-      if (r.status === "created") {
-        setPhase({ kind: "done", result: r });
-      } else if (r.status === "invalid") {
-        toast.error(t("errorsTitle", { count: r.errors.length }));
-        setPhase({ kind: "preview", fileName, rows, result: r });
-      } else if (r.status === "forbidden") {
-        toast.error(t("forbidden"));
-        setPhase({ kind: "preview", fileName, rows, result });
-      } else {
-        toast.error(t("commitFailed"));
-        setCommitError(true);
-        setPhase({ kind: "preview", fileName, rows, result });
-      }
+      await runImport(phase.fileName, phase.rows);
+    } finally {
+      committing.current = false;
+      setPreparing(false);
+    }
+  }
+
+  async function runImport(fileName: string, rows: ItemImportRow[]) {
+    setCommitError(false);
+
+    let checked: ItemImportPreviewResult;
+    try {
+      checked = await previewItemImport(rows);
     } catch {
       toast.error(t("commitFailed"));
       setCommitError(true);
-      setPhase({ kind: "preview", fileName, rows, result });
+      return;
     }
+    if (checked.status === "forbidden") {
+      toast.error(t("forbidden"));
+      return;
+    }
+    if (checked.errors.length > 0) {
+      toast.error(t("errorsTitle", { count: checked.errors.length }));
+      setPhase({ kind: "preview", fileName, rows, result: checked });
+      return;
+    }
+
+    const items = checked.preview;
+    const channel = items.some(isFinishedGood) ? salesChannel : null;
+    const rowByNumber = new Map(rows.map((r) => [r.row, r]));
+    const rowsOf = (item: ItemImportPreviewItem) => item.rows.flatMap((n) => rowByNumber.get(n) ?? []);
+    setPhase({ kind: "importing", progress: items.map((item) => ({ item, status: "pending" })) });
+    const update = (index: number, change: Partial<ItemProgressRow>) =>
+      setPhase((prev) =>
+        prev.kind === "importing"
+          ? { ...prev, progress: prev.progress.map((row, i) => (i === index ? { ...row, ...change } : row)) }
+          : prev,
+      );
+
+    const created: ItemImportCreatedSummary[] = [];
+    const failed: DoneResult["failed"] = [];
+    for (let i = 0; i < items.length; i++) {
+      update(i, { status: "running" });
+      let one: ItemImportCommitOneResult;
+      try {
+        one = await commitOneItemImport(rowsOf(items[i]), { salesChannel: channel });
+      } catch {
+        // The response was lost; the server may still have saved the item.
+        one = { status: "failed", error: importError("COMMIT_UNKNOWN") };
+      }
+      if (one.status === "created") {
+        created.push(one.item);
+        update(i, { status: "ok" });
+        continue;
+      }
+      if (one.status === "forbidden") toast.error(t("forbidden"), { id: "item-import-forbidden" });
+      const error = one.status === "failed" ? one.error : importError("COMMIT_FAILED");
+      failed.push({ item: items[i], error });
+      update(i, { status: "error", error });
+    }
+
+    if (created.length > 0) void notifyItemImportFinished(created.map((item) => item.id)).catch(() => {});
+    setPhase({
+      kind: "done",
+      result: { fileName, created, failed, failedRows: failed.flatMap((f) => rowsOf(f.item)), salesChannel: channel },
+    });
   }
 
   function reset() {
@@ -201,45 +254,130 @@ export function ItemImportPageClient() {
 
   if (phase.kind === "done") {
     const { result } = phase;
-    const jubelioLine = result.jubelioRequested ? t("doneJubelioQueued") : t("doneJubelioSkipped");
+    const okCount = result.created.length;
+    const failCount = result.failed.length;
+    const variantCount = result.created.reduce((sum, item) => sum + item.variantCount, 0);
+    const jubelioLine = result.created.some((item) => item.jubelioRequested) ? t("doneJubelioQueued") : t("doneJubelioSkipped");
     return (
       <div className="space-y-6">
         <PageHeader />
         <Card>
           <CardContent className="space-y-4 pt-6">
             <div className="flex items-center gap-2 text-lg font-semibold">
-              <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-              {t("doneTitle", { count: result.items.length, variants: result.variantCount })}
+              {okCount > 0 ? (
+                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+              ) : (
+                <XCircle className="h-5 w-5 text-destructive" />
+              )}
+              {failCount === 0
+                ? t("doneTitle", { count: okCount, variants: variantCount })
+                : t("donePartialTitle", { ok: okCount, fail: failCount })}
             </div>
-            <p className="text-sm text-muted-foreground">
-              {tItems(`saluran.${result.salesChannel}`)} · {jubelioLine}
-            </p>
-            <ul className="divide-y rounded-md border">
-              {result.items.map((item) => (
-                <li key={item.id}>
-                  <Link
-                    href={`/backoffice/items/${item.id}`}
-                    className="flex min-h-10 items-center gap-3 px-3 py-2 hover:bg-muted/50"
-                  >
-                    <span className="max-w-[45%] shrink-0 truncate font-mono text-sm" title={item.sku}>
-                      {item.sku}
-                    </span>
-                    <span className="min-w-0 truncate text-sm">{item.nameId}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-            <Button size="lg" onClick={reset}>{t("importAnother")}</Button>
+            {okCount > 0 && result.salesChannel ? (
+              <p className="text-sm text-muted-foreground">
+                {tItems(`saluran.${result.salesChannel}`)} · {jubelioLine}
+              </p>
+            ) : null}
+            {failCount > 0 ? (
+              <div className="space-y-2">
+                <p className="text-sm text-muted-foreground">{t("donePartialSubtitle")}</p>
+                <p className="text-sm font-medium text-destructive">{t("failedListTitle")}</p>
+                <ul className="divide-y rounded-md border border-destructive/40">
+                  {result.failed.map(({ item, error }) => (
+                    <li
+                      key={item.artikel}
+                      className="flex min-h-10 flex-wrap items-center justify-between gap-3 px-3 py-2 text-sm"
+                    >
+                      <span className="font-mono font-medium">{item.artikel}</span>
+                      <span className="text-destructive">{errorMessage(error)}</span>
+                    </li>
+                  ))}
+                </ul>
+                <Button
+                  size="lg"
+                  variant="outline"
+                  onClick={() => void checkRows(result.fileName, result.failedRows, [])}
+                >
+                  <RotateCw className="mr-2 h-4 w-4" />
+                  {t("recheckFailed", { count: failCount })}
+                </Button>
+              </div>
+            ) : null}
+            {okCount > 0 ? (
+              <ul className="max-h-[32rem] divide-y overflow-y-auto rounded-md border">
+                {result.created.map((item) => (
+                  <li key={item.id}>
+                    <Link
+                      href={`/backoffice/items/${item.id}`}
+                      className="flex min-h-10 items-center gap-3 px-3 py-2 hover:bg-muted/50"
+                    >
+                      <span className="max-w-[45%] shrink-0 truncate font-mono text-sm" title={item.sku}>
+                        {item.sku}
+                      </span>
+                      <span className="min-w-0 truncate text-sm">{item.nameId}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              <Button size="lg" onClick={reset}>{t("importAnother")}</Button>
+              <Link href="/backoffice/items">
+                <Button size="lg" variant="outline">{t("back")}</Button>
+              </Link>
+            </div>
           </CardContent>
         </Card>
       </div>
     );
   }
 
-  const rows = phase.kind === "preview" || phase.kind === "committing" ? phase.rows : null;
-  const validated = phase.kind === "preview" || phase.kind === "committing" ? phase.result : null;
+  if (phase.kind === "importing") {
+    const doneCount = phase.progress.filter((p) => p.status === "ok" || p.status === "error").length;
+    const pct = phase.progress.length === 0 ? 0 : Math.round((doneCount / phase.progress.length) * 100);
+    return (
+      <div className="space-y-6">
+        <PageHeader />
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">{t("progressTitle")}</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-sm">
+                <span>{t("progressOverall", { done: doneCount, total: phase.progress.length })}</span>
+                <span className="tabular-nums text-muted-foreground">{pct}%</span>
+              </div>
+              <Progress value={pct} />
+              <p className="text-xs text-muted-foreground">{t("progressKeepOpen")}</p>
+            </div>
+            <ul className="max-h-[32rem] divide-y overflow-y-auto rounded-md border">
+              {phase.progress.map((row) => (
+                <li key={row.item.artikel} className="px-3 py-2">
+                  <div className="flex min-h-6 items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="shrink-0 font-mono text-sm font-medium">{row.item.artikel}</span>
+                      <span className="truncate text-sm text-muted-foreground">{row.item.nameId}</span>
+                    </div>
+                    <ItemStatusLabel status={row.status} />
+                  </div>
+                  {row.error ? <p className="text-xs text-destructive">{errorMessage(row.error)}</p> : null}
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  const validated = phase.kind === "preview" ? phase.result : null;
   const errorCount = validated?.errors.length ?? 0;
-  const jubelioNoCategoryCount = rows ? countJubelioNoCategoryArtikels(rows) : 0;
+  const finishedGoods = validated?.preview.filter(isFinishedGood) ?? [];
+  const similarCount = validated?.preview.filter((item) => item.similarSku !== null).length ?? 0;
+  /* Jubelio cannot take an item with no Kategori (or one not mapped to a Jubelio category). */
+  const jubelioNoCategoryCount = finishedGoods.filter((item) => item.categoryName === null).length;
+  const channelMissing = finishedGoods.length > 0 && !salesChannel;
 
   return (
     <div className={cn("space-y-6", validated && "pb-56 lg:pb-6")}>
@@ -361,12 +499,19 @@ export function ItemImportPageClient() {
               </CardContent>
             </Card>
           ) : null}
+          {similarCount > 0 ? (
+            <div className="rounded-md border border-amber-500/50 bg-amber-500/10 p-4 text-sm">
+              {t("similarSummary", { count: similarCount })}
+            </div>
+          ) : null}
           {validated.preview.length > 0 ? <ImportPreviewList items={validated.preview} /> : null}
 
           <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 py-3 pl-3 pr-28 backdrop-blur lg:static lg:z-auto lg:border-0 lg:bg-transparent lg:p-0 lg:pr-0 lg:backdrop-blur-none">
             <div className="mx-auto flex max-w-5xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               {errorCount > 0 ? (
                 <p className="text-sm text-destructive">{t("fixAndReupload", { count: errorCount })}</p>
+              ) : finishedGoods.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{t("readyToCommit")}</p>
               ) : (
                 <fieldset className="space-y-1 text-sm">
                   <legend className="font-medium">{t("saluranJudul")}</legend>
@@ -396,16 +541,45 @@ export function ItemImportPageClient() {
               <Button
                 className="h-10 shrink-0"
                 onClick={() => void commit()}
-                disabled={busy || errorCount > 0 || !salesChannel}
+                disabled={busy || errorCount > 0 || channelMissing}
               >
-                {phase.kind === "committing" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                {phase.kind === "committing" ? t("committing") : t("commit", { count: validated.artikelCount })}
+                {preparing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                {preparing ? t("committing") : t("commit", { count: validated.artikelCount })}
               </Button>
             </div>
           </div>
         </>
       ) : null}
     </div>
+  );
+}
+
+function ItemStatusLabel({ status }: { status: ItemProgressStatus }) {
+  const t = useTranslations("itemImport");
+  if (status === "pending") {
+    return <span className="shrink-0 text-xs text-muted-foreground">{t("progressPending")}</span>;
+  }
+  if (status === "running") {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+        <Loader2 className="h-3 w-3 animate-spin" />
+        {t("progressRunning")}
+      </span>
+    );
+  }
+  if (status === "ok") {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 text-xs text-emerald-600">
+        <CheckCircle2 className="h-3 w-3" />
+        {t("progressOk")}
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 text-xs text-destructive">
+      <XCircle className="h-3 w-3" />
+      {t("progressError")}
+    </span>
   );
 }
 

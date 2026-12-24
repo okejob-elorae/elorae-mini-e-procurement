@@ -45,7 +45,7 @@ const TEMPLATE_GUIDE: string[][] = [
     "Wajib dipilih dari dropdown (sheet Master Varian) jika barang memiliki varian. Harus dikosongkan jika barang tidak memiliki varian.",
   ],
   ["Qty *", "Ya", "Jumlah pesanan, angka positif lebih dari 0 (maksimal 2 angka di belakang koma)."],
-  ["Harga Satuan *", "Ya", "Harga satuan dalam Rupiah, angka 0 atau lebih (tanpa simbol Rp)."],
+  ["Harga Satuan *", "Ya", "Harga satuan dalam Rupiah, angka 0 atau lebih (tanpa simbol Rp dan tanpa titik ribuan). Lebih dari 2 angka di belakang koma dibulatkan otomatis menjadi 2."],
   [
     "Satuan",
     "Tidak",

@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   ITEM_IMPORT_COLUMNS,
+  ITEM_IMPORT_TYPE_LABEL,
   type ItemImportColumnKey,
   type ItemImportError,
   type ItemImportErrorCode,
@@ -47,6 +48,17 @@ const ERROR_KEY: Record<ItemImportErrorCode, `err.${ItemImportErrorCode}`> = {
   DUPLICATE_IN_FILE: "err.DUPLICATE_IN_FILE",
   SKU_TAKEN: "err.SKU_TAKEN",
   SALES_CHANNEL_REQUIRED: "err.SALES_CHANNEL_REQUIRED",
+  OUT_OF_RANGE: "err.OUT_OF_RANGE",
+  UNKNOWN_TYPE: "err.UNKNOWN_TYPE",
+  COLUMN_NOT_FOR_TYPE: "err.COLUMN_NOT_FOR_TYPE",
+  KG_PER_ROLL_NEEDS_KG: "err.KG_PER_ROLL_NEEDS_KG",
+  MARKUP_AND_MARGIN: "err.MARKUP_AND_MARGIN",
+  UNKNOWN_COLOR: "err.UNKNOWN_COLOR",
+  UNKNOWN_PANTONE: "err.UNKNOWN_PANTONE",
+  UNKNOWN_SIZE_CHART: "err.UNKNOWN_SIZE_CHART",
+  AMBIGUOUS_SIZE_CHART: "err.AMBIGUOUS_SIZE_CHART",
+  COMMIT_FAILED: "err.COMMIT_FAILED",
+  COMMIT_UNKNOWN: "err.COMMIT_UNKNOWN",
 };
 
 const COLUMN_HEADER = new Map<ItemImportColumnKey, string>(ITEM_IMPORT_COLUMNS.map((c) => [c.key, c.header]));
@@ -108,12 +120,18 @@ export function ImportPreviewList({ items }: { items: ItemImportPreviewItem[] })
                 {item.artikel}
               </span>
               <span className="min-w-0 flex-1 truncate text-sm" title={item.nameId}>{item.nameId}</span>
+              {item.type ? <Badge variant="outline">{ITEM_IMPORT_TYPE_LABEL[item.type]}</Badge> : null}
               <Badge variant="secondary">
                 {item.variantless ? t("variantless") : t("variantCount", { count: item.variants.length })}
               </Badge>
               {hasRewrittenSku(item) ? (
                 <Badge variant="outline" className="border-amber-300 text-amber-800 dark:border-amber-800 dark:text-amber-300">
                   {t("skuRewritten")}
+                </Badge>
+              ) : null}
+              {item.similarSku ? (
+                <Badge variant="outline" className="border-amber-300 text-amber-800 dark:border-amber-800 dark:text-amber-300">
+                  {t("similarBadge")}
                 </Badge>
               ) : null}
               {item.hasErrors ? (
@@ -123,6 +141,21 @@ export function ImportPreviewList({ items }: { items: ItemImportPreviewItem[] })
                 </Badge>
               ) : null}
             </summary>
+            <div className="space-y-2 border-t px-3 py-2 text-xs text-muted-foreground">
+              {item.similarSku ? (
+                <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-400">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  {t("similar", { sku: item.similarSku })}
+                </p>
+              ) : null}
+              <div className="flex flex-wrap gap-x-6 gap-y-1">
+                <span>{t("metaUom", { value: item.uomCode || "—" })}</span>
+                <span>{t("metaCategory", { value: item.categoryName ?? "—" })}</span>
+                {item.sellingPrice !== null ? (
+                  <span>{t("metaPrice", { value: `Rp ${item.sellingPrice.toLocaleString("id-ID")}` })}</span>
+                ) : null}
+              </div>
+            </div>
             {item.variants.length > 0 ? (
               <div className="overflow-x-auto border-t">
                 <Table>

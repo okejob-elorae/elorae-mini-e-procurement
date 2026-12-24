@@ -51,7 +51,7 @@ const REPO_ROOT = join(__dirname, "..", "..", "..", "..");
  * A create at zero moves nothing, same as opname-snapshot.ts and items/mutations.ts above.
  *
  * items/import/writer.ts is the Master Produk bulk import. It provisions one InventoryValue row at
- * qtyOnHand: 0 per new Item inside the import's single transaction — the same create the
+ * qtyOnHand: 0 per new Item, in that item's own transaction — the same create the
  * single-item form does in items/mutations.ts. A create at zero moves nothing; the file must never
  * gain a quantity move.
  *

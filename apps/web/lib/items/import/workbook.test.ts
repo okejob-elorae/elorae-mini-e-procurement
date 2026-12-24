@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
-import { buildItemImportTemplate, parseItemImportWorkbook } from "./workbook";
+import { parseItemImportWorkbook } from "./workbook";
 import { ITEM_IMPORT_MAX_LENGTH, ITEM_IMPORT_MAX_ROWS } from "./types";
 
 function workbookFrom(aoa: unknown[][], sheetName = "Produk"): ArrayBuffer {
@@ -9,22 +9,14 @@ function workbookFrom(aoa: unknown[][], sheetName = "Produk"): ArrayBuffer {
   return XLSX.write(wb, { bookType: "xlsx", type: "array" }) as ArrayBuffer;
 }
 
-const HEADERS = ["Artikel (SKU)", "Nama", "Nama (EN)", "Kategori", "Satuan", "Harga Jual", "Warna", "Ukuran", "SKU Varian", "Barcode", "Deskripsi"];
+const HEADERS = ["Artikel (SKU)", "Nama", "Nama (EN)", "Jenis", "Kategori", "Satuan", "Harga Jual", "Warna", "Ukuran", "SKU Varian", "Barcode", "Deskripsi"];
 
 describe("parseItemImportWorkbook", () => {
-  it("round-trips the downloadable template into rows numbered like the sheet", () => {
-    const { rows, errors } = parseItemImportWorkbook(buildItemImportTemplate());
-    expect(errors).toEqual([]);
-    expect(rows.length).toBeGreaterThanOrEqual(2);
-    expect(rows[0].row).toBe(2);
-    expect(typeof rows[0].hargaJual).toBe("number");
-  });
-
-  it("maps columns by header text regardless of order and case", () => {
+  it("maps columns by header text regardless of order, case and the required asterisk", () => {
     const { rows, errors } = parseItemImportWorkbook(
       workbookFrom([
-        ["satuan", "NAMA", "Artikel (SKU)", "Ukuran"],
-        ["PCS", "Kemeja", "KMJ-01", "M"],
+        ["satuan *", "NAMA", "Artikel (SKU) *", "Ukuran", "Jenis *"],
+        ["PCS", "Kemeja", "KMJ-01", "M", "Barang Jadi"],
       ]),
     );
     expect(errors).toEqual([]);
@@ -35,7 +27,7 @@ describe("parseItemImportWorkbook", () => {
     const { rows } = parseItemImportWorkbook(
       workbookFrom([
         HEADERS,
-        ["SPT-01", "Sepatu", "", "", "PCS", 350000, "Hitam", 42, "", 8990001234567, ""],
+        ["SPT-01", "Sepatu", "", "Barang Jadi", "", "PCS", 350000, "Hitam", 42, "", 8990001234567, ""],
       ]),
     );
     expect(rows[0]).toMatchObject({ ukuran: "42", barcode: "8990001234567", hargaJual: 350000 });
@@ -45,7 +37,7 @@ describe("parseItemImportWorkbook", () => {
     const { rows } = parseItemImportWorkbook(
       workbookFrom([
         HEADERS,
-        ["A-1", "N".repeat(500), "", "", "PCS", "", "", "", "", "", ""],
+        ["A-1", "N".repeat(500), "", "Barang Jadi", "", "PCS", "", "", "", "", "", ""],
       ]),
     );
     expect(rows[0].nama).toHaveLength(ITEM_IMPORT_MAX_LENGTH + 1);
@@ -55,26 +47,20 @@ describe("parseItemImportWorkbook", () => {
     const { rows, errors } = parseItemImportWorkbook(
       workbookFrom([
         HEADERS,
-        ["KID-01", "Kaos Anak", "", "", "PCS", 50000, "Merah", new Date(2026, 2, 4), "", "", ""],
+        ["KID-01", "Kaos Anak", "", "Barang Jadi", "", "PCS", 50000, "Merah", new Date(2026, 2, 4), "", "", ""],
       ]),
     );
     expect(rows).toHaveLength(1);
     expect(errors.map((e) => [e.code, e.row, e.column])).toEqual([["DATE_CELL", 2, "ukuran"]]);
   });
 
-  it("ships a template whose example artikel lists the whole Warna x Ukuran grid", () => {
-    const { rows } = parseItemImportWorkbook(buildItemImportTemplate());
-    const pairs = rows.filter((r) => r.artikel === "KMJ-001").map((r) => `${r.warna}/${r.ukuran}`);
-    expect(pairs.sort()).toEqual(["Biru/L", "Biru/M", "Merah/L", "Merah/M"]);
-  });
-
   it("skips blank rows but keeps the sheet's own row numbers", () => {
     const { rows } = parseItemImportWorkbook(
       workbookFrom([
         HEADERS,
-        ["A-1", "A", "", "", "PCS", "", "", "", "", "", ""],
+        ["A-1", "A", "", "Barang Jadi", "", "PCS", "", "", "", "", "", ""],
         ["", "", "", "", "", "", "", "", "", "", ""],
-        ["B-1", "B", "", "", "PCS", "", "", "", "", "", ""],
+        ["B-1", "B", "", "Barang Jadi", "", "PCS", "", "", "", "", "", ""],
       ]),
     );
     expect(rows.map((r) => [r.row, r.artikel])).toEqual([[2, "A-1"], [4, "B-1"]]);
@@ -85,6 +71,7 @@ describe("parseItemImportWorkbook", () => {
     expect(rows).toEqual([]);
     expect(errors.map((e) => [e.code, e.detail])).toEqual([
       ["MISSING_HEADER", "Artikel (SKU)"],
+      ["MISSING_HEADER", "Jenis"],
       ["MISSING_HEADER", "Satuan"],
     ]);
   });
@@ -98,7 +85,7 @@ describe("parseItemImportWorkbook", () => {
   });
 
   it("refuses more than the row cap without returning rows", () => {
-    const body = Array.from({ length: ITEM_IMPORT_MAX_ROWS + 1 }, (_, i) => [`A-${i}`, "A", "", "", "PCS", "", "", "", "", "", ""]);
+    const body = Array.from({ length: ITEM_IMPORT_MAX_ROWS + 1 }, (_, i) => [`A-${i}`, "A", "", "Barang Jadi", "", "PCS", "", "", "", "", "", ""]);
     const { rows, errors } = parseItemImportWorkbook(workbookFrom([HEADERS, ...body]));
     expect(rows).toEqual([]);
     expect(errors.map((e) => e.code)).toEqual(["TOO_MANY_ROWS"]);

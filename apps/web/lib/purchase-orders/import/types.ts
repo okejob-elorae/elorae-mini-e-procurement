@@ -117,6 +117,8 @@ export type PoImportPreviewLine = {
   variantSku: string | null;
   qty: number;
   price: number;
+  /** What the sheet typed, only when `price` was rounded to 2 decimals. */
+  typedPrice: number | null;
   uomCode: string;
   ppnIncluded: boolean;
   lineTotal: number;
