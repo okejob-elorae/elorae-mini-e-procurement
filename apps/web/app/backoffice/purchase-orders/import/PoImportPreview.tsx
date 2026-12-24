@@ -168,7 +168,16 @@ export function PoImportPreviewList({
                           <TableCell className="text-right tabular-nums">
                             {line.qty.toLocaleString("id-ID")} {line.uomCode}
                           </TableCell>
-                          <TableCell className="text-right tabular-nums">{formatIdr(line.price)}</TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {formatIdr(line.price)}
+                            {line.typedPrice !== null ? (
+                              <div className="text-xs text-muted-foreground">
+                                {t("priceRounded", {
+                                  typed: line.typedPrice.toLocaleString("id-ID", { maximumFractionDigits: 10 }),
+                                })}
+                              </div>
+                            ) : null}
+                          </TableCell>
                           <TableCell>{line.ppnIncluded ? t("ppnIncluded") : t("ppnExcluded")}</TableCell>
                           <TableCell className="text-right tabular-nums">{formatIdr(line.lineTotal)}</TableCell>
                         </TableRow>

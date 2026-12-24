@@ -1,3 +1,4 @@
+import { hasThousandsDots, roundTo2Decimals } from "@/lib/import/numbers";
 import { skuMatchKey } from "@/lib/items/sku-match-key";
 import { PAYMENT_TERMS_DAYS_MAX } from "@/lib/purchase-orders/payment-terms";
 import { temukanBarisGanda } from "@/lib/purchase-orders/baris-ganda";
@@ -112,12 +113,16 @@ export function parsePoImportPayload(raw: unknown): PoImportRow[] | null {
 }
 
 type ParsedNumber =
-  | { ok: true; value: number }
+  | { ok: true; value: number; typed: number }
   | { ok: false; code: "REQUIRED" | "INVALID_NUMBER" | "NON_POSITIVE_NUMBER" | "NEGATIVE_NUMBER" };
 
+/**
+ * `round` is for money: a unit price worked back from a nota total carries more decimals than
+ * `POItem.price` (Decimal(15,2)) holds, so it is rounded. A quantity is never rounded, only refused.
+ */
 function parseDecimal(
   raw: string | number | null,
-  opts: { allowZero: boolean; max: number },
+  opts: { allowZero: boolean; max: number; round: boolean },
 ): ParsedNumber {
   if (raw === null) return { ok: false, code: "REQUIRED" };
   let num: number;
@@ -128,16 +133,17 @@ function parseDecimal(
     const text = raw.trim();
     if (text === "") return { ok: false, code: "REQUIRED" };
     if (!/^-?\d+(?:\.\d+)?$/.test(text)) return { ok: false, code: "INVALID_NUMBER" };
+    if (hasThousandsDots(text)) return { ok: false, code: "INVALID_NUMBER" };
     num = Number(text);
     if (!Number.isFinite(num)) return { ok: false, code: "INVALID_NUMBER" };
   }
   if (num < 0) return { ok: false, code: opts.allowZero ? "NEGATIVE_NUMBER" : "NON_POSITIVE_NUMBER" };
   if (!opts.allowZero && num === 0) return { ok: false, code: "NON_POSITIVE_NUMBER" };
   if (num > opts.max) return { ok: false, code: "INVALID_NUMBER" };
-  // Ensure at most 2 decimal places (matches Decimal(10,2) and Decimal(15,2))
-  const rounded = Math.round(num * 100) / 100;
-  if (Math.abs(num - rounded) > 1e-9) return { ok: false, code: "INVALID_NUMBER" };
-  return { ok: true, value: rounded };
+  // Both columns hold 2 decimal places (Decimal(10,2) and Decimal(15,2)).
+  const rounded = roundTo2Decimals(num);
+  if (!opts.round && Math.abs(num - rounded) > 1e-9) return { ok: false, code: "INVALID_NUMBER" };
+  return { ok: true, value: rounded, typed: num };
 }
 
 type ParsedTerms = { ok: true; value: number | undefined } | { ok: false };
@@ -387,10 +393,10 @@ export function validatePoImport(
         }
       }
 
-      const parsedQty = parseDecimal(r.qty, { allowZero: false, max: MAX_QTY });
+      const parsedQty = parseDecimal(r.qty, { allowZero: false, max: MAX_QTY, round: false });
       if (!parsedQty.ok) push(parsedQty.code, r, "qty");
 
-      const parsedPrice = parseDecimal(r.price, { allowZero: true, max: MAX_PRICE });
+      const parsedPrice = parseDecimal(r.price, { allowZero: true, max: MAX_PRICE, round: true });
       if (!parsedPrice.ok) push(parsedPrice.code, r, "price");
 
       const parsedPpn = parseOptionalPpnIncluded(r.ppnIncluded);
@@ -404,6 +410,7 @@ export function validatePoImport(
           variantSku: resolvedVariantSku ?? null,
           qty: parsedQty.value,
           price: parsedPrice.value,
+          typedPrice: Math.abs(parsedPrice.typed - parsedPrice.value) > 1e-9 ? parsedPrice.typed : null,
           uomCode: resolvedUom?.code ?? r.uomCode,
           ppnIncluded: parsedPpn.value,
           lineTotal: Math.round(parsedQty.value * parsedPrice.value * 100) / 100,

@@ -4,6 +4,8 @@ export type WorksheetListValidation = {
   sqref: string;
   formula1: string;
   allowBlank?: boolean;
+  /** "warning" lets the operator keep a value outside the list; default "stop" refuses it. */
+  errorStyle?: "stop" | "warning";
   promptTitle?: string;
   prompt?: string;
   errorTitle?: string;
@@ -87,6 +89,8 @@ function escapeXmlText(value: string): string {
  * - 6: Master data cell (light border, vertically centered)
  * - 7: PO input cell (crisp white, light border, vertically centered)
  * - 8: PO dropdown input cell (soft sky tint #F0F9FF, light border, vertically centered)
+ * - 9: Text-formatted input cell (as 7, number format `@`: Excel keeps `3-4` and long digits as typed)
+ * - 10: Text-formatted dropdown cell (as 8, number format `@`)
  */
 export const STYLE_INDEX = {
   DEFAULT: 0,
@@ -98,6 +102,8 @@ export const STYLE_INDEX = {
   MASTER_CELL: 6,
   PO_INPUT: 7,
   PO_DROPDOWN: 8,
+  TEXT_INPUT: 9,
+  TEXT_DROPDOWN: 10,
 } as const;
 
 const TEMPLATE_STYLES_XML =
@@ -135,7 +141,7 @@ const TEMPLATE_STYLES_XML =
   `</border>` +
   `</borders>` +
   `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
-  `<cellXfs count="9">` +
+  `<cellXfs count="11">` +
   `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>` +
   `<xf numFmtId="0" fontId="1" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` +
   `<xf numFmtId="0" fontId="1" fillId="3" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` +
@@ -145,6 +151,8 @@ const TEMPLATE_STYLES_XML =
   `<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>` +
   `<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>` +
   `<xf numFmtId="0" fontId="0" fillId="6" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>` +
+  `<xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>` +
+  `<xf numFmtId="49" fontId="0" fillId="6" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>` +
   `</cellXfs>` +
   `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
   `</styleSheet>`;
@@ -157,7 +165,7 @@ export function buildDataValidationsXml(validations: WorksheetListValidation[]):
       `allowBlank="${v.allowBlank === false ? "0" : "1"}"`,
       `showInputMessage="1"`,
       `showErrorMessage="1"`,
-      `errorStyle="stop"`,
+      `errorStyle="${v.errorStyle ?? "stop"}"`,
       `sqref="${escapeXmlAttr(v.sqref)}"`,
     ];
     if (v.promptTitle) attrs.push(`promptTitle="${escapeXmlAttr(v.promptTitle)}"`);

@@ -217,8 +217,9 @@ export const ENTRI: EntriBantuan[] = [
     isi: [
       { kunci: "itemImport.subtitle" },
       { kunci: "itemImport.step1Body" },
-      "Setelah file diunggah, setiap baris diperiksa lebih dulu. Selama masih ada error (disebut per baris dan kolom), tidak ada produk yang dibuat; perbaiki filenya lalu unggah ulang. Pratinjau menunjukkan SKU yang akan disimpan, termasuk yang dibuat otomatis atau diubah dari yang diketik.",
-      "Centang Jubelio berarti produk DIAJUKAN — menunggu di Jubelio → Konfirmasi harga — bukan langsung dibuat di Jubelio; produknya baru dibuat setelah harganya dikonfirmasi. Artikel tanpa kategori, atau yang kategorinya belum dipetakan ke kategori Jubelio, baru bisa dikonfirmasi setelah kategorinya dipetakan. Tanpa centang, produk hanya dibuat di Elorae dan bisa diajukan nanti dari halaman barang.",
+      "Setelah file diunggah, setiap baris diperiksa lebih dulu. Selama masih ada error (disebut per baris dan kolom), tidak ada barang yang dibuat; perbaiki filenya lalu unggah ulang. Pratinjau menunjukkan SKU yang akan disimpan, dan memberi peringatan bila nama barang sama dengan barang lain.",
+      "Barang dibuat satu per satu: yang gagal ditandai dengan alasannya dan bisa diperiksa lagi, yang berhasil tetap tersimpan. Harga dan angka lain dengan lebih dari 2 desimal dibulatkan menjadi 2.",
+      "Bila file berisi barang jadi, pilih dijual di Marketplace, Toko offline, atau keduanya. Marketplace berarti produk DIAJUKAN — menunggu di Jubelio → Konfirmasi harga — bukan langsung dibuat di Jubelio; yang tanpa kategori, atau kategorinya belum dipetakan ke Jubelio, baru bisa dikonfirmasi setelah kategorinya dipetakan. Kain dan aksesoris tidak punya saluran jual.",
       "Dibuka dari tombol Import Excel di daftar item, dan butuh izin membuat item.",
     ],
   },

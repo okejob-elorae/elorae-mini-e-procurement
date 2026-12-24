@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { parseItemImportPayload, validateItemImport, type ItemImportLookups } from "./validate";
+import { buildColorIndex } from "@elorae/db/variant-axes";
 import { skuMatchKey } from "@/lib/items/sku-match-key";
 import { ITEM_IMPORT_MAX_ROWS, type ItemImportRow } from "./types";
 
 const lookups = (over: Partial<ItemImportLookups> = {}): ItemImportLookups => ({
-  uoms: [{ id: "uom-pcs", code: "PCS" }],
+  uoms: [{ id: "uom-pcs", code: "PCS" }, { id: "uom-kg", code: "KG" }],
+  sizeCharts: [{ id: "chart-1", name: "Kemeja Dewasa" }],
+  colors: buildColorIndex([
+    { id: "c-1", name: "Merah", aliases: ["Merah Marun"] },
+    { id: "c-2", name: "Biru", aliases: [] },
+  ]),
+  pantoneByKey: new Map([["17-4017", "17-4017"]]),
   categories: [
     { id: "cat-kmj", code: "KMJ", name: "Kemeja" },
     { id: "cat-aks", code: null, name: "Aksesoris" },
@@ -12,6 +19,7 @@ const lookups = (over: Partial<ItemImportLookups> = {}): ItemImportLookups => ({
   existingItemSkus: new Set(),
   existingVariantSkus: new Set(),
   existingBarcodes: new Set(),
+  existingSkuByName: new Map(),
   ...over,
 });
 
@@ -22,6 +30,7 @@ function row(over: Partial<ItemImportRow>): ItemImportRow {
     artikel: "KMJ-01",
     nama: "Kemeja",
     namaEn: "",
+    jenis: "Barang Jadi",
     kategori: "",
     satuan: "PCS",
     hargaJual: null,
@@ -30,6 +39,17 @@ function row(over: Partial<ItemImportRow>): ItemImportRow {
     skuVarian: "",
     barcode: "",
     deskripsi: "",
+    titikPesanUlang: null,
+    batasLebihTerima: null,
+    toleransiPersen: null,
+    pantone: "",
+    kgPerRoll: null,
+    markup: null,
+    margin: null,
+    biayaTambahan: null,
+    bahan: "",
+    caraRawat: "",
+    tabelUkuran: "",
     ...over,
   };
 }
@@ -52,10 +72,21 @@ describe("validateItemImport — happy paths", () => {
         sku: "KMJ-01",
         nameId: "Kemeja",
         nameEn: "Kemeja",
+        type: "FINISHED_GOOD",
         uomId: "uom-pcs",
         categoryId: "cat-kmj",
         sellingPrice: 250000,
         description: null,
+        reorderPoint: 0,
+        overReceiveThreshold: 0,
+        overReceiveTolerancePercent: null,
+        pantoneTcx: null,
+        kgPerRoll: null,
+        priceRule: null,
+        additionalCost: null,
+        material: null,
+        careInstructions: null,
+        sizeChartId: null,
         variants: [
           { Warna: "Merah", Ukuran: "M", sku: "KMJ-01-MERAH-M" },
           { Warna: "Merah", Ukuran: "L", sku: "KMJ-01-MERAH-L", barcode: "899001" },
@@ -93,11 +124,12 @@ describe("validateItemImport — happy paths", () => {
 });
 
 describe("validateItemImport — refusals", () => {
-  it("requires Artikel, Nama and Satuan", () => {
-    const r = validateItemImport([row({ artikel: "" }), row({ artikel: "B-1", nama: "", satuan: "" })], lookups());
+  it("requires Artikel, Nama, Jenis and Satuan", () => {
+    const r = validateItemImport([row({ artikel: "" }), row({ artikel: "B-1", nama: "", jenis: "", satuan: "" })], lookups());
     expect(r.errors.map((e) => [e.code, e.column])).toEqual([
       ["REQUIRED", "artikel"],
       ["REQUIRED", "nama"],
+      ["REQUIRED", "jenis"],
       ["REQUIRED", "satuan"],
     ]);
     expect(r.plan).toBeNull();
@@ -109,8 +141,10 @@ describe("validateItemImport — refusals", () => {
     expect(codes(validateItemImport([row({ hargaJual: "-5" })], lookups()))).toEqual(["NEGATIVE_NUMBER"]);
   });
 
-  it("rejects a numeric price cell with a fraction", () => {
-    expect(codes(validateItemImport([row({ hargaJual: 1234.567 })], lookups()))).toEqual(["INVALID_NUMBER"]);
+  it("rounds an amount with more than 2 decimals, like the PO import", () => {
+    const r = validateItemImport([row({ hargaJual: 1234.567 }), row({ artikel: "B-1", hargaJual: "99.1651389" })], lookups());
+    expect(r.errors).toEqual([]);
+    expect(r.plan?.items.map((i) => i.sellingPrice)).toEqual([1234.57, 99.17]);
   });
 
   it("rejects an unknown Satuan or Kategori", () => {
@@ -290,6 +324,104 @@ describe("validateItemImport — refusals", () => {
   it("sorts errors by sheet row", () => {
     const r = validateItemImport([row({ artikel: "B-1", satuan: "BOX" }), row({ artikel: "" })], lookups());
     expect(r.errors.map((e) => e.row)).toEqual([...r.errors.map((e) => e.row)].sort((a, b) => (a ?? 0) - (b ?? 0)));
+  });
+});
+
+describe("validateItemImport — item form fields by Jenis", () => {
+  it.each([
+    ["Kain", "FABRIC"],
+    ["fabric", "FABRIC"],
+    ["AKSESORIS", "ACCESSORIES"],
+    ["Barang jadi", "FINISHED_GOOD"],
+  ])("reads Jenis %s as %s", (jenis, type) => {
+    const r = validateItemImport([row({ jenis })], lookups());
+    expect(r.errors).toEqual([]);
+    expect(r.plan?.items[0].type).toBe(type);
+    expect(r.preview[0].type).toBe(type);
+  });
+
+  it("refuses an unknown Jenis", () => {
+    const r = validateItemImport([row({ jenis: "Mesin" })], lookups());
+    expect(r.errors.map((e) => [e.code, e.column, e.detail])).toEqual([["UNKNOWN_TYPE", "jenis", "Mesin"]]);
+  });
+
+  it("plans every material field", () => {
+    const r = validateItemImport(
+      [row({ jenis: "Kain", satuan: "KG", titikPesanUlang: 5, batasLebihTerima: "2.5", toleransiPersen: 3, pantone: "17-4017 TCX", kgPerRoll: 25 })],
+      lookups(),
+    );
+    expect(r.errors).toEqual([]);
+    expect(r.plan?.items[0]).toMatchObject({
+      type: "FABRIC",
+      uomId: "uom-kg",
+      reorderPoint: 5,
+      overReceiveThreshold: 2.5,
+      overReceiveTolerancePercent: 3,
+      pantoneTcx: "17-4017",
+      kgPerRoll: 25,
+    });
+  });
+
+  it("plans every finished-good field", () => {
+    const r = validateItemImport(
+      [row({ hargaJual: 250000, margin: 40, biayaTambahan: 1500, bahan: "Katun", caraRawat: "Cuci dingin", tabelUkuran: "kemeja dewasa" })],
+      lookups(),
+    );
+    expect(r.errors).toEqual([]);
+    expect(r.plan?.items[0]).toMatchObject({
+      sellingPrice: 250000,
+      priceRule: { basis: "MARGIN", percent: 40 },
+      additionalCost: 1500,
+      material: "Katun",
+      careInstructions: "Cuci dingin",
+      sizeChartId: "chart-1",
+    });
+  });
+
+  it("refuses a column the item form hides for that Jenis instead of dropping it", () => {
+    const material = validateItemImport([row({ jenis: "Aksesoris", hargaJual: 100, bahan: "Katun" })], lookups());
+    expect(material.errors.map((e) => [e.code, e.column, e.detail])).toEqual([
+      ["COLUMN_NOT_FOR_TYPE", "hargaJual", "Aksesoris"],
+      ["COLUMN_NOT_FOR_TYPE", "bahan", "Aksesoris"],
+    ]);
+    const fg = validateItemImport([row({ pantone: "17-4017", toleransiPersen: 5 })], lookups());
+    expect(fg.errors.map((e) => [e.code, e.column])).toEqual([
+      ["COLUMN_NOT_FOR_TYPE", "toleransiPersen"],
+      ["COLUMN_NOT_FOR_TYPE", "pantone"],
+    ]);
+  });
+
+  it("refuses Kg per Roll on a unit other than KG, both Markup and Margin, and values out of range", () => {
+    expect(codes(validateItemImport([row({ jenis: "Kain", kgPerRoll: 25 })], lookups()))).toEqual(["KG_PER_ROLL_NEEDS_KG"]);
+    expect(codes(validateItemImport([row({ markup: 100, margin: 40 })], lookups()))).toEqual(["MARKUP_AND_MARGIN"]);
+    expect(codes(validateItemImport([row({ margin: 100 })], lookups()))).toEqual(["OUT_OF_RANGE"]);
+    expect(codes(validateItemImport([row({ jenis: "Kain", satuan: "KG", kgPerRoll: 0 })], lookups()))).toEqual(["OUT_OF_RANGE"]);
+  });
+
+  it("refuses an unknown Pantone code or size chart, and a size chart name used twice", () => {
+    expect(codes(validateItemImport([row({ jenis: "Kain", pantone: "99-9999" })], lookups()))).toEqual(["UNKNOWN_PANTONE"]);
+    expect(codes(validateItemImport([row({ tabelUkuran: "Celana" })], lookups()))).toEqual(["UNKNOWN_SIZE_CHART"]);
+    const twice = lookups({ sizeCharts: [{ id: "a", name: "Kemeja" }, { id: "b", name: "kemeja" }] });
+    expect(codes(validateItemImport([row({ tabelUkuran: "Kemeja" })], twice))).toEqual(["AMBIGUOUS_SIZE_CHART"]);
+  });
+
+  it("wants a finished good's Warna in the colour master, by name or alias, and lets a material use any", () => {
+    const fg = validateItemImport([row({ warna: "Merah Marun" }), row({ warna: "Hijau Tosca" })], lookups());
+    expect(fg.errors.map((e) => [e.code, e.column, e.detail])).toEqual([["UNKNOWN_COLOR", "warna", "Hijau Tosca"]]);
+    expect(validateItemImport([row({ jenis: "Kain", warna: "Hijau Tosca" })], lookups()).errors).toEqual([]);
+  });
+
+  it("warns, without refusing, about a name another item already has in the system or earlier in the file", () => {
+    const r = validateItemImport(
+      [
+        row({ artikel: "ZIP-1", nama: "Zipper  Metal 580" }),
+        row({ artikel: "NEW-1", nama: "Regina Midi" }),
+        row({ artikel: "NEW-2", nama: "regina midi" }),
+      ],
+      lookups({ existingSkuByName: new Map([["zipper metal 580", "ZIP-OLD"]]) }),
+    );
+    expect(r.errors).toEqual([]);
+    expect(r.preview.map((p) => p.similarSku)).toEqual(["ZIP-OLD", null, "NEW-1"]);
   });
 });
 

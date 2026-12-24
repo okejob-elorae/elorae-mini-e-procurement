@@ -241,6 +241,36 @@ describe("validatePoImport", () => {
     expect(codes).toContain("TOO_LONG");
   });
 
+  it("rounds Harga Satuan to 2 decimals instead of refusing it, and reports the typed price", () => {
+    const res = validatePoImport(
+      [
+        makeRow({ row: 2, qty: 100, price: 165.1651389 }),
+        makeRow({ row: 3, poGroup: "PO-2", docNumber: "PO/2026/0002", price: "113.425926" }),
+        makeRow({ row: 4, poGroup: "PO-3", docNumber: "PO/2026/0003", price: 386.81 }),
+      ],
+      makeLookups(),
+      11,
+    );
+    expect(res.errors).toEqual([]);
+    expect(res.plan?.orders.map((o) => o.items[0].price)).toEqual([165.17, 113.43, 386.81]);
+    expect(res.preview.map((g) => g.lines[0].typedPrice)).toEqual([165.1651389, 113.425926, null]);
+    expect(res.preview[0].lines[0].lineTotal).toBe(16_517);
+  });
+
+  it("refuses a text Qty with thousands dots instead of importing it 1000 times too small", () => {
+    const res = validatePoImport([makeRow({ qty: "33.500" })], makeLookups(), 11);
+    expect(res.errors.map((e) => [e.column, e.code])).toEqual([["qty", "INVALID_NUMBER"]]);
+    expect(validatePoImport([makeRow({ qty: "33.5" })], makeLookups(), 11).plan?.orders[0].items[0].qty).toBe(33.5);
+  });
+
+  it("refuses a text price with thousands dots, and still caps Qty at 2 decimals", () => {
+    const res = validatePoImport([makeRow({ price: "165.125", qty: 1.234 })], makeLookups(), 11);
+    expect(res.errors.map((e) => [e.column, e.code])).toEqual([
+      ["qty", "INVALID_NUMBER"],
+      ["price", "INVALID_NUMBER"],
+    ]);
+  });
+
   it("parsePoImportPayload rejects malformed payloads", () => {
     expect(parsePoImportPayload("not-an-array")).toBeNull();
     expect(parsePoImportPayload([{ row: 1 }])).toBeNull();
