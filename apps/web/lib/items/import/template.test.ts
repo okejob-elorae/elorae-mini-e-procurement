@@ -40,6 +40,9 @@ describe("buildItemImportTemplate", () => {
     expect(sheet).toContain("<formula1>'Master Kategori'!$A$2:$A$3</formula1>");
     expect(sheet).toContain("<formula1>'Master Satuan'!$A$2:$A$3</formula1>");
     expect(sheet).not.toContain("Master Tabel Ukuran");
+    /* A category code is accepted beside the listed names, so Kategori only warns too. */
+    expect(sheet).toMatch(/errorStyle="warning" sqref="E2:E1001"/);
+    expect(sheet).toMatch(/errorStyle="stop" sqref="F2:F1001"/);
     /* A material may use any colour text, so Warna only warns. */
     expect(sheet).toMatch(/errorStyle="warning" sqref="H2:H1001"/);
   });

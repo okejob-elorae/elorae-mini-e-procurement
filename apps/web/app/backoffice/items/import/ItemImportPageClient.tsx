@@ -40,6 +40,7 @@ type DoneResult = {
   failed: Array<{ item: ItemImportPreviewItem; error: ItemImportError }>;
   /** Rows of the failed items, so they can be checked again without uploading. */
   failedRows: ItemImportRow[];
+  /** Null unless a finished good was created: materials have no channel. */
   salesChannel: SaluranJual | null;
 };
 
@@ -217,6 +218,7 @@ export function ItemImportPageClient() {
 
     const created: ItemImportCreatedSummary[] = [];
     const failed: DoneResult["failed"] = [];
+    let finishedGoodCreated = false;
     for (let i = 0; i < items.length; i++) {
       update(i, { status: "running" });
       let one: ItemImportCommitOneResult;
@@ -228,6 +230,7 @@ export function ItemImportPageClient() {
       }
       if (one.status === "created") {
         created.push(one.item);
+        finishedGoodCreated ||= isFinishedGood(items[i]);
         update(i, { status: "ok" });
         continue;
       }
@@ -240,7 +243,7 @@ export function ItemImportPageClient() {
     if (created.length > 0) void notifyItemImportFinished(created.map((item) => item.id)).catch(() => {});
     setPhase({
       kind: "done",
-      result: { fileName, created, failed, failedRows: failed.flatMap((f) => rowsOf(f.item)), salesChannel: channel },
+      result: { fileName, created, failed, failedRows: failed.flatMap((f) => rowsOf(f.item)), salesChannel: finishedGoodCreated ? channel : null },
     });
   }
 

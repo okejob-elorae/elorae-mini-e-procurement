@@ -133,7 +133,7 @@ function parseDecimal(
     const text = raw.trim();
     if (text === "") return { ok: false, code: "REQUIRED" };
     if (!/^-?\d+(?:\.\d+)?$/.test(text)) return { ok: false, code: "INVALID_NUMBER" };
-    if (opts.round && hasThousandsDots(text)) return { ok: false, code: "INVALID_NUMBER" };
+    if (hasThousandsDots(text)) return { ok: false, code: "INVALID_NUMBER" };
     num = Number(text);
     if (!Number.isFinite(num)) return { ok: false, code: "INVALID_NUMBER" };
   }

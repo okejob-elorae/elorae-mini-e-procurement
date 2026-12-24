@@ -96,7 +96,8 @@ function masterSheets(master: ItemTemplateMasterData): Array<{
   rows: unknown[][];
   widths: number[];
   dropdownFor?: ItemImportColumnKey;
-  allowOther?: boolean;
+  /** Why a value outside the list can still be right: Excel then warns with this text instead of refusing. */
+  otherAllowed?: string;
 }> {
   return [
     {
@@ -110,6 +111,7 @@ function masterSheets(master: ItemTemplateMasterData): Array<{
       rows: [["Nama Kategori", "Kode Kategori"], ...master.categories.map((c) => [c.name, c.code ?? ""])],
       widths: [34, 18],
       dropdownFor: "kategori",
+      otherAllowed: "Kode kategori juga diterima.",
     },
     {
       name: ITEM_IMPORT_UOMS_SHEET,
@@ -123,7 +125,7 @@ function masterSheets(master: ItemTemplateMasterData): Array<{
       widths: [28, 50],
       dropdownFor: "warna",
       // Kain and Aksesoris take any colour text, and a finished good may use an alias.
-      allowOther: true,
+      otherAllowed: "Untuk Barang Jadi, warnanya harus sudah terdaftar.",
     },
     {
       name: ITEM_IMPORT_SIZE_CHARTS_SHEET,
@@ -184,12 +186,12 @@ export function buildItemImportTemplate(master: ItemTemplateMasterData): Buffer 
       sqref: `${columnLetter(key)}2:${columnLetter(key)}${ITEM_IMPORT_LAST_ROW}`,
       formula1: `'${s.name}'!$A$2:$A$${count + 1}`,
       allowBlank: !column?.required,
-      errorStyle: s.allowOther ? "warning" : "stop",
+      errorStyle: s.otherAllowed ? "warning" : "stop",
       promptTitle: column?.header,
       prompt: `Pilih dari sheet ${s.name}.`,
       errorTitle: `${column?.header} tidak ada di daftar`,
-      error: s.allowOther
-        ? `Nilai ini tidak ada di sheet ${s.name}. Untuk Barang Jadi, warnanya harus sudah terdaftar.`
+      error: s.otherAllowed
+        ? `Nilai ini tidak ada di sheet ${s.name}. ${s.otherAllowed}`
         : `Pilih nilai yang tersedia di sheet ${s.name}.`,
     });
   }

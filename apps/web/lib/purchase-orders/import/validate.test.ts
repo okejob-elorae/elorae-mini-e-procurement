@@ -257,6 +257,12 @@ describe("validatePoImport", () => {
     expect(res.preview[0].lines[0].lineTotal).toBe(16_517);
   });
 
+  it("refuses a text Qty with thousands dots instead of importing it 1000 times too small", () => {
+    const res = validatePoImport([makeRow({ qty: "33.500" })], makeLookups(), 11);
+    expect(res.errors.map((e) => [e.column, e.code])).toEqual([["qty", "INVALID_NUMBER"]]);
+    expect(validatePoImport([makeRow({ qty: "33.5" })], makeLookups(), 11).plan?.orders[0].items[0].qty).toBe(33.5);
+  });
+
   it("refuses a text price with thousands dots, and still caps Qty at 2 decimals", () => {
     const res = validatePoImport([makeRow({ price: "165.125", qty: 1.234 })], makeLookups(), 11);
     expect(res.errors.map((e) => [e.column, e.code])).toEqual([
